@@ -35,7 +35,7 @@ Classic_Page :: struct {
 }
 
 classic_pages := [?]Classic_Page{
-	{folder = "features/", nav = "features", from = "index.html", sections = "idea features gallery status write architecture pricing license", title = "Features", modern = "#features"},
+	{folder = "features/", nav = "features", from = "index.html", sections = "gallery features status pricing", title = "Features", modern = "#features"},
 	{folder = "gallery/", nav = "screenshots"},
 	{folder = "architecture/", nav = "architecture"},
 	{folder = "write/", nav = "write a page"},
