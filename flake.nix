@@ -5,7 +5,7 @@
     # The toolkit and Lexbor, at their submodules' commits: a flake fetched from GitHub is a tarball without submodules
     # (gui_toolkit docs/toolbox.md, "The flake's toolkit").
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/676b24d663870a3f8eab69ee713fbacd61661798";
+      url = "github:sachahjkl/gui_toolkit/acd458a615b2c585435281a755cfda3b1ad334e1";
       flake = false;
     };
     lexbor = {
@@ -307,18 +307,19 @@
       # (dbus: wrentool build vault links the helper's Secret Service store to libdbus)
       buildInputs = runtimeLibs ++ [pkgs.mesa pkgs.dbus];
       LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;
-      LD_LIBRARY_PATH = lib.makeLibraryPath (runtimeLibs ++ [pkgs.mesa]);
-      # wrentool seals wgpu-native into Odin's vendor/: a writable copy, the store's is read-only
+      # (the pre-commit hook runs first: with LD_LIBRARY_PATH already exported its tools crash and it wipes
+      # .pre-commit-config.yaml; wrentool seals wgpu-native into Odin's vendor/: a writable copy, the store's is read-only)
       shellHook =
-        ''
+        preCommit.shellHook
+        + ''
+          export LD_LIBRARY_PATH="${lib.makeLibraryPath (runtimeLibs ++ [pkgs.mesa])}"
           if [ ! -d build/odin-nix ]; then
             mkdir -p build
             cp -r --no-preserve=mode ${odin}/lib/odin build/odin-nix
             chmod +x build/odin-nix/odin
           fi
           export ODIN_ROOT="$PWD/build/odin-nix"
-        ''
-        + preCommit.shellHook;
+        '';
     };
   };
 }

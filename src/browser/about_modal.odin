@@ -8,7 +8,6 @@ import "core:fmt"
 import i18n "toolkit:i18n"
 import licence "toolkit:licence"
 import lucide "toolkit:lucide"
-import setup "toolkit:setup"
 import "toolkit:ui"
 import "wb:license"
 import "wb:wasm"
@@ -53,7 +52,6 @@ about_modal_info :: proc(app: ^App, allocator := context.temp_allocator) -> ui.A
 		version      = version_long(),
 		licence      = about_modal_licence_text(app, allocator),
 		copyright    = "© 2026 Froment Software",
-		icon         = lucide.GLOBE,
 		on_whats_new = proc(user: rawptr) {
 			a := (^App)(user)
 			tab_open(a, SETTINGS_WHATS_NEW_URL, origin = .User)
@@ -68,7 +66,6 @@ about_modal_info :: proc(app: ^App, allocator := context.temp_allocator) -> ui.A
 		},
 		user         = app,
 	}
-	if l, has := app.install.logo.?; has { info.logo = l.texture }
 	return info
 }
 
@@ -76,9 +73,5 @@ about_modal_info :: proc(app: ^App, allocator := context.temp_allocator) -> ui.A
 about_modal_build :: proc(app: ^App) {
 	own := window_own(app)
 	if !own.about_open { return }
-	// Reuse the 256 px channel logo texture owned by app.install (freed at setup_end).
-	if .Renderer in app.made && app.install.logo == nil {
-		if l, ok := setup.logo_make(&app.r, APP_LOGO_PNG); ok { app.install.logo = l }
-	}
 	ui.about_modal("about", &own.about_open, about_modal_info(app, ui.frame_allocator()))
 }

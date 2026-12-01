@@ -95,6 +95,8 @@ views_register :: proc(app: ^App) {
 // A browser window's State builds the program's views.
 views_attach :: proc(app: ^App, s: ^ui.State) {
 	ui.set_views(s, &app.views)
+	// (the toolkit draws the logo in the About modal and wherever ui.logo asks: three sizes cover 16 to 256 px)
+	ui.set_logo(s, {APP_LOGO_32_PNG, APP_LOGO_64_PNG, APP_LOGO_PNG})
 	debug_panel_attach(app, s)   // debug_panel.odin: Wren's panel in the toolkit's debug window
 }
 
