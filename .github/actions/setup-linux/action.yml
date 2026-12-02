@@ -53,11 +53,12 @@ runs:
       with:
         path: |
           build/js/wren_js.wasm
+          build/js/wren_js_named.wasm
           build/js/wren_js_raw.wasm
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: linux-js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: linux-js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
 
     - name: Rust 1.99.1
       if: steps.native-lib.outputs.cache-hit != 'true'
@@ -142,8 +143,9 @@ runs:
       with:
         path: |
           build/js/wren_js.wasm
+          build/js/wren_js_named.wasm
           build/js/wren_js_raw.wasm
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: linux-js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: linux-js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}

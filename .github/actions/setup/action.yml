@@ -129,11 +129,12 @@ runs:
       with:
         path: |
           build/js/wren_js.wasm
+          build/js/wren_js_named.wasm
           build/js/wren_js_raw.wasm
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
 
     - name: Restore test262 JavaScript engine image
       id: js-test262
@@ -363,8 +364,9 @@ runs:
       with:
         path: |
           build/js/wren_js.wasm
+          build/js/wren_js_named.wasm
           build/js/wren_js_raw.wasm
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
