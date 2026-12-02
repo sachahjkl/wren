@@ -103,7 +103,6 @@ glue_inputs :: proc(dir: string, seen: ^map[string]bool, out: ^[dynamic]string) 
 }
 
 // What the engine is made of: change any of it and it is built again. The glue's packages (glue_inputs); the snapshot tool and the runtime it runs the engine on, tests aside.
-@(private = "file")
 js_stamp :: proc(o: Js_Options) -> string {
 	files := make([dynamic]string, context.temp_allocator)
 	seen := make(map[string]bool, context.temp_allocator)

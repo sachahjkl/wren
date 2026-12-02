@@ -1,9 +1,9 @@
 name: Set up the Wren toolchain on Linux
 description: >-
-  For a job in the debian:bookworm container, after Debian's packages and the checkout: Odin (pinned release, SHA-256 checked), Rust
-  (pinned version), the caches of what wrentool fetches or builds (Lexbor, the Rust library of native/ and its crates, the JavaScript
-  engine), then those native libraries and the engine. Every download is pinned as on Windows: Odin by SHA-256 here, crates by
-  Cargo.lock (--locked), Rust by version.
+  For a job in the debian:bookworm container, after Debian's packages and the checkout: Odin (pinned release, SHA-256 checked),
+  exact dependency stamps from wrentool, cached native libraries (Lexbor, Wren's Rust library) and the JavaScript engine, with
+  Rust installed only when libwren_native.a misses the cache. Every cache is saved immediately after building so a later test
+  failure never discards newly built dependencies.
 
 runs:
   using: composite
@@ -20,7 +20,47 @@ runs:
         mkdir -p "$RUNNER_TEMP/odin" && tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
         dirname "$(find "$RUNNER_TEMP/odin" -maxdepth 2 -name odin -type f | head -1)" >> "$GITHUB_PATH"
 
+    - name: Build wrentool and compute exact dependency stamps
+      id: stamps
+      shell: bash
+      run: |
+        git config --global --add safe.directory "*"   # (the container runs as root, the checkout and its submodules are not root's)
+        mkdir -p build
+        odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
+        build/wrentool stamp -Profile quick -Features text >> "$GITHUB_OUTPUT"
+
+    - name: Restore Rust library (libwren_native.a)
+      id: native-lib
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/native-linux/libwren_native.a
+          build/native-linux/STAMP
+        key: native-linux-lib-v2-rust1.99.1-${{ steps.stamps.outputs.native }}
+
+    - name: Restore Lexbor
+      id: lexbor
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/lexbor-linux/liblexbor.a
+          build/lexbor-linux/STAMP
+        key: linux-lexbor-v2-${{ steps.stamps.outputs.lexbor }}
+
+    - name: Restore JavaScript engine
+      id: js
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/js/wren_js.wasm
+          build/js/wren_js_raw.wasm
+          build/js/wren_js.wasmz
+          build/js/wren_js.code
+          build/js/STAMP
+        key: linux-js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+
     - name: Rust 1.99.1
+      if: steps.native-lib.outputs.cache-hit != 'true'
       shell: bash
       run: |
         # (rustup itself: the container has none; its homes named, in a container $HOME is not the user's)
@@ -29,37 +69,76 @@ runs:
         curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain 1.99.1
         echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
 
-    - name: Cache the Rust library and its compiled crates
-      uses: actions/cache@v4
+    - name: Restore Cargo target and registry
+      id: native-cargo
+      if: steps.native-lib.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v4
       with:
         path: |
-          build/native-linux
-          ~/.cargo/registry
-        key: native-linux-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.toml', 'ext/gui_toolkit/native/text/src/**', 'ext/gui_toolkit/native/text/Cargo.toml', 'src/tools/wrentool/deps/native.odin') }}
-        restore-keys: native-linux-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
+          build/native-linux/target/quick/deps
+          build/native-linux/target/quick/build
+          build/native-linux/target/quick/.fingerprint
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+        key: native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
+        restore-keys: |
+          native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
+          native-linux-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
 
-    # Lexbor (build/lexbor-linux/STAMP) and Wasmtime's copied license: each stamp says whether what was restored is up to date,
-    # so a hit is a no-op and a stale entry is only rebuilt.
-    - name: Keys of the native libraries
-      id: keys
+    - name: Build missing native libraries and JavaScript engine
       shell: bash
       run: |
-        git config --global --add safe.directory "*"   # (the container runs as root, the checkout and its submodules are not root's)
-        echo "lexbor=$(git -C ext/lexbor rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        build/wrentool fetch wasmtime
+        if [ "${{ steps.lexbor.outputs.cache-hit }}" != "true" ]; then
+          CC=clang build/wrentool build lexbor
+        fi
+        if [ "${{ steps.native-lib.outputs.cache-hit }}" != "true" ]; then
+          build/wrentool build native -Profile quick -Features text
+        fi
+        if [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
+          # the JavaScript engine (build.sh deps): its pre-initialization needs the 64 MiB stack, its linker is lld's wasm-ld
+          ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )
+        fi
 
-    - name: Cache Lexbor and Wasmtime license
-      uses: actions/cache@v4
+    - name: Save Lexbor cache
+      if: steps.lexbor.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
-          build/wasmtime/LICENSE
-          build/lexbor-linux
-        key: linux-libs-${{ steps.keys.outputs.lexbor }}-${{ hashFiles('src/tools/wrentool/deps/fetch.odin', 'src/tools/wrentool/deps/fetch_linux.odin', 'src/tools/wrentool/deps/lexbor.odin', 'src/shim/**') }}
-        restore-keys: linux-libs-
+          build/lexbor-linux/liblexbor.a
+          build/lexbor-linux/STAMP
+        key: linux-lexbor-v2-${{ steps.stamps.outputs.lexbor }}
 
-    # The engine took 177 s in every run before this cache (docs/test-review.md, 4.3). build/js/STAMP is the digest of its inputs: an entry
-    # restored by restore-keys is rebuilt when it is not the sources' own.
-    - name: Cache the JavaScript engine
-      uses: actions/cache@v4
+    - name: Save Rust library cache
+      if: steps.native-lib.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          build/native-linux/libwren_native.a
+          build/native-linux/STAMP
+        key: native-linux-lib-v2-rust1.99.1-${{ steps.stamps.outputs.native }}
+
+    - name: Save Cargo target and registry cache
+      if: steps.native-lib.outputs.cache-hit != 'true' && steps.native-cargo.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          build/native-linux/target/quick/deps
+          build/native-linux/target/quick/build
+          build/native-linux/target/quick/.fingerprint
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+        key: native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
+
+    - name: Save JavaScript engine cache
+      if: steps.js.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
           build/js/wren_js.wasm
@@ -67,17 +146,4 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: linux-js-${{ hashFiles('native/js/**', 'ext/gui_toolkit/src/js/**', 'src/jscapi/**', 'src/config/**', 'src/wasm/*.odin', 'src/tools/jsengine/*.odin', 'src/tools/tooling/js_engine.odin') }}
-        restore-keys: linux-js-
-
-    # (the Rust library with the toolkit's text backend, as build.sh builds it)
-    - name: Native libraries (Lexbor, the Rust library) and the JavaScript engine
-      shell: bash
-      run: |
-        mkdir -p build
-        odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
-        build/wrentool fetch wasmtime
-        CC=clang build/wrentool build lexbor
-        build/wrentool build native -Profile quick -Features text
-        # the JavaScript engine (build.sh deps): its pre-initialization needs the 64 MiB stack, its linker is lld's wasm-ld
-        ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )
+        key: linux-js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}

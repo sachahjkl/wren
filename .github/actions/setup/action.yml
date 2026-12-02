@@ -1,18 +1,60 @@
 name: Set up the Wren toolchain
 description: >-
-  Odin (pinned release, SHA-256 checked), Rust (pinned version) with llvm-tools, Go, the MSVC environment, and the caches of
-  what wrentool build fetches or builds (Wasmtime, Lexbor, the Rust library of native/, NASM, the cargo registry, the
-  QuickJS-ng source, the JavaScript engine) and of the pinned test suites src\tools\test262 and src\tools\wpt fetch (test262,
-  web-platform-tests). Every download is pinned: by SHA-256 in the script that fetches it (Odin here, Wasmtime, NASM;
-  QuickJS-ng and test262 in the toolkit's toolbox.test262_fetch), by commit and a SHA-256 list of its files (web-platform-tests: wpt/MANIFEST.txt), by
-  Cargo.lock (crates); Rust (RUST_VERSION below) and Go (go.mod's version) come from their installers.
+  Odin (pinned release, SHA-256 checked), the MSVC environment, exact dependency stamps from wrentool, and split caches of
+  what wrentool build fetches or builds (D3D12/WARP, Emoji, Lexbor, the Rust library, the JavaScript engine, testserver, test suites).
+  Rust, Cargo caches, Go, and test suites are only installed or restored when needed by the job or on a cache miss, and core
+  dependency caches are saved immediately after building so a later test failure never discards them.
 
 inputs:
   native-profile:
     description: >-
       The Cargo profile of the Rust library this job builds (wrentool build native -Profile): quick (wrentool build: dev, debug,
-      check) or release (wrentool build release and profile). Its compiled crates are cached.
+      check) or release (wrentool build release and profile).
     default: quick
+  need-rust:
+    description: Install Rust and restore cargo registry even when wren_native.lib hits the cache (jobs that run cargo metadata).
+    default: 'false'
+  need-go:
+    description: Install Go and restore Go modules even when testserver hits the cache (jobs that run go test or build extras).
+    default: 'false'
+  need-d3d12:
+    description: Restore or fetch Direct3D 12 Agility SDK and WARP.
+    default: 'true'
+  need-testserver:
+    description: Restore the cached test server binaries (and install Go if they miss).
+    default: 'true'
+  need-wpt:
+    description: Restore the web-platform-tests checkout.
+    default: 'false'
+  need-test262:
+    description: Restore test262 suite, QuickJS-ng source, and build/js-test262.
+    default: 'false'
+
+outputs:
+  testserver-hit:
+    description: Whether the testserver cache hit.
+    value: ${{ steps.testserver.outputs.cache-hit }}
+  testserver-key:
+    description: Cache key for testserver.
+    value: testserver-v2-${{ steps.stamps.outputs.testserver }}
+  wpt-hit:
+    description: Whether the WPT suite cache hit.
+    value: ${{ steps.suites-wpt.outputs.cache-hit }}
+  wpt-key:
+    description: Cache key for WPT suite.
+    value: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
+  test262-suites-hit:
+    description: Whether the test262 suite cache hit.
+    value: ${{ steps.suites-test262.outputs.cache-hit }}
+  test262-suites-key:
+    description: Cache key for test262 suite.
+    value: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
+  js-test262-hit:
+    description: Whether the js-test262 engine image cache hit.
+    value: ${{ steps.js-test262.outputs.cache-hit }}
+  js-test262-key:
+    description: Cache key for js-test262 engine image.
+    value: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js_test262 }}
 
 runs:
   using: composite
@@ -35,8 +77,117 @@ runs:
         Add-Content $env:GITHUB_PATH (Join-Path $dir 'dist')
         & (Join-Path $dir 'dist\odin.exe') version
 
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+
+    - name: Build wrentool and compute exact dependency stamps
+      id: stamps
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force build | Out-Null
+        odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
+        if ($LASTEXITCODE) { exit 1 }
+        build/wrentool.exe stamp -Profile ${{ inputs.native-profile }} | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        if ($LASTEXITCODE) { exit 1 }
+
+    - name: Restore Direct3D 12 Agility SDK and WARP
+      id: d3d12
+      if: inputs.need-d3d12 == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ext/gui_toolkit/build/D3D12
+          ext/gui_toolkit/build/d3d10warp.dll
+          ext/gui_toolkit/build/LICENSE-WARP.txt
+        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/tk/d3d12_runtime.odin') }}
+
+    - name: Restore Noto Color Emoji
+      id: emoji
+      uses: actions/cache/restore@v4
+      with:
+        path: build/emoji
+        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/tk/emoji.odin') }}
+
+    - name: Restore Lexbor
+      id: lexbor
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/lexbor/lexbor.lib
+          build/lexbor/STAMP
+        key: lexbor-v2-${{ steps.stamps.outputs.lexbor }}
+
+    - name: Restore Rust library (wren_native.lib) and NASM
+      id: native-lib
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/native/wren_native.lib
+          build/native/STAMP
+          build/tools/nasm-*
+          !build/tools/nasm-*.zip
+        key: native-lib-v2-${{ inputs.native-profile }}-rust1.99.1-${{ steps.stamps.outputs.native }}
+
+    - name: Restore JavaScript engine
+      id: js
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/js/wren_js.wasm
+          build/js/wren_js_raw.wasm
+          build/js/wren_js.wasmz
+          build/js/wren_js.code
+          build/js/STAMP
+        key: js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+
+    - name: Restore test262 JavaScript engine image
+      id: js-test262
+      if: inputs.need-test262 == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/js-test262/wren_js.wasm
+          build/js-test262/wren_js_raw.wasm
+          build/js-test262/STAMP
+        key: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js_test262 }}
+
+    - name: Restore test server
+      id: testserver
+      if: inputs.need-testserver == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/testserver.exe
+          build/testserver.exe.stamp
+          build/testserver.dll
+          build/testserver.dll.stamp
+        key: testserver-v2-${{ steps.stamps.outputs.testserver }}
+
+    - name: Restore web-platform-tests suite
+      id: suites-wpt
+      if: inputs.need-wpt == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/wpt/wpt
+          build/wpt/CHECKOUT
+        key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
+
+    - name: Restore test262 suite and QuickJS-ng source
+      id: suites-test262
+      if: inputs.need-test262 == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/test262/run/test262-*.tar.gz
+          build/test262/run/test262
+          build/test262/run/quickjs-ng-*.tar.gz
+        key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
+
     # pinned like everything else: a new stable can change codegen or lints of native/ under the same Cargo.lock
     - name: Rust 1.99.1 + llvm-tools
+      if: steps.native-lib.outputs.cache-hit != 'true' || inputs.need-rust == 'true'
       shell: pwsh
       env:
         RUST_VERSION: '1.99.1'
@@ -45,23 +196,52 @@ runs:
         rustup default $env:RUST_VERSION
         rustc --version
 
-    # Go's own setup-go cache is disabled: jobs that hit "Cache the test server" never invoke go and save an empty archive under the
-    # go.sum key, forcing "go test" to download quic-go from proxy.golang.org on every run. Instead, cache GOMODCACHE explicitly and
-    # populate it with retries on cache miss so the saved cache always holds the modules.
+    # with the unpacked sources (registry/src): unpacked again, their files would be newer than the compiled crates of the
+    # cache below, and a build script that watches its files (rav1d: its assembly) would run again, then its crate and
+    # every crate above it
+    - name: Restore cargo registry
+      id: cargo-registry
+      if: steps.native-lib.outputs.cache-hit != 'true' || inputs.need-rust == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+        key: cargo-registry-src-${{ hashFiles('native/Cargo.lock') }}
+
+    - name: Restore compiled Cargo crates
+      id: native-cargo
+      if: steps.native-lib.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          build/native/target/${{ inputs.native-profile }}/deps
+          build/native/target/${{ inputs.native-profile }}/build
+          build/native/target/${{ inputs.native-profile }}/.fingerprint
+          !build/native/target/${{ inputs.native-profile }}/deps/*.lib
+        key: native-cargo-v2-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
+        restore-keys: |
+          native-cargo-v2-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
+          native-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
+
+    # Go is only needed by jobs that run go test / package extras, or when testserver missed the cache.
     - uses: actions/setup-go@v5
+      if: inputs.need-go == 'true' || (inputs.need-testserver == 'true' && steps.testserver.outputs.cache-hit != 'true')
       with:
         go-version-file: tools/testserver/go.mod
         cache: false
 
-    - name: Cache Go modules
+    - name: Restore Go modules
       id: go-mod-cache
-      uses: actions/cache@v4
+      if: inputs.need-go == 'true' || (inputs.need-testserver == 'true' && steps.testserver.outputs.cache-hit != 'true')
+      uses: actions/cache/restore@v4
       with:
         path: ~/go/pkg/mod
         key: go-mod-v1-${{ runner.os }}-${{ hashFiles('tools/testserver/go.sum') }}
 
     - name: Download Go modules
-      if: steps.go-mod-cache.outputs.cache-hit != 'true'
+      if: (inputs.need-go == 'true' || (inputs.need-testserver == 'true' && steps.testserver.outputs.cache-hit != 'true')) && steps.go-mod-cache.outputs.cache-hit != 'true'
       shell: pwsh
       run: |
         Push-Location tools/testserver
@@ -79,28 +259,49 @@ runs:
           Pop-Location
         }
 
+    - name: Save Go modules cache
+      if: (inputs.need-go == 'true' || (inputs.need-testserver == 'true' && steps.testserver.outputs.cache-hit != 'true')) && steps.go-mod-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ~/go/pkg/mod
+        key: go-mod-v1-${{ runner.os }}-${{ hashFiles('tools/testserver/go.sum') }}
+
     # (the test server's library: go build -buildmode=c-shared calls a C compiler; the runner's MinGW)
-    - shell: powershell
+    - if: inputs.need-go == 'true' || (inputs.need-testserver == 'true' && steps.testserver.outputs.cache-hit != 'true')
+      shell: pwsh
       run: if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) { 'C:\mingw64\bin' | Add-Content $env:GITHUB_PATH }
 
-    - uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x64
-
-    - name: Cache keys
-      id: keys
+    - name: Build missing dependencies and JavaScript engine
       shell: pwsh
       run: |
-        "lexbor=$(git -C ext/lexbor rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+        build/wrentool.exe fetch wasmtime
+        if ($LASTEXITCODE) { exit 1 }
+        if ('${{ inputs.need-d3d12 }}' -eq 'true' -and '${{ steps.d3d12.outputs.cache-hit }}' -ne 'true') {
+          build/wrentool.exe fetch d3d12
+          if ($LASTEXITCODE) { exit 1 }
+        }
+        if ('${{ steps.emoji.outputs.cache-hit }}' -ne 'true') {
+          build/wrentool.exe fetch emoji
+          if ($LASTEXITCODE) { exit 1 }
+        }
+        if ('${{ steps.lexbor.outputs.cache-hit }}' -ne 'true') {
+          build/wrentool.exe build lexbor
+          if ($LASTEXITCODE) { exit 1 }
+        }
+        if ('${{ steps.native-lib.outputs.cache-hit }}' -ne 'true') {
+          build/wrentool.exe build native -Profile ${{ inputs.native-profile }}
+          if ($LASTEXITCODE) { exit 1 }
+        }
+        if ('${{ steps.js.outputs.cache-hit }}' -ne 'true') {
+          odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs.exe
+          if ($LASTEXITCODE) { exit 1 }
+        }
 
-    - name: Cache Wasmtime
-      uses: actions/cache@v4
-      with:
-        path: build/wasmtime
-        key: wasmtime-${{ hashFiles('src/tools/wrentool/deps/fetch.odin') }}
-
-    - name: Cache Direct3D 12 Agility SDK and WARP
-      uses: actions/cache@v4
+    - name: Save Direct3D 12 Agility SDK and WARP cache
+      if: inputs.need-d3d12 == 'true' && steps.d3d12.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
           ext/gui_toolkit/build/D3D12
@@ -108,49 +309,63 @@ runs:
           ext/gui_toolkit/build/LICENSE-WARP.txt
         key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/tk/d3d12_runtime.odin') }}
 
-    - name: Cache Lexbor
-      uses: actions/cache@v4
+    - name: Save Noto Color Emoji cache
+      if: steps.emoji.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: build/emoji
+        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/tk/emoji.odin') }}
+
+    - name: Save Lexbor cache
+      if: steps.lexbor.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
           build/lexbor/lexbor.lib
           build/lexbor/STAMP
-        key: lexbor-${{ steps.keys.outputs.lexbor }}-${{ hashFiles('src/shim/**', 'src/tools/wrentool/deps/lexbor.odin') }}
+        key: lexbor-v2-${{ steps.stamps.outputs.lexbor }}
 
-    # The Rust library (wrentool build native), with the crates Cargo compiled for it (build/native/target/<profile>):
-    # - the same sources (the key covers every input of the script's STAMP, the toolkit's crates included): the library
-    #   is restored, nothing is compiled;
-    # - other sources, same Cargo.lock: the latest entry of that Cargo.lock is restored (restore-keys) and Cargo compiles
-    #   only the workspace's crates and the toolkit's (their files are newer after the checkout: seconds with the quick
-    #   profile), never the crates.io ones (rav1d, resvg, ICU4X...: minutes);
-    # - another Cargo.lock or Rust: everything (780 s on this runner with the release profile; the quick profile skips
-    #   the LTO step).
-    # The staticlibs Cargo also writes for the toolkit's crates (their crate-type) are rebuilt anyway: not cached.
-    - name: Cache the Rust library (native/), its compiled crates and NASM
-      uses: actions/cache@v4
+    - name: Save Rust library cache
+      if: steps.native-lib.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
           build/native/wren_native.lib
           build/native/STAMP
+          build/tools/nasm-*
+          !build/tools/nasm-*.zip
+        key: native-lib-v2-${{ inputs.native-profile }}-rust1.99.1-${{ steps.stamps.outputs.native }}
+
+    - name: Save compiled Cargo crates cache
+      if: steps.native-lib.outputs.cache-hit != 'true' && steps.native-cargo.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: |
           build/native/target/${{ inputs.native-profile }}/deps
           build/native/target/${{ inputs.native-profile }}/build
           build/native/target/${{ inputs.native-profile }}/.fingerprint
           !build/native/target/${{ inputs.native-profile }}/deps/*.lib
-          build/tools/nasm-*
-          !build/tools/nasm-*.zip
-        key: native-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.toml', 'ext/gui_toolkit/native/text/src/**', 'ext/gui_toolkit/native/text/Cargo.toml', 'ext/gui_toolkit/native/a11y/src/**', 'ext/gui_toolkit/native/a11y/Cargo.toml', '.cargo/config.toml', 'src/tools/wrentool/deps/native.odin') }}
-        restore-keys: native-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
+        key: native-cargo-v2-${{ inputs.native-profile }}-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
 
-    # the QuickJS-ng release source (test262's configuration), pinned in the toolkit's toolbox.test262_fetch; the engine itself links with Odin's wasm-ld
-    - name: Cache the QuickJS-ng source
-      uses: actions/cache@v4
+    - name: Save cargo registry cache
+      if: steps.native-lib.outputs.cache-hit != 'true' && steps.cargo-registry.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
-          build/test262/run/quickjs-ng-*.tar.gz
-        key: qjs-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+        key: cargo-registry-src-${{ hashFiles('native/Cargo.lock') }}
 
-    # the engine and the test image of src\tools\test262: rebuilt anyway when build\js*\STAMP does not match the inputs
-    - name: Cache the JavaScript engine
-      uses: actions/cache@v4
+    - name: Save JavaScript engine cache
+      if: steps.js.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
       with:
         path: |
           build/js/wren_js.wasm
@@ -158,42 +373,4 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-          build/js-test262/wren_js.wasm
-          build/js-test262/wren_js_raw.wasm
-          build/js-test262/STAMP
-        key: js-${{ hashFiles('native/js/**', 'ext/gui_toolkit/src/js/**', 'src/jscapi/**', 'src/config/**', 'src/wasm/*.odin', 'src/tools/jsengine/*.odin', 'src/tools/tooling/js_engine.odin') }}
-        restore-keys: js-
-
-    # The test server's programs, each with the digest of the sources it was built from (<program>.stamp, tooling.ensure_testserver):
-    # a hit makes test_all's step a no-op.
-    - name: Cache the test server
-      uses: actions/cache@v4
-      with:
-        path: |
-          build/testserver.exe
-          build/testserver.exe.stamp
-          build/testserver.dll
-          build/testserver.dll.stamp
-        key: testserver-${{ hashFiles('tools/testserver/**', 'src/tools/tooling/files.odin') }}
-
-    - name: Cache the test suites (test262, web-platform-tests)
-      uses: actions/cache@v4
-      with:
-        path: |
-          build/test262/run/test262-*.tar.gz
-          build/test262/run/test262
-          build/wpt/wpt
-          build/wpt/CHECKOUT
-        key: suites-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin', 'src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
-
-    # with the unpacked sources (registry/src): unpacked again, their files would be newer than the compiled crates of the
-    # cache above, and a build script that watches its files (rav1d: its assembly) would run again, then its crate and
-    # every crate above it
-    - name: Cache cargo registry
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          ~/.cargo/registry/src
-        key: cargo-registry-src-${{ hashFiles('native/Cargo.lock') }}
+        key: js-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}

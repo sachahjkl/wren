@@ -16,16 +16,7 @@ permissions:
 jobs:
   # The tests of Windows on three runners side by side (test_all -Group, Step.group in src\tools\test_all\steps.odin). One runner is bound
   # by its four processors: -Jobs 3 and 4 were slower than 2 (the steps compile and test, they do not wait), so more runners are the only
-  # way to more parallelism (docs/test-review.md, 3.1). On one runner the run took 34 min and 6800 s of CPU: the check build and what runs
-  # on it about 1800 s, the end-to-end tests of the browser's shell about 2700 s, the rest about 2300 s. Each job pays the setup; what they
-  # build in common (the native libraries, the engine, the test server) comes from the caches of the setup action, and a group brings the
-  # builds it needs with it.
-  # Two steps of test_all at a time (-Jobs 0 is two under -CI; the end-to-end timeouts of -CI are three times the usual). The checks that
-  # failed under three at a time (the wasm preemption tick count, a 50 000 element innerHTML under its 20 s limit, a font edge of canvas2d)
-  # are not run here any more or read a stronger pixel; one that fails again under the load depends on the machine's speed and goes behind
-  # -Perf. The end-to-end scenarios run on the runner's software rasterizer; those that cost too much there, or do not hold there, say why at
-  # their step (.No_CI). A pull request does not run again what has passed with exactly the same inputs (src\tools\test_all\cache.odin);
-  # master, and a run by hand, always run everything.
+  # way to more parallelism (docs/test-review.md, 3.1). Each job pays only for the setup and caches its group needs (setup/action.yml).
   build-and-test:
     name: windows (${{ matrix.group }})
     strategy:
@@ -42,15 +33,12 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup
-
-      # (once: the steps below use this file; the check group needs none of them)
-      - name: wrentool
-        if: matrix.group != 'check'
-        run: |
-          New-Item -ItemType Directory -Force build | Out-Null
-          odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
-          if ($LASTEXITCODE) { exit 1 }
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          need-rust: ${{ matrix.group == 'other' && 'true' || 'false' }}
+          need-go: ${{ matrix.group == 'other' && 'true' || 'false' }}
+          need-wpt: ${{ matrix.group == 'other' && 'true' || 'false' }}
 
       # A few seconds: every fragment of changelog.d is well formed and none was already released (CONTRIBUTING.md); then the tool's own tests.
       - name: CHANGELOG fragments (wrentool changelog -Check)
@@ -61,7 +49,7 @@ jobs:
           odin test src/tools/wrentool/changelog -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/changelog_test.exe
           if ($LASTEXITCODE) { exit 1 }
 
-      # The build takes one to two minutes here (dependencies from the caches). A build that runs for 20 minutes is a defect (a local
+      # The build takes under a minute here (dependencies from the caches). A build that runs for 20 minutes is a defect (a local
       # render.Surface in window_open once kept the -o:speed -debug codegen of one module going past the job's limit): it fails. The check
       # group builds only the check build, inside test_all.
       - name: Build (optimized, development channel)
@@ -107,8 +95,31 @@ jobs:
           odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
           build\test_all.exe -CI -NoAsan -Group ${{ matrix.group }} -Except "^test262" -RunTimeoutSec 2400 %WREN_CI_CACHE%
 
+      - name: Save test server cache
+        if: always() && steps.setup.outputs.testserver-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/testserver.exe
+            build/testserver.exe.stamp
+            build/testserver.dll
+            build/testserver.dll.stamp
+          key: ${{ steps.setup.outputs.testserver-key }}
+
+      - name: Save web-platform-tests suite cache
+        if: always() && matrix.group == 'other' && steps.setup.outputs.wpt-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/wpt/wpt
+            build/wpt/CHECKOUT
+          key: ${{ steps.setup.outputs.wpt-key }}
+
       - name: Durations of this run
         if: always()
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: build/test_all_times.txt
@@ -173,8 +184,7 @@ jobs:
           retention-days: 14
 
   # The unit tests of every package under AddressSanitizer (src\tools\test_all\asan.odin): what test_all -CI runs without -NoAsan. A job of its own, so that
-  # the wall clock of a run is the longest job, not the sum. It builds the browser's dependencies as the first job does (the caches
-  # are shared: the second to start restores what the first saved, or builds the same), because the links read the libraries the browser links.
+  # the wall clock of a run is the longest job, not the sum. Needs only the cached dependencies and launcher (test_all builds the launcher and reads linker flags).
   asan:
     runs-on: windows-2025
     timeout-minutes: 60
@@ -187,18 +197,8 @@ jobs:
           submodules: recursive
 
       - uses: ./.github/actions/setup
-
-      - name: Build (the dependencies, and the program the libraries are read from)
-        timeout-minutes: 20
-        run: |
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          New-Item -ItemType Directory -Force build | Out-Null
-          odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
-          if ($LASTEXITCODE) { exit 1 }
-          build/wrentool build
-          $code = $LASTEXITCODE
-          "wrentool build took {0:N0} s" -f $sw.Elapsed.TotalSeconds
-          exit $code
+        with:
+          need-testserver: 'false'
 
       - name: Unit tests under AddressSanitizer (src\tools\test_all -Only AddressSanitizer)
         shell: cmd
@@ -219,8 +219,7 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # test262, interpreted and with the JIT: the longest step of test_all on this runner (390 to 460 s of 850 to 1040, two steps at a time; 200 s of CPU on any machine). A job of its own, as the
-  # AddressSanitizer one: the wall clock of a run is the longest job, and this one needs no browser.
+  # test262, interpreted and with the JIT: a job of its own, as the AddressSanitizer one: the wall clock of a run is the longest job, and this one needs no browser.
   test262:
     runs-on: windows-2025
     timeout-minutes: 45
@@ -232,18 +231,11 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup
-
-      - name: Native libraries and the JavaScript engine (what wrentool build builds first)
-        timeout-minutes: 20
-        run: |
-          New-Item -ItemType Directory -Force build | Out-Null
-          odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
-          if ($LASTEXITCODE) { exit 1 }
-          build/wrentool deps -Profile quick
-          if ($LASTEXITCODE) { exit 1 }
-          odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs.exe
-          if ($LASTEXITCODE) { exit 1 }
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          need-testserver: 'false'
+          need-test262: 'true'
 
       - name: test262 (src\tools\test_all -CI -Only "^test262")
         shell: cmd
@@ -251,6 +243,28 @@ jobs:
         run: |
           odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
           build\test_all.exe -CI -NoAsan -Only "^test262" -RunTimeoutSec 1560
+
+      - name: Save test262 suite cache
+        if: always() && steps.setup.outputs.test262-suites-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/test262/run/test262-*.tar.gz
+            build/test262/run/test262
+            build/test262/run/quickjs-ng-*.tar.gz
+          key: ${{ steps.setup.outputs.test262-suites-key }}
+
+      - name: Save test262 JavaScript engine image cache
+        if: always() && steps.setup.outputs.js-test262-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/js-test262/wren_js.wasm
+            build/js-test262/wren_js_raw.wasm
+            build/js-test262/STAMP
+          key: ${{ steps.setup.outputs.js-test262-key }}
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -306,6 +320,7 @@ jobs:
 
       - name: Durations of this run
         if: always()
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: build/test_all_times.txt
@@ -328,12 +343,16 @@ jobs:
           retention-days: 14
 
   # The check build on Linux (free and realloc of the whole program poison and keep what is freed, src/base/poison_linux.odin) and the pages
-  # of this repository visited on it, no network: a job of its own, so that the job above does not wait for a whole check build and its
-  # sweep (docs/test-review.md, 4.2).
+  # of this repository visited on it, no network: sharded across 4 runners so the sweep wall clock stays under ~6 minutes instead of 23 minutes.
   linux-sweep:
+    name: linux-sweep (${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     container: debian:bookworm
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Debian's packages, LLVM 18
         run: |
@@ -354,14 +373,14 @@ jobs:
         timeout-minutes: 20
         run: ./build.sh check
 
-      - name: Local pages with freed memory poisoned (wrentool sweep)
-        timeout-minutes: 30
-        run: xvfb-run -a build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -CloseMs 60000 -PingMs 60000
+      - name: Local pages with freed memory poisoned (wrentool sweep shard ${{ matrix.shard }}/4)
+        timeout-minutes: 20
+        run: xvfb-run -a build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -Shard ${{ matrix.shard }} -Shards 4 -CloseMs 60000 -PingMs 60000
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sweep-linux-${{ github.sha }}
+          name: sweep-linux-${{ matrix.shard }}-${{ github.sha }}
           path: build/sweep_local
           if-no-files-found: ignore
           overwrite: true

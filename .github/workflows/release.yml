@@ -28,6 +28,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           native-profile: release   # wrentool build release: the Rust library with fat LTO
+          need-rust: 'true'         # wrentool package checks native/rust-crates.txt via cargo metadata
 
       - name: Check the version
         id: version

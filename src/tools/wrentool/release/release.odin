@@ -129,9 +129,17 @@ find_file_under :: proc(dir, name, must_contain: string) -> string {
 @(private)
 check_no_runtime_imports :: proc() -> bool {
 	dumpbin := ""
-	for program_files in ([]string{env("ProgramFiles"), env("ProgramFiles(x86)")}) {
-		dumpbin = find_file_under(fmt.tprintf("%s/Microsoft Visual Studio", program_files), "dumpbin.exe", "Hostx64/x64")
-		if dumpbin != "" { break }
+	if found, wcode := tooling.capture({"where", "dumpbin.exe"}, allocator = context.temp_allocator); wcode == 0 {
+		for line in strings.split_lines(found, context.temp_allocator) {
+			p := strings.trim_space(line)
+			if p != "" && os.exists(p) { dumpbin = p; break }
+		}
+	}
+	if dumpbin == "" {
+		for program_files in ([]string{env("ProgramFiles"), env("ProgramFiles(x86)")}) {
+			dumpbin = find_file_under(fmt.tprintf("%s/Microsoft Visual Studio", program_files), "dumpbin.exe", "Hostx64/x64")
+			if dumpbin != "" { break }
+		}
 	}
 	if dumpbin == "" { return true }
 	text, code := tooling.capture({dumpbin, "/dependents", "build/wren.exe"}, allocator = context.temp_allocator)

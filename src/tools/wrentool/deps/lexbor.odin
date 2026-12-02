@@ -100,16 +100,20 @@ c_sources :: proc(dir: string) -> []string {
 	return kept[:]
 }
 
-build_lexbor :: proc(o: Options) -> bool {
-	if !os.exists(fmt.tprintf("%s/lexbor", LEXBOR_SOURCE)) { return fail(o, "ext/lexbor is empty: run  git submodule update --init") }
-	stamp_file := fmt.tprintf("%s/STAMP", LEXBOR_OUT)
+lexbor_stamp :: proc() -> (stamp: string, ok: bool) {
 	commit_text, code := tooling.capture({"git", "-C", "ext/lexbor", "rev-parse", "HEAD"}, allocator = context.temp_allocator)
-	commit := code == 0 ? strings.trim_space(commit_text) : ""   // (without git, a source archive: always rebuilt)
+	commit := code == 0 ? strings.trim_space(commit_text) : strings.trim_space(os.get_env("WREN_LEXBOR_COMMIT", context.temp_allocator))
 	files := make([dynamic]string, context.temp_allocator)
 	files_under(LEXBOR_SHIMS, &files)
 	append(&files, LEXBOR_THIS)
-	stamp := stamp_of(commit, files[:])
-	if !o.force && commit != "" && os.exists(LEXBOR_LIB) && read_stamp(stamp_file) == stamp {
+	return stamp_of(commit, files[:]), commit != ""
+}
+
+build_lexbor :: proc(o: Options) -> bool {
+	if !os.exists(fmt.tprintf("%s/lexbor", LEXBOR_SOURCE)) { return fail(o, "ext/lexbor is empty: run  git submodule update --init") }
+	stamp_file := fmt.tprintf("%s/STAMP", LEXBOR_OUT)
+	stamp, has_commit := lexbor_stamp()
+	if !o.force && has_commit && os.exists(LEXBOR_LIB) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.tprintfln("lexbor up to date in %s", LEXBOR_OUT))
 		return true
 	}

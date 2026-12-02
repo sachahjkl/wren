@@ -37,6 +37,19 @@ options_of :: proc(args: []string) -> (o: Options, ok: bool) {
 	        profile = tooling.flag(f, "-Profile", PROFILE_DEFAULT), features = tooling.flag(f, "-Features")}, true
 }
 
+// Prints the exact content stamps used by build steps, as KEY=VALUE lines (for CI cache keys).
+run_stamp :: proc(args: []string) -> int {
+	o, ok := options_of(args)
+	if !ok { return 2 }
+	lexbor, _ := lexbor_stamp()
+	fmt.printfln("native=%s", native_stamp_for(o))
+	fmt.printfln("lexbor=%s", lexbor)
+	fmt.printfln("js=%s", tooling.js_stamp({odin_opt = "speed"}))
+	fmt.printfln("js_test262=%s", tooling.js_stamp({test262 = true, odin_opt = "speed"}))
+	fmt.printfln("testserver=%s", tooling.testserver_stamp())
+	return 0
+}
+
 // All of them for this system, quietly: what the tools say is in build/logs, and a failure says which file.
 run_all :: proc(args: []string) -> int {
 	o, ok := options_of(args)

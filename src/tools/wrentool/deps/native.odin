@@ -36,6 +36,13 @@ native_stamp :: proc(profile, features: string, include_text, include_a11y: bool
 
 when ODIN_OS == .Windows {
 
+native_stamp_for :: proc(o: Options) -> string {
+	text_env, _ := os.lookup_env("WREN_TEXT", context.temp_allocator)
+	text := text_env != "dwrite"
+	features := text ? "text,a11y" : "a11y"
+	return native_stamp(o.profile, features, text, true)
+}
+
 // WREN_TEXT=dwrite: a build that shapes with DirectWrite, without the text backend.
 build_native :: proc(o: Options) -> bool {
 	out := "build/native"
@@ -114,12 +121,22 @@ msvc_tool :: proc(env: []string, name: string) -> string {
 
 } else {
 
+native_stamp_for :: proc(o: Options) -> string {
+	features := o.features != "" ? o.features : LINUX_DEFAULT_FEATURES
+	return native_stamp(o.profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
+}
+
 build_native :: proc(o: Options) -> bool {
 	profile := o.profile
 	features := o.features != "" ? o.features : LINUX_DEFAULT_FEATURES
 	out := "build/native-linux"
 	lib := fmt.tprintf("%s/libwren_native.a", out)
 	stamp_file := fmt.tprintf("%s/STAMP", out)
+	// Nix builds libwren_native.a in its own input-addressed derivation and copies it into build/native-linux without Cargo.
+	if !o.force && os.get_env("WREN_PREBUILT_NATIVE", context.temp_allocator) == "1" && os.exists(lib) {
+		tooling.say(o.log, fmt.tprintfln("wren_native (%s) prebuilt in %s", profile, out))
+		return true
+	}
 	stamp := native_stamp(profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
 	if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.tprintfln("wren_native (%s) up to date in %s", profile, out))

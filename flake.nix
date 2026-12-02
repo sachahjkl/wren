@@ -108,9 +108,9 @@
 
     # APP_VERSION of src/browser/about.odin
     version = let
-      line = lib.findFirst (lib.hasPrefix "APP_VERSION ::") "" (lib.splitString "\n" (builtins.readFile ./src/browser/about.odin));
+      line = lib.findFirst (lib.hasPrefix "APP_VERSION ") "" (lib.splitString "\n" (builtins.readFile ./src/browser/about.odin));
     in
-      builtins.head (builtins.match ''APP_VERSION :: "([^"]+)".*'' line);
+      builtins.head (builtins.match ''APP_VERSION[[:space:]]*::[[:space:]]*"([^"]+)".*'' line);
 
     # The revision the about page shows: g<short hash>, "+" for uncommitted changes (src/tools/wrentool/builder/builder.odin).
     commit = lib.replaceStrings ["-dirty"] ["+"] (self.shortRev or self.dirtyShortRev or "dev");
@@ -156,7 +156,114 @@
       ];
     };
 
-    # The browser, built from this tree as the release is: wrentool build release.
+    # Wren's Rust static library (libwren_native.a, release profile with fat LTO), built in its own derivation so
+    # changes to Odin sources do not invalidate Cargo.
+    guiToolkitNative = builtins.path {
+      name = "gui-toolkit-native";
+      path = "${gui_toolkit}/native";
+    };
+    wrenNative = pkgs.stdenv.mkDerivation {
+      name = "wren-native";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [./native ./.cargo/config.toml];
+      };
+      postUnpack = ''
+        mkdir -p $sourceRoot/ext/gui_toolkit
+        cp -r ${guiToolkitNative} $sourceRoot/ext/gui_toolkit/native
+        chmod -R u+w $sourceRoot/ext/gui_toolkit
+      '';
+      cargoDeps = pkgs.rustPlatform.importCargoLock {
+        lockFile = ./native/Cargo.lock;
+        # (rav1d from its fork's branch: native/Cargo.toml, [patch.crates-io])
+        outputHashes."rav1d-1.1.0" = "sha256-QAe6cprdwbaWWBkPRXPKRwa0Kt1Zdamr4hGnlXtC1OA=";
+      };
+      nativeBuildInputs = [
+        rust.minimal
+        pkgs.clang
+        pkgs.lld
+        pkgs.nasm
+        pkgs.pkg-config
+      ];
+      buildInputs = [pkgs.alsa-lib pkgs.libopus pkgs.fontconfig pkgs.stdenv.cc.cc.lib];
+      configurePhase = ''
+        runHook preConfigure
+        export HOME="$TMPDIR"
+        # the crates of native/Cargo.lock, vendored: cargo makes no request. The vendor's own config, not crates.io's
+        # alone: it also replaces the git sources ([patch.crates-io] rav1d), which offline cargo cannot clone.
+        mkdir -p "$HOME/.cargo"
+        sed "s|directory = \"cargo-vendor-dir\"|directory = \"$cargoDeps\"|" "$cargoDeps/.cargo/config.toml" > "$HOME/.cargo/config.toml"
+        export CARGO_NET_OFFLINE=true
+        runHook postConfigure
+      '';
+      buildPhase = ''
+        runHook preBuild
+        cargo build --profile release --locked --manifest-path native/Cargo.toml --target-dir build/native-linux/target -p wren_native --features text
+        runHook postBuild
+      '';
+      installPhase = ''
+        runHook preInstall
+        install -Dm644 build/native-linux/target/release/libwren_native.a "$out/libwren_native.a"
+        runHook postInstall
+      '';
+    };
+
+    # Wren's WebAssembly JavaScript engine (pre-initialized snapshot, compressed fallback, precompiled machine code),
+    # built in its own derivation so browser/layout/style/DOM edits do not rebuild the JS engine.
+    wrenJsEngine = pkgs.stdenv.mkDerivation {
+      name = "wren-js";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.intersection (lib.fileset.fileFilter (f: !lib.hasSuffix "_test.odin" f.name) ./.) (lib.fileset.unions [
+          ./native/js
+          ./src/jscapi
+          ./src/wasm
+          ./src/js
+          ./src/host
+          ./src/base
+          ./src/trace
+          ./src/tools/buildjs
+          ./src/tools/jsengine
+          ./src/tools/tooling
+          ./odin.version
+        ]);
+      };
+      postUnpack = ''
+        mkdir -p $sourceRoot/ext
+        cp -r ${gui_toolkit} $sourceRoot/ext/gui_toolkit
+        chmod -R u+w $sourceRoot/ext/gui_toolkit
+      '';
+      nativeBuildInputs = [
+        odin
+        pkgs.clang
+        pkgs.lld
+        pkgs.pkg-config
+      ];
+      buildInputs = [pkgs.alsa-lib pkgs.libopus pkgs.fontconfig pkgs.stdenv.cc.cc.lib];
+      NIX_ENFORCE_PURITY = 0;
+      configurePhase = ''
+        runHook preConfigure
+        mkdir -p build/native-linux build/js
+        cp ${wrenNative}/libwren_native.a build/native-linux/libwren_native.a
+        runHook postConfigure
+      '';
+      buildPhase = ''
+        runHook preBuild
+        ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )
+        runHook postBuild
+      '';
+      installPhase = ''
+        runHook preInstall
+        install -Dm644 build/js/wren_js.wasm "$out/wren_js.wasm"
+        install -Dm644 build/js/wren_js_raw.wasm "$out/wren_js_raw.wasm"
+        install -Dm644 build/js/wren_js.wasmz "$out/wren_js.wasmz"
+        install -Dm644 build/js/wren_js.code "$out/wren_js.code"
+        install -Dm644 build/js/STAMP "$out/STAMP"
+        runHook postInstall
+      '';
+    };
+
+    # The browser, built from this tree as the release is: wrentool build release, reusing wrenNative and wrenJsEngine.
     wren = pkgs.stdenv.mkDerivation {
       pname = "wren";
       inherit version;
@@ -171,21 +278,12 @@
         cp -r ${lexbor} $sourceRoot/ext/lexbor
         chmod -R u+w $sourceRoot/ext/gui_toolkit $sourceRoot/ext/lexbor
       '';
-      cargoDeps = pkgs.rustPlatform.importCargoLock {
-        lockFile = ./native/Cargo.lock;
-        # (rav1d from its fork's branch: native/Cargo.toml, [patch.crates-io])
-        outputHashes."rav1d-1.1.0" = "sha256-QAe6cprdwbaWWBkPRXPKRwa0Kt1Zdamr4hGnlXtC1OA=";
-      };
 
       nativeBuildInputs = [
         odin
-        rust.minimal
         pkgs.clang
         pkgs.lld
-        pkgs.nasm
         pkgs.pkg-config
-        pkgs.unzip
-        pkgs.xz
         pkgs.autoPatchelfHook
         pkgs.makeWrapper
         pkgs.copyDesktopItems
@@ -198,6 +296,8 @@
       separateDebugInfo = true;
       # leave build/wren unstripped so separateDebugInfo extracts full symbols into $debug before stripping $out
       WREN_KEEP_SYMBOLS = "1";
+      # libwren_native.a comes from wrenNative above (input-addressed by Nix)
+      WREN_PREBUILT_NATIVE = "1";
       # Odin links a foreign library as -l:<absolute path> with -L/, which the purity check of the linker wrapper drops
       NIX_ENFORCE_PURITY = 0;
 
@@ -207,13 +307,11 @@
       configurePhase = ''
         runHook preConfigure
         export HOME="$TMPDIR"
-        # the crates of native/Cargo.lock, vendored: cargo makes no request. The vendor's own config, not crates.io's
-        # alone: it also replaces the git sources ([patch.crates-io] rav1d), which offline cargo cannot clone.
-        mkdir -p "$HOME/.cargo"
-        sed "s|directory = \"cargo-vendor-dir\"|directory = \"$cargoDeps\"|" "$cargoDeps/.cargo/config.toml" > "$HOME/.cargo/config.toml"
-        export CARGO_NET_OFFLINE=true
-        mkdir -p build/tmp build/wasmtime
+        mkdir -p build/tmp build/wasmtime build/native-linux build/js
         cp native/wasmtime_capi/LICENSE build/wasmtime/LICENSE
+        cp ${wrenNative}/libwren_native.a build/native-linux/libwren_native.a
+        cp ${wrenJsEngine}/* build/js/
+        chmod u+w build/native-linux/libwren_native.a build/js/*
         runHook postConfigure
       '';
 
@@ -264,6 +362,8 @@
   in {
     packages.${system} = {
       inherit wren odin;
+      wren-native = wrenNative;
+      wren-js = wrenJsEngine;
       default = wren;
     };
 
