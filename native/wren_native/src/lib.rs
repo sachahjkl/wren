@@ -10,5 +10,3 @@ pub use wren_wasmtime_capi;
 pub use gt_text;
 #[cfg(feature = "a11y")]
 pub use gt_a11y;
-#[cfg(feature = "wgpu_capi")]
-pub use wren_wgpu_capi;

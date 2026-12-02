@@ -71,12 +71,12 @@ every_shipped_license_text_is_shown :: proc(t: ^testing.T) {
 	for fi in list {
 		data, _ := os.read_entire_file(strings.concatenate({"native/js/licenses/", fi.name}, context.temp_allocator), context.temp_allocator)
 		found := false
-		for lt in LICENSE_TEXTS { if lt.text == string(data) { found = true } }
+		for lt in license_texts() { if lt.text == string(data) { found = true } }
 		testing.expectf(t, found, "native/js/licenses/%s is not in LICENSE_TEXTS (third_party.odin)", fi.name)
 		shipped[fi.name] = true
 	}
 	ids := make(map[string]bool, context.temp_allocator)
-	for lt in LICENSE_TEXTS {
+	for lt in license_texts() {
 		testing.expectf(t, lt.id not_in ids && strings.trim_space(lt.text) != "", "license text %q: empty, or its id is used twice", lt.id)
 		ids[lt.id] = true
 	}
@@ -192,7 +192,7 @@ thanks_section_links_every_entry :: proc(t: ^testing.T) {
 licenses_page_has_every_text :: proc(t: ^testing.T) {
 	test_app(t)
 	html := licenses_page_html(test_page("graphite"))
-	for lt in LICENSE_TEXTS {
+	for lt in license_texts() {
 		testing.expectf(t, strings.contains(html, strings.concatenate({`id="`, lt.id, `"`}, context.temp_allocator)), "licenses page lacks the anchor of %s", lt.id)
 	}
 	testing.expect(t, strings.contains(html, "Eric Lengyel") || strings.contains(html, "Slug"), "Slug is credited")

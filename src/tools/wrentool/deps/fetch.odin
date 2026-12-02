@@ -8,9 +8,6 @@ package deps
 // Wasmtime is built from source inside native/wasmtime_capi (version must match WASMTIME_VERSION in src/wasm/wasmtime.odin).
 WASMTIME_VERSION :: "49.0.3"
 
-// The release Odin's vendor:wgpu is written for (its vendor/wgpu/wgpu.odin names it).
-WGPU_VERSION :: "v29.0.1.1"
-
 // Cisco's own binary: the patent licence covers only what it ships, never a build from source. The digests are of the .bz2 files, whose
 // contents match the MD5 Cisco signs beside them (libopenh264-<version>-<arch>.7.so.signed.md5.txt).
 OPENH264_VERSION :: "2.4.1"
@@ -50,9 +47,21 @@ fetch_wasmtime :: proc(o: Options) -> bool {
 	return true
 }
 
-fetch_wgpu :: proc(o: Options) -> bool { return fail(o, "wgpu-native is fetched this way on Linux: on Windows, ext/gui_toolkit/tools/tk fetch_wgpu (wrentool build, WREN_RENDER=wgpu)") }
 fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched on Linux: Windows decodes H.264 through Media Foundation") }
 
+}
+
+// The Direct3D 12 Agility SDK (embedded compressed in wren.exe by render/d12_agility.odin) and WARP 1.0.22 (tests only),
+// fetched by the toolkit's own tool into ext/gui_toolkit/build.
+fetch_d3d12 :: proc(o: Options) -> bool {
+	when ODIN_OS == .Windows {
+		_ = os.make_directory_all("ext/gui_toolkit/build")
+		cmd := []string{tooling.odin_program(), "run", "tools/tk", "-out:build/tk.exe", "--", "fetch_d3d12"}
+		log_path := o.log != "" ? full_path(o.log) : ""
+		return tooling.run({command = cmd, dir = "ext/gui_toolkit", log = log_path}) == 0
+	} else {
+		return fail(o, "Direct3D 12 is fetched on Windows")
+	}
 }
 
 // Noto Color Emoji (COLR v1) for the built-in emoji: compiled into wren.exe (src/browser/font_settings.odin); -Unicode: Unicode's emoji data too (the toolkit's tests/colr).

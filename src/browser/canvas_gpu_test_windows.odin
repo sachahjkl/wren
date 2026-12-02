@@ -23,7 +23,7 @@ Env :: struct {
 
 @(private = "file")
 env_open :: proc(e: ^Env) -> bool {
-	if !render.init_offscreen(&e.r, {16, 16}, warp = true, space = .Srgb) { return false }
+	if !render.init_offscreen(&e.r, {16, 16}, software = true, space = .Srgb) { return false }
 	e.host = canvas_gpu_setup(&e.r, 1 << 28, the_app)
 	return e.host != nil
 }
@@ -114,7 +114,7 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol := 40,
 	sync.mutex_lock(&test_lock)
 	defer sync.mutex_unlock(&test_lock)
 	e: Env
-	if !env_open(&e) { testing.fail_now(t, "no D3D11 device (WARP)") }
+	if !env_open(&e) { testing.fail_now(t, "no Direct3D 12 device (WARP)") }
 	defer env_close(&e)
 	sw, gpu, ok := render_both(&e, w, h, sc, opaque)
 	if !ok { testing.fail_now(t, "the contexts could not be made") }

@@ -568,7 +568,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 		pg := find_box(wnd.ui, "page_area")
 		dt := find_box(wnd.ui, "dt_panel")
 		stack := find_box(wnd.ui, "view_stack_0")
-		hdr := find_box(wnd.ui, "view_lone_header")
+		hdr := find_box(wnd.ui, "view_head")
 		if !testing.expectf(t, win_box != nil && strip != nil && bar != nil && bm != nil && sb != nil && pg != nil && dt != nil && stack != nil && hdr != nil,
 			"top tabs (%v): all chrome and viewport boxes exist", dock) { continue }
 		testing.expectf(t, win_box.rect == {{0, 0}, {WIN_W, WIN_H}}, "top tabs (%v): window keeps full rect, got %v", dock, win_box.rect)

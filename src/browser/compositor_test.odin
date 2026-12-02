@@ -59,7 +59,7 @@ cx_open :: proc(f: ^Cx, src: string, real := false) -> bool {
 	f.prefs = config.prefs_make()
 	register_all_prefs(&f.prefs)
 	s := render_settings_from_prefs(&f.prefs)
-	if !render.init_offscreen(&f.r, COMP_SIZE, warp = true, space = s.space) { return false }
+	if !render.init_offscreen(&f.r, COMP_SIZE, software = true, space = s.space) { return false }
 	render.set_text_rendering(&f.r, s.text)
 	font.init(&f.fonts)
 	ok: bool
@@ -138,10 +138,10 @@ cx_same :: proc(t: ^testing.T, f: ^Cx, what: string, scroll: f32 = 0, tol := 1, 
 	b := cx_paint(f, false, scroll)
 	worst, count := cx_diff(a, b)
 	log.infof("%s: %d of %d bytes differ, worst %d; %v", what, count, len(a), worst, stats)
-	// Under wgpu (lavapipe on Linux), a replayed scroll matrix can shift a single conic-gradient or rounded-edge
-	// pixel by 1 ULP; keep exact `worst <= tol` on D3D11 and allow at most a couple of seam pixels on wgpu.
+	// Under Vulkan (lavapipe on Linux), a replayed scroll matrix can shift a single conic-gradient or rounded-edge
+	// pixel by 1 ULP; keep exact `worst <= tol` on Direct3D 12 and allow at most a couple of seam pixels on Vulkan.
 	ok := worst <= tol
-	when render.USE_WGPU {
+	if render.renderer_backend(&f.r) == .Vulkan {
 		if !ok && count <= 8 && worst <= 24 { ok = true }
 	}
 	testing.expectf(t, ok, "%s: composited differs from direct drawing (%d bytes, worst %d; %v)", what, count, worst, stats, loc = loc)

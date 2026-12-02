@@ -261,7 +261,7 @@ third_party_table :: proc(sb: ^strings.Builder, with_text_links: bool) {
 		strings.write_string(sb, "</td>")
 		if with_text_links {
 			strings.write_string(sb, "<td>")
-			for lt in LICENSE_TEXTS {
+			for lt in license_texts() {
 				if !strings.contains(lt.of, tp.name) && !strings.contains(tp.name, lt.of) { continue }
 				fmt.sbprintf(sb, "<a href=\"%s#%s\">%s</a> ", LICENSES_URL, lt.id, escape_html(lt.title))
 				break
@@ -302,7 +302,7 @@ licenses_page_html :: proc(d: Wren_Page) -> string {
 	third_party_table(&sb, true)
 	strings.write_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">Rust libraries of the image decoders (resvg, image-webp, rav1d…): each one's license is listed in <a href=\"#rust-crates\">the text below</a>. The public suffix list is published under the MPL-2.0 by <a href=\"https://publicsuffix.org\">publicsuffix.org</a>.</p>\n")
 	strings.write_string(&sb, "<h2>Texts</h2>\n<div class=\"text\">\n")
-	for lt in LICENSE_TEXTS {
+	for lt in license_texts() {
 		fmt.sbprintf(&sb, "<h3 id=\"%s\">%s</h3>\n", lt.id, escape_html(lt.title))
 		if lt.note != "" { fmt.sbprintf(&sb, "<p class=\"weak\" style=\"margin: 0\">%s</p>\n", escape_html(lt.note)) }
 		strings.write_string(&sb, "<pre>")

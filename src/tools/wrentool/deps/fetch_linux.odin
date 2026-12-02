@@ -3,7 +3,6 @@ package deps
 
 import "core:fmt"
 import "core:os"
-import "core:strings"
 import "wb:tools/tooling"
 
 // Wasmtime is built from source inside native/wasmtime_capi (linked into build/native-linux/libwren_native.a);
@@ -18,32 +17,6 @@ fetch_wasmtime :: proc(o: Options) -> bool {
 	if os.copy_file(dest, "native/wasmtime_capi/LICENSE") != nil { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
 	tooling.say(o.log, fmt.tprintfln("wasmtime %s license copied to %s (runtime built into libwren_native.a)", WASMTIME_VERSION, dest))
 	return true
-}
-
-// wgpu-native (v29.0.1.1 ABI) is built from source inside native/wgpu_capi (linked into build/native-linux/libwren_native.a,
-// sharing wgpu-core/naga/ash with native/webgl). Odin's vendor:wgpu still checks #exists(libwgpu_native.a) and lists it in
-// its foreign import, so we place an empty archive there while libwren_native.a supplies all wgpu* symbols.
-fetch_wgpu :: proc(o: Options) -> bool {
-	when ODIN_ARCH != .amd64 { return fail(o, "no wgpu-native stub configured for this processor") }
-	root_text, code := tooling.capture({tooling.odin_program(), "root"}, allocator = context.temp_allocator)
-	if code != 0 { return fail(o, "odin root failed") }
-	root := strings.trim_space(root_text)
-	dest := fmt.tprintf("%s/vendor/wgpu/lib/wgpu-linux-%s-release/lib", root, ARCH_NAME)
-	if vendor, err := os.read_entire_file(fmt.tprintf("%s/vendor/wgpu/wgpu.odin", root), context.temp_allocator); err != nil || !strings.contains(string(vendor), fmt.tprintf("releases/tag/%s", WGPU_VERSION)) {
-		fmt.eprintfln("warning: Odin's vendor/wgpu does not name wgpu-native %s: check the version it expects", WGPU_VERSION)
-	}
-	stamp_text := fmt.tprintf("%s-stub-v1", WGPU_VERSION)
-	stamp := fmt.tprintf("%s/VERSION", dest)
-	lib := fmt.tprintf("%s/libwgpu_native.a", dest)
-	if !o.force && os.exists(lib) && read_stamp(stamp) == stamp_text {
-		tooling.say(o.log, fmt.tprintfln("wgpu-native %s stub already in %s", WGPU_VERSION, dest))
-		return true
-	}
-	_ = os.make_directory_all(dest)
-	_ = os.remove(lib)
-	if tooling.run({command = {"ar", "rcs", lib}, log = o.log}) != 0 { return fail(o, "ar failed creating empty libwgpu_native.a stub") }
-	tooling.say(o.log, fmt.tprintfln("wgpu-native %s empty stub in %s (symbols supplied by libwren_native.a)", WGPU_VERSION, dest))
-	return write_stamp(stamp, stamp_text)
 }
 
 fetch_openh264 :: proc(o: Options) -> bool {

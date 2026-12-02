@@ -92,7 +92,6 @@ jobs:
           mkdir -p build
           odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
           build/wrentool fetch wasmtime
-          build/wrentool fetch wgpu
           CC=clang build/wrentool build lexbor
 
       - name: Build (release)

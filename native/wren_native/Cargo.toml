@@ -34,14 +34,6 @@ gt_a11y = { path = "../../ext/gui_toolkit/native/a11y", optional = true }
 log = { version = "=0.4.34", default-features = false, features = ["release_max_level_off"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["release_max_level_off"] }
 
-# WebGPU C API for gui_toolkit/render (shares wgpu-core/naga/ash with wren_webgl): Linux (Vulkan + GLES fallback) and Windows WREN_RENDER=wgpu (DX12 + Vulkan).
-[target.'cfg(target_os = "windows")'.dependencies]
-wren_wgpu_capi = { path = "../wgpu_capi", optional = true, default-features = false, features = ["wgsl", "dx12", "vulkan"] }
-
-[target.'cfg(not(target_os = "windows"))'.dependencies]
-wren_wgpu_capi = { path = "../wgpu_capi", optional = true, default-features = false, features = ["wgsl", "vulkan", "gles"] }
-
 [features]
 text = ["dep:gt_text"]
 a11y = ["dep:gt_a11y"]
-wgpu_capi = ["dep:wren_wgpu_capi"]

@@ -99,6 +99,15 @@ runs:
         path: build/wasmtime
         key: wasmtime-${{ hashFiles('src/tools/wrentool/deps/fetch.odin') }}
 
+    - name: Cache Direct3D 12 Agility SDK and WARP
+      uses: actions/cache@v4
+      with:
+        path: |
+          ext/gui_toolkit/build/D3D12
+          ext/gui_toolkit/build/d3d10warp.dll
+          ext/gui_toolkit/build/LICENSE-WARP.txt
+        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/tk/d3d12_runtime.odin') }}
+
     - name: Cache Lexbor
       uses: actions/cache@v4
       with:

@@ -9,7 +9,6 @@ import "core:testing"
 import "toolkit:draw"
 import session "toolkit:testkit/session"
 import "toolkit:platform"
-import "toolkit:render"
 import "toolkit:ui"
 import "wb:browser"
 import config "toolkit:config"
@@ -207,20 +206,27 @@ chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 	defer page.session_destroy(&tab.session)
 	chrome_still(w)
 	testing.expect(t, app.tview.cam_ok && !app.tview.going, "the tree has its camera")
+	marks := make([dynamic]draw.Text_Mark)
+	defer delete(marks)
+	app.dc.text_marks = &marks
+	defer app.dc.text_marks = nil
+	session.frame(w.s)
 	z0 := app.tview.cam.zoom
-	em := title_px(w) / z0
+	em := title_px(w, marks[:]) / z0
 	testing.expect(t, em > 0, "the titles are drawn")
 
 	session.event(w.s, {kind = .Key_Press, key = .Equal})
 	session.event(w.s, {kind = .Key_Release, key = .Equal})
+	clear(&marks)
 	session.frame(w.s)
 	testing.expect(t, app.tview.going, "+ zooms in, animated")
 	prev := em * z0
 	moving := 0
 	for app.tview.going {
+		clear(&marks)
 		session.frame(w.s)
 		want := em * app.tview.cam.zoom
-		got := title_px(w)
+		got := title_px(w, marks[:])
 		testing.expectf(t, abs(got - want) <= want * SIZE_WITHIN, "frame %d: the titles at %v px, the zoom gives %v", w.s.frames, got, want)
 		testing.expectf(t, got >= prev, "frame %d: the titles grow with the zoom: %v after %v", w.s.frames, got, prev)
 		if got > prev { moving += 1 }
@@ -229,16 +235,15 @@ chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 	testing.expectf(t, app.tview.cam.zoom > z0 && moving > 1, "the zoom went from %v to %v, the titles grew in %d frames", z0, app.tview.cam.zoom, moving)
 }
 
-// The largest text the last frame drew in the history tree's canvas (Slug glyphs: their em in pixels), out of its controls' bar: the nodes' titles.
+// The largest text the last frame drew in the history tree's canvas, out of its controls' bar: the nodes' titles.
 @(private = "file")
-title_px :: proc(w: ^Chrome_World) -> (px: f32) {
+title_px :: proc(w: ^Chrome_World, marks: []draw.Text_Mark) -> (px: f32) {
 	view := w.app.tview.view_rect
 	bar := draw.Rect{view.min + w.app.tview.controls.min, view.min + w.app.tview.controls.max}
-	for inst in w.app.dc.insts {
-		if inst.use_tex != render.KIND_SLUG || inst.src[3] <= inst.src[1] { continue }
-		at := [2]f32{inst.dst[0], inst.dst[1]}
-		if !draw.rect_contains(view, at) || draw.rect_contains(bar, at) { continue }
-		px = max(px, (inst.dst[3] - inst.dst[1]) / (inst.src[3] - inst.src[1]))
+	for m in marks {
+		if m.glyphs <= 0 { continue }
+		if !draw.rect_contains(view, m.pos) || draw.rect_contains(bar, m.pos) { continue }
+		px = max(px, m.size)
 	}
 	return
 }

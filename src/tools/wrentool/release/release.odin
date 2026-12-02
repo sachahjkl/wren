@@ -51,7 +51,7 @@ It needs, from your distribution:
                   Fedora: dnf install opus alsa-lib fontconfig
                   Arch: pacman -S opus alsa-lib fontconfig
   for a window  libwayland-client and libxkbcommon, or libxcb and libxkbcommon-x11; for the theme's cursors, libwayland-cursor or libxcb-cursor (optional)
-                a Vulkan or OpenGL driver (Mesa's is enough)
+                a Vulkan driver (Mesa's is enough)
   for H.264     Cisco's openh264; AV1 and VP9 are built in
   for dialogs   zenity or kdialog
 

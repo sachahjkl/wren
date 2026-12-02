@@ -96,10 +96,9 @@ memory_trim_tick :: proc(app: ^App) {
 	}
 }
 
-// UI thread only (the device's immediate context is not thread-safe). Releases the renderer's layer targets (neutral),
-// then asks the system to give back what it holds lazily: on Windows the Direct3D device's pools (IDXGIDevice3::Trim
-// after a context flush) and the process heaps' free blocks (memory_trim_native, memory_trim_<os>.odin); nothing more
-// is reclaimable that way on wgpu / Linux (the driver manages its own pools).
+// UI thread only. Releases the renderer's layer targets (neutral), then asks the system to give back what it holds
+// lazily: on Windows the process heaps' free blocks (memory_trim_native, memory_trim_<os>.odin); Direct3D 12 and
+// Vulkan drivers manage their own pools.
 memory_trim :: proc(app: ^App) {
 	app.trim_state.count += 1
 	app.trim_state.last, app.trim_state.page_gone = shell_now_ns(), false

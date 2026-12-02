@@ -151,7 +151,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	defer page_render_test_unlock()
 
 	SZ :: [2]int{128, 64}
-	if !render.init_offscreen(&app.r, SZ, warp = true, space = .Srgb) {
+	if !render.init_offscreen(&app.r, SZ, software = true, space = .Srgb) {
 		testing.fail_now(t, "no offscreen renderer")
 	}
 	defer render.destroy(&app.r)

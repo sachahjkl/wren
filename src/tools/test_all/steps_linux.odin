@@ -6,7 +6,7 @@ import "core:os"
 import "core:strings"
 
 // What is portable already (docs/portability.md): odin check for Linux of every package that is, then the unit tests of those that have tests, with the flags of the Windows steps (-vet, the memory
-// check; RLIMIT_STACK instead of /STACK). Needs build/wasmtime/LICENSE (wrentool fetch wasmtime), the wgpu stub (wrentool fetch wgpu), build/lexbor-linux (wrentool build lexbor) and build/native-linux (wrentool build native -Features text,wgpu_capi).
+// check; RLIMIT_STACK instead of /STACK). Needs build/wasmtime/LICENSE (wrentool fetch wasmtime), build/lexbor-linux (wrentool build lexbor) and build/native-linux (wrentool build native -Features text).
 // Packages move from "not yet" to these lists as they are ported; tests that measure time stay out.
 
 linux_table :: proc(cfg: ^Config) -> []Step {
@@ -18,25 +18,16 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	UNITS := []string{"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest"}
 	ONE_AT_A_TIME := []string{"wasm", "remote", "remote/api", "remote/client"}   // (one channel per process, as on Windows)
 	POISONED := []string{"base", "style", "layout"}
-	// browser is the first package that imports toolkit:render: its check needs libwgpu_native.a beside Odin's wgpu vendor package, which a bare WSL checkout may not have.
-	wgpu := linux_has_wgpu_library()
 	js_stub := linux_prepare_stubs()
 	// what Windows compiles, type-checked here: an error only Windows sees fails here, not twenty minutes into the CI
-	if win_root := linux_windows_check_root(); win_root != "" {
-		root_abs, _ := os.get_absolute_path(win_root, context.allocator)
-		if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", "") }   // (package browser #loads the console launcher a Windows build makes)
-		for p in ([]string{"browser", "desktop", "e2e", "tools/e2e"}) {
-			append(&t, Step{name = fmt.aprintf("check (Windows): src/%s", p), actions = slice_of(Command{
-				argv = strs("odin", "check", fmt.aprintf("src/%s", p), "-target:windows_amd64", "-no-entry-point", "-vet", WB, TOOLKIT),
-				env = strs(fmt.aprintf("ODIN_ROOT=%s", root_abs)), pkg = fmt.aprintf("src/%s", p)})})
-		}
-	} else {
-		fmt.println("check skip Windows (no Odin root for it could be made)")
+	if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", "") }   // (package browser #loads the console launcher a Windows build makes)
+	for p in ([]string{"browser", "desktop", "e2e", "tools/e2e"}) {
+		append(&t, Step{name = fmt.aprintf("check (Windows): src/%s", p), actions = slice_of(Command{
+			argv = strs("odin", "check", fmt.aprintf("src/%s", p), "-target:windows_amd64", "-no-entry-point", "-vet", WB, TOOLKIT),
+			pkg = fmt.aprintf("src/%s", p)})})
 	}
 	lint_steps(&t)   // steps.odin: the lints of the sources
 	for p in CHECK {
-		needs_wgpu := p == "browser" || p == "e2e" || p == "tools/e2e"
-		if needs_wgpu && !wgpu { fmt.printfln("check skip src/%s (needs libwgpu_native.a for toolkit:render)", p); continue }
 		append(&t, Step{name = fmt.aprintf("check: src/%s", p), actions = slice_of(Command{argv = strs("odin", "check", fmt.aprintf("src/%s", p), "-target:linux_amd64", "-no-entry-point", "-vet", WB, TOOLKIT), pkg = fmt.aprintf("src/%s", p)})})
 	}
 	linux_unit :: proc(t: ^[dynamic]Step, p: string, flags: []string) {
@@ -54,8 +45,8 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		argv := join({"odin", "test", fmt.aprintf("src/%s", p), "-vet", WB, TOOLKIT, MEM_CHECK, NAMES_RUNNING, POISON}, {out_flag(fmt.aprintf("build/linux/%s_poison_test", p))})
 		append(&t, Step{name = fmt.aprintf("unit tests on poisoned memory: %s", p), actions = slice_of(Command{argv = argv, pkg = fmt.aprintf("src/%s", p), rule = .Says_Successful})})
 	}
-	// browser: every portable test of src/browser on Linux, with the text backend and wgpu C API Wren has there (build/native-linux built with -Features text,wgpu_capi)
-	if wgpu { linux_unit(&t, "browser", {"-define:FONT_BACKEND=native", "-define:FONT_NATIVE_LINK=false"}) }
+	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)
+	linux_unit(&t, "browser", {"-define:FONT_BACKEND=native", "-define:FONT_NATIVE_LINK=false"})
 	// (the native libraries are made by hand on Linux, as the header says: no step to wait for)
 	fuzz_step(&t, cfg, {})
 	return t[:]

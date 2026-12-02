@@ -61,20 +61,18 @@ canvas_gpu_init :: proc(app: ^App) {
 
 // The same for any renderer (tests draw on an offscreen one). pp is what the video shell needs (nil: no videos).
 canvas_gpu_setup :: proc(r: ^render.Renderer, limit: int, app: ^App) -> ^canvas2d.Gpu_Host {
-	when render.USE_WGPU { return nil } else {
-		if !render.canvas_supported(r) { return nil }
-		app.cgpu = {}
-		app.cgpu.r, app.cgpu.limit, app.cgpu.app = r, limit, app
-		app.cgpu.sources = make(map[u64]^Source_Entry)
-		app.cgpu.host = canvas2d.Gpu_Host{
-			user = &app.cgpu,   // (what the callbacks reach, from whichever thread draws: a worker's OffscreenCanvas too)
-			submit = gpu_submit, read = gpu_read, read_mask = gpu_read_mask, resolve = gpu_resolve, unpin = gpu_unpin,
-			destroy = gpu_destroy_target, generation = proc(user: rawptr) -> u64 { return (^Canvas_Gpu)(user).r.device_generation },
-		}
-		app.cgpu.on = true
-		app.pages.canvas_gpu_host = &app.cgpu.host
-		return &app.cgpu.host
+	if !render.canvas_supported(r) { return nil }
+	app.cgpu = {}
+	app.cgpu.r, app.cgpu.limit, app.cgpu.app = r, limit, app
+	app.cgpu.sources = make(map[u64]^Source_Entry)
+	app.cgpu.host = canvas2d.Gpu_Host{
+		user = &app.cgpu,   // (what the callbacks reach, from whichever thread draws: a worker's OffscreenCanvas too)
+		submit = gpu_submit, read = gpu_read, read_mask = gpu_read_mask, resolve = gpu_resolve, unpin = gpu_unpin,
+		destroy = gpu_destroy_target, generation = proc(user: rawptr) -> u64 { return (^Canvas_Gpu)(user).r.device_generation },
 	}
+	app.cgpu.on = true
+	app.pages.canvas_gpu_host = &app.cgpu.host
+	return &app.cgpu.host
 }
 
 canvas_gpu_destroy :: proc(app: ^App) {

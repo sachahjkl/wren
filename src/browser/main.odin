@@ -1950,7 +1950,8 @@ app_start :: proc(args: []string) -> ^App {
 	// window and is made there. Beside it, fonts on a thread of their own (fonts_preload_start), then the network, the
 	// page machinery and the first navigation, whose loads run on their own threads meanwhile.
 	host.phase("device and fonts started")
-	_ = render.preload_device(warp = headless_mode && headless_software)   // (the kind of device the renderer asks for below)
+	if !headless_mode { _, _ = render.backend_choose(software = false) }
+	_ = render.preload_device(software = headless_mode && headless_software)   // (the kind of device the renderer asks for below)
 	app_fonts_init(app)
 	preload := fonts_preload_start(app)   // the font state is the preload thread's until fonts_preload_finish
 	app.headless = headless_mode
@@ -2039,7 +2040,7 @@ app_start :: proc(args: []string) -> ^App {
 	if headless_mode {
 		// no window: the renderer draws into an offscreen target of the window's size. Captures read it (render.capture_*,
 		// on both backends). It resizes with the window (window_resize_offscreen).
-		if !render.init_offscreen(&app.r, active_window(app).win.size, warp = headless_software) { log.error("offscreen renderer init failed"); app_start_rollback(app, done, preload); return nil }
+		if !render.init_offscreen(&app.r, active_window(app).win.size, software = headless_software) { log.error("offscreen renderer init failed"); app_start_rollback(app, done, preload); return nil }
 	} else {
 		if !render.init_window(&app.r, active_window(app).win, active_window(app).win.size, transparent = fixed_surface) { log.error("renderer init failed"); app_start_rollback(app, done, preload); return nil }
 	}

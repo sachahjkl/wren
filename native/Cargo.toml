@@ -16,7 +16,7 @@
 # runs with --locked. Profiles live here only (Cargo ignores those of members and path dependencies).
 [workspace]
 resolver = "2"
-members = ["crypto", "media", "net", "wasmtime_capi", "webgl", "wgpu_capi", "wren_native"]
+members = ["crypto", "media", "net", "wasmtime_capi", "webgl", "wren_native"]
 
 # Two profiles, the same code generation for each crate; they differ only in what happens across crates:
 #   release   what is shipped (build.bat release, and profile: measured as shipped): fat LTO, the whole graph optimized

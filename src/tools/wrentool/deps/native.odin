@@ -17,15 +17,14 @@ NASM_SHA256 :: "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
 NASM_RELEASES :: "https://www.nasm.us/pub/nasm/releasebuilds"
 TOOLS_DIR :: "build/tools"
 BYTES_PER_MB :: 1024 * 1024
-// Default Cargo features for libwren_native.a on Linux: text backend and wgpu C API (vendor:wgpu links an empty stub).
-LINUX_DEFAULT_FEATURES :: "text,wgpu_capi"
+// Default Cargo features for libwren_native.a on Linux: text backend.
+LINUX_DEFAULT_FEATURES :: "text"
 
 // What the library is made of: change any input and it is built again.
 @(private)
-native_stamp :: proc(profile, features: string, include_text, include_a11y, include_wgpu: bool) -> string {
+native_stamp :: proc(profile, features: string, include_text, include_a11y: bool) -> string {
 	crates := make([dynamic]string, context.temp_allocator)
 	append(&crates, "native/crypto", "native/media", "native/net", "native/wasmtime_capi", "native/webgl", "native/wren_native")
-	if include_wgpu { append(&crates, "native/wgpu_capi") }
 	if include_a11y { append(&crates, "ext/gui_toolkit/native/a11y") }
 	if include_text { append(&crates, "ext/gui_toolkit/native/text") }
 	inputs := make([dynamic]string, context.temp_allocator)
@@ -46,7 +45,7 @@ build_native :: proc(o: Options) -> bool {
 	text := text_env != "dwrite"
 	features := text ? "text,a11y" : "a11y"
 
-	stamp := native_stamp(o.profile, features, text, true, false)
+	stamp := native_stamp(o.profile, features, text, true)
 	if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.tprintfln("wren_native (%s) up to date in %s", o.profile, out))
 		return true
@@ -121,7 +120,7 @@ build_native :: proc(o: Options) -> bool {
 	out := "build/native-linux"
 	lib := fmt.tprintf("%s/libwren_native.a", out)
 	stamp_file := fmt.tprintf("%s/STAMP", out)
-	stamp := native_stamp(profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"), strings.contains(features, "wgpu_capi"))
+	stamp := native_stamp(profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
 	if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.tprintfln("wren_native (%s) up to date in %s", profile, out))
 		return true

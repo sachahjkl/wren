@@ -70,15 +70,14 @@ runs:
         key: linux-js-${{ hashFiles('native/js/**', 'ext/gui_toolkit/src/js/**', 'src/jscapi/**', 'src/config/**', 'src/wasm/*.odin', 'src/tools/jsengine/*.odin', 'src/tools/tooling/js_engine.odin') }}
         restore-keys: linux-js-
 
-    # (the Rust library with the toolkit's text backend and the wgpu C API, as build.sh builds it: vendor:wgpu uses an empty stub while libwren_native.a supplies wgpu*)
+    # (the Rust library with the toolkit's text backend, as build.sh builds it)
     - name: Native libraries (Lexbor, the Rust library) and the JavaScript engine
       shell: bash
       run: |
         mkdir -p build
         odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
         build/wrentool fetch wasmtime
-        build/wrentool fetch wgpu
         CC=clang build/wrentool build lexbor
-        build/wrentool build native -Profile quick -Features text,wgpu_capi
+        build/wrentool build native -Profile quick -Features text
         # the JavaScript engine (build.sh deps): its pre-initialization needs the 64 MiB stack, its linker is lld's wasm-ld
         ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )

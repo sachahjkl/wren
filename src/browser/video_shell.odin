@@ -3,8 +3,8 @@ package browser
 
 // <video> in the shell: the current picture of a media element drawn into its box, and when the next one is due.
 //
-// A decoded picture is a Direct3D 11 texture of the decoder (NV12 / P010) that stays on the GPU: render.video_convert
-// turns it into an RGBA texture (one small draw, only when a new picture came) and draw.image puts that texture in the
+// A decoded picture's planes (NV12 / P010 / I420) are uploaded once to the GPU and render.video_convert turns them
+// into an RGBA texture (one small draw, only when a new picture came); draw.image puts that texture in the
 // box like any other image, so border-radius, object-fit, opacity, filters and transforms work as they do for <img>. The
 // page is not painted again for a picture: the video is an immediate item of the compositor (compositor.odin), drawn
 // at its place in the already recorded page. While a video plays, a timer asks for a frame when the next picture is due,
@@ -43,22 +43,14 @@ Video_Shell :: struct {
 	next_ns:   i64,              // the nearest due picture of this frame's videos (< 0: none)
 	wake:      base.Handle,
 	generation: u64,             // render.Renderer.device_generation the targets were made on
-	gpu_set:   bool,
 	converted: int,              // statistics: pictures converted
 	painted:   int,
 	stamps:    [dynamic]i64,     // profile build: when each picture was converted (qpc), for the cadence report
 }
 
 
-// The renderer's Direct3D 11 device goes to the decoders: pictures stay in its memory.
 video_shell_init :: proc(app: ^App) {
 	app.vshell.next_ns = -1
-	when !render.USE_WGPU {
-		if app.r.device != nil && !app.vshell.gpu_set {
-			media.set_gpu_device(rawptr(app.r.device))
-			app.vshell.gpu_set = true
-		}
-	}
 }
 
 video_shell_destroy :: proc(app: ^App) {
@@ -68,9 +60,6 @@ video_shell_destroy :: proc(app: ^App) {
 	}
 	delete(app.vshell.targets)
 	if app.vshell.wake != base.NIL_HANDLE { host.clear_timer(&app.loop, app.vshell.wake) }
-	when !render.USE_WGPU {
-		if app.vshell.gpu_set { media.set_gpu_device(nil) }   // the shared D3D device (Direct3D backend only; no equivalent on wgpu)
-	}
 	delete(app.vshell.stamps)
 	app.vshell = {}
 }

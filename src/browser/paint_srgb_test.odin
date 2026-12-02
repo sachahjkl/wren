@@ -41,7 +41,7 @@ pf_open :: proc(f: ^Paint_Fx, src: string) -> bool {
 	f.prefs = config.prefs_make()
 	register_all_prefs(&f.prefs)
 	s := render_settings_from_prefs(&f.prefs)
-	if !render.init_offscreen(&f.r, PAINT_SIZE, warp = true, space = s.space) { return false }
+	if !render.init_offscreen(&f.r, PAINT_SIZE, software = true, space = s.space) { return false }
 	render.set_text_rendering(&f.r, s.text)
 	font.init(&f.fonts)
 	ok: bool

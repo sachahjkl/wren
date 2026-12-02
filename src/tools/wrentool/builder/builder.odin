@@ -80,10 +80,9 @@ VARIANTS := [Variant]Variant_Spec{
 Options :: struct {
 	variant:          Variant,
 	toolkit:          string,   // WREN_TOOLKIT: another gui_toolkit checkout (S:/gt_wt/other), to compare two toolkits with the same browser sources
-	wgpu:             bool,     // WREN_RENDER=wgpu: the WebGPU render backend (default d3d11)
 	dwrite:           bool,     // WREN_TEXT=dwrite: DirectWrite's shaper and analyzers instead of the toolkit's native text backend
 	tracy:            bool,     // WREN_TRACY=1: the Tracy client linked (package trace; -> wren_prof_tracy.exe...)
-	odin_extra:       string,   // WREN_ODIN_EXTRA: more Odin flags, space-separated ("-define:TOOLKIT_WGPU_BACKEND=vulkan")
+	odin_extra:       string,   // WREN_ODIN_EXTRA: more Odin flags, space-separated ("-define:TOOLKIT_RENDER=vulkan")
 	tag:              string,   // WREN_TAG: a suffix for the output name, to keep several builds side by side
 	label:            string,   // WREN_VERSION_LABEL: shown after the version number (about:wren, the menu, the file's Details)
 	accept_dev_key:   bool,     // WREN_ACCEPT_DEV_LICENSE_KEY: also accepts the licences of the development key pair (public on purpose: wrentool experimental hands a demonstration licence out with it)
@@ -96,7 +95,6 @@ Options :: struct {
 options_from_env :: proc(variant: Variant) -> Options {
 	o := Options{variant = variant}
 	o.toolkit = env("WREN_TOOLKIT")
-	o.wgpu = env("WREN_RENDER") == "wgpu"
 	o.dwrite = env("WREN_TEXT") == "dwrite"
 	o.tracy = env("WREN_TRACY") == "1"
 	o.odin_extra = env("WREN_ODIN_EXTRA")
@@ -136,7 +134,6 @@ usage :: proc() {
 	fmt.println("  deps      everything a build or the tests need here, the JavaScript engine's image included")
 	fmt.println("  help      this text\n")
 	fmt.println("environment:")
-	fmt.println("  WREN_RENDER=wgpu      the WebGPU render backend (-> wren_wgpu.exe, wren_prof_wgpu.exe...)")
 	fmt.println("  WREN_TEXT=dwrite      DirectWrite's shaper instead of the native text backend (-> wren_dwrite.exe...)")
 	fmt.println("  WREN_TRACY=1          the Tracy profiler's client, on demand (-> wren_prof_tracy.exe...; docs\\performance.md, Profilers)")
 	fmt.println("  WREN_TAG=_x           a suffix for the output name, to keep several builds side by side")
@@ -147,9 +144,9 @@ usage :: proc() {
 	fmt.println("\nthen: build\\wren.exe [URL]   tests: odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -keep-executable -out:build/test_all.exe -- -Quick")
 }
 
-// The program of a variant (build/wren.exe, build/wren_prof_wgpu.exe...).
+// The program of a variant (build/wren.exe, build/wren_prof.exe...).
 program_of :: proc(o: Options) -> string {
-	return fmt.tprintf("build/%s%s%s%s%s%s", VARIANTS[o.variant].program, o.wgpu ? "_wgpu" : "", o.tracy ? "_tracy" : "", o.tag, o.dwrite ? "_dwrite" : "", tooling.EXE_SUFFIX)
+	return fmt.tprintf("build/%s%s%s%s%s", VARIANTS[o.variant].program, o.tracy ? "_tracy" : "", o.tag, o.dwrite ? "_dwrite" : "", tooling.EXE_SUFFIX)
 }
 
 // The whole build of one variant: each step does nothing when its output is up to date, but the Odin compile (Odin has no incremental build).
@@ -157,7 +154,7 @@ program_of :: proc(o: Options) -> string {
 // makes them a step of their own, which every step that links build\native waits for: no program links the library while it is
 // being replaced (a dev and a release build use different profiles of it).
 dependencies :: proc(o: Options) -> bool {
-	// (Linux: the text backend and wgpu C API are built into Wren's Rust library; Windows links wgpu_native.dll for WREN_RENDER=wgpu and AccessKit is Windows-only)
+	// (Linux: the text backend is built into Wren's Rust library; AccessKit is Windows-only)
 	features := ODIN_OS == .Windows ? "" : deps.LINUX_DEFAULT_FEATURES
 	return deps.all({profile = VARIANTS[o.variant].native_release ? "release" : "quick", features = features, tracy = o.tracy, log = o.log})
 }
@@ -193,11 +190,6 @@ browser :: proc(o: Options) -> bool {
 	// 4. Common flags; the version resource of wren.exe (publisher, product, File version) takes its numbers from APP_VERSION
 	when ODIN_OS == .Windows { if !version_h(o.label) { return say_fail(o, fmt.tprintf("%s cannot be written (%s in %s)", VERSION_H, VERSION_MARK, ABOUT_FILE)) } }
 	flags := common_flags(o)
-	// wgpu links wgpu-native as a DLL (wgpu_native.dll beside the program: Wren already links one Rust static library, and two cannot coexist), with the DXC DLLs next to it so that Direct3D 12
-	// compiles the shaders in 0.3 s instead of 2.8 s: the toolkit's own tool fetches them
-	if o.wgpu && tooling.run({command = {tooling.odin_program(), "run", "ext/gui_toolkit/tools/tk", "-out:build/tk.exe", "--", "fetch_wgpu", "-dest:build", fmt.tprintf("-odin:%s", tooling.odin_program())}, log = o.log}) != 0 {
-		return say_fail(o, "fetching the wgpu dependencies failed")
-	}
 
 	// 5. The build
 	program := program_of(o)
@@ -263,7 +255,6 @@ common_flags :: proc(o: Options) -> []string {
 	append(&f, "-define:WREN_SHIPPED_CODE=true")   // (the engine's machine code in the program: src/js/image/code)
 	append(&f, "-vet")
 	when ODIN_OS == .Windows { append(&f, "-subsystem:windows") }
-	if o.wgpu { append(&f, "-define:TOOLKIT_RENDER=wgpu", "-define:WGPU_SHARED=true") }
 	if o.tracy { append(&f, "-define:WREN_TRACY=true") }
 	append(&f, ..strings.fields(o.odin_extra, context.temp_allocator))
 	// text: the toolkit's native text backend (Fontations, HarfRust and ICU4X, built into Wren's Rust library by deps: a program links one Rust static library at most) shapes, breaks and reads the

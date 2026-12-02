@@ -51,6 +51,22 @@ LICENSE_TEXTS := [?]License_Text{
 	{"rust-crates", "Rust libraries of the image decoders", #load("../../native/rust-crates.txt", string), "image decoders", "Every Rust crate linked into the image decoders (resvg, image-webp, rav1d, qcms and what they use), with its license and source."},
 }
 
+when ODIN_OS == .Windows && #exists("../../ext/gui_toolkit/build/D3D12/LICENSE-Agility-SDK.txt") {
+	AGILITY_SDK_LICENSE :: #load("../../ext/gui_toolkit/build/D3D12/LICENSE-Agility-SDK.txt", string)
+} else {
+	AGILITY_SDK_LICENSE :: ""
+}
+
+// All license texts embedded in this build (includes the Direct3D 12 Agility SDK terms in Windows builds that embed D3D12Core.dll.zlib).
+license_texts :: proc(allocator := context.temp_allocator) -> []License_Text {
+	out := make([dynamic]License_Text, 0, len(LICENSE_TEXTS) + 1, allocator)
+	append(&out, ..LICENSE_TEXTS[:])
+	when len(AGILITY_SDK_LICENSE) > 0 {
+		append(&out, License_Text{"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
+	}
+	return out[:]
+}
+
 // The rows of THIRD_PARTY.md's table (temporary allocator). Empty when the file has no table.
 third_party_list :: proc(md := THIRD_PARTY_MD) -> []Third_Party {
 	out := make([dynamic]Third_Party, context.temp_allocator)

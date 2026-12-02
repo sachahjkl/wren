@@ -69,6 +69,7 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	}
 	_ = os.make_directory_all(ASAN_DIR)
 	if content, rerr := os.read_entire_file(dll, context.temp_allocator); rerr == nil { _ = os.write_entire_file(fmt.tprintf("%s/clang_rt.asan_dynamic-x86_64.dll", ASAN_DIR), content) }
+	copy_d3d12_test_dlls(ASAN_DIR)
 	flags, flags_code := tooling.capture({tooling.odin_program(), "build", "src/browser", TOOLKIT, WB, "-sanitize:address", "-debug", "-define:WREN_CHANNEL=dev", "-resource:src/browser/wren_dev.rc",
 		fmt.tprintf("-out:%s/browser_flags.exe", ASAN_DIR), "-print-linker-flags"}, limit = ASAN_FLAGS_LIMIT)
 	_ = flags_code   // (it prints them and goes on to fail or not: what counts is what it printed)

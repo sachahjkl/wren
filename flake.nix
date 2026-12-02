@@ -5,7 +5,7 @@
     # The toolkit and Lexbor, at their submodules' commits: a flake fetched from GitHub is a tarball without submodules
     # (gui_toolkit docs/toolbox.md, "The flake's toolkit").
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/acd458a615b2c585435281a755cfda3b1ad334e1";
+      url = "github:sachahjkl/gui_toolkit/5414a6dbf836cf42ea39a485f7d6142fcbcf96cf";
       flake = false;
     };
     lexbor = {
@@ -212,10 +212,6 @@
         mkdir -p "$HOME/.cargo"
         sed "s|directory = \"cargo-vendor-dir\"|directory = \"$cargoDeps\"|" "$cargoDeps/.cargo/config.toml" > "$HOME/.cargo/config.toml"
         export CARGO_NET_OFFLINE=true
-        # wrentool writes an empty libwgpu_native.a stub into Odin's vendor/: a writable copy of the compiler
-        cp -r ${odin}/lib/odin "$TMPDIR/odin"
-        chmod -R u+w "$TMPDIR/odin"
-        export ODIN_ROOT="$TMPDIR/odin"
         mkdir -p build/tmp build/wasmtime
         cp native/wasmtime_capi/LICENSE build/wasmtime/LICENSE
         runHook postConfigure
@@ -308,17 +304,11 @@
       buildInputs = runtimeLibs ++ [pkgs.mesa pkgs.dbus];
       LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;
       # (the pre-commit hook runs first: with LD_LIBRARY_PATH already exported its tools crash and it wipes
-      # .pre-commit-config.yaml; wrentool seals wgpu-native into Odin's vendor/: a writable copy, the store's is read-only)
+      # .pre-commit-config.yaml)
       shellHook =
         preCommit.shellHook
         + ''
           export LD_LIBRARY_PATH="${lib.makeLibraryPath (runtimeLibs ++ [pkgs.mesa])}"
-          if [ ! -d build/odin-nix ]; then
-            mkdir -p build
-            cp -r --no-preserve=mode ${odin}/lib/odin build/odin-nix
-            chmod +x build/odin-nix/odin
-          fi
-          export ODIN_ROOT="$PWD/build/odin-nix"
         '';
     };
   };

@@ -1,6 +1,6 @@
 // Package deps: what a build of Wren needs before the compiler runs. Each does nothing when its output is up to date (a stamp says what it was made from), so wrentool build (package builder) and build.sh call it every time.
 //   wrentool deps [-Profile quick|release] [-Force]     all of them, for this system
-//   wrentool fetch wasmtime|wgpu|openh264|emoji|tracy [-Force] [-Unicode] [-Dest dir]
+//   wrentool fetch wasmtime|d3d12|openh264|emoji|tracy [-Force] [-Unicode] [-Dest dir]
 //   wrentool build lexbor|native|tracy [-Force] [-Profile quick|release] [-Features a,b]
 // The pins (version, SHA-256) are the constants of fetch.odin, native.odin and tracy.odin. A failing step says what to read.
 package deps
@@ -50,16 +50,16 @@ all :: proc(options: Options) -> bool {
 	Named :: struct { name: string, step: Step }
 	steps := make([dynamic]Named, context.temp_allocator)
 	when ODIN_OS == .Windows {
-		append(&steps, Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji})
+		append(&steps, Named{"wasmtime", fetch_wasmtime}, Named{"d3d12", fetch_d3d12}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji})
 	} else {
-		append(&steps, Named{"wasmtime", fetch_wasmtime}, Named{"wgpu", fetch_wgpu}, Named{"lexbor", build_lexbor}, Named{"native", build_native})
+		append(&steps, Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native})
 	}
 	if o.tracy { append(&steps, Named{"tracy", build_tracy}) }
 	for s in steps {
 		o.log = fmt.tprintf("%s/deps_%s.log", LOG_DIR, s.name)
 		_ = os.remove(o.log)
 		if !s.step(o) {
-			fmt.eprintfln("%s failed: read %s, or run  wrentool %s", s.name, o.log, s.name == "wasmtime" || s.name == "wgpu" || s.name == "emoji" ? fmt.tprintf("fetch %s", s.name) : fmt.tprintf("build %s", s.name))
+			fmt.eprintfln("%s failed: read %s, or run  wrentool %s", s.name, o.log, s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ? fmt.tprintf("fetch %s", s.name) : fmt.tprintf("build %s", s.name))
 			return false
 		}
 	}
@@ -67,13 +67,13 @@ all :: proc(options: Options) -> bool {
 }
 
 run_fetch :: proc(args: []string) -> int {
-	if len(args) == 0 { fmt.eprintln("wrentool fetch wasmtime|wgpu|openh264|emoji|tracy"); return 2 }
+	if len(args) == 0 { fmt.eprintln("wrentool fetch wasmtime|d3d12|openh264|emoji|tracy"); return 2 }
 	o, ok := options_of(args[1:])
 	if !ok { return 2 }
 	done: bool
 	switch args[0] {
 	case "wasmtime": done = fetch_wasmtime(o)
-	case "wgpu":     done = fetch_wgpu(o)
+	case "d3d12":    done = fetch_d3d12(o)
 	case "openh264": done = fetch_openh264(o)
 	case "emoji":    done = fetch_emoji(o)
 	case "tracy":    done = fetch_tracy(o)
