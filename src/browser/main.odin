@@ -1765,7 +1765,7 @@ main :: proc() {
 	app := app_start(process.command_line_args(base.permanent_allocator()))
 	// (app_start installed the process's log: this context, made before, is given it too)
 	if logger, ok := base.process_logger(); ok { context.logger = logger }
-	if app == nil { context.logger = {}; program_log_close(); return }
+	if app == nil { context.logger = {}; program_log_close(); os.exit(1) }
 	host.shutdown_stacks_program = process.executable_path(base.permanent_allocator())   // (`wren ctl stacks`: a teardown that hangs says where)
 	for app_turn(app) {}
 	app_stop(app, process_ends = true)
@@ -1970,7 +1970,11 @@ app_start :: proc(args: []string) -> ^App {
 	} else {
 		first_window = platform.open_window(APP_NAME, {1280, 800}, transparent = app.wchrome.cfg.fixed_surface, integrated_title = app.wchrome.cfg.integrated)
 	}
-	if first_window == nil { log.error("cannot open the window"); app_start_rollback(app, done, preload); return nil }
+	if first_window == nil {
+		start_error_report("the system gave no window: no desktop session (display server) answers", headless_mode)
+		app_start_rollback(app, done, preload)
+		return nil
+	}
 	window_adopt_primary(app, first_window)   // windows.odin: the window the App's per-window fields are about
 	prof_mark(.Window)
 
@@ -2041,9 +2045,17 @@ app_start :: proc(args: []string) -> ^App {
 	if headless_mode {
 		// no window: the renderer draws into an offscreen target of the window's size. Captures read it (render.capture_*,
 		// on both backends). It resizes with the window (window_resize_offscreen).
-		if !render.init_offscreen(&app.r, active_window(app).win.size, software = headless_software) { log.error("offscreen renderer init failed"); app_start_rollback(app, done, preload); return nil }
+		if !render.init_offscreen(&app.r, active_window(app).win.size, software = headless_software) {
+			start_error_report(render_init_error_text(&app.r, "offscreen renderer init failed"), headless_mode)
+			app_start_rollback(app, done, preload)
+			return nil
+		}
 	} else {
-		if !render.init_window(&app.r, active_window(app).win, active_window(app).win.size, transparent = fixed_surface) { log.error("renderer init failed"); app_start_rollback(app, done, preload); return nil }
+		if !render.init_window(&app.r, active_window(app).win, active_window(app).win.size, transparent = fixed_surface) {
+			start_error_report(render_init_error_text(&app.r, "renderer init failed"), headless_mode)
+			app_start_rollback(app, done, preload)
+			return nil
+		}
 	}
 	done += {.Renderer_Only}
 	fixed_size: [2]int
