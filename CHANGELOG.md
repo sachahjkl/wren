@@ -10,6 +10,14 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-03
+
+### Changed
+- **Compact settings rows with hover tooltips.** In `about:settings`, setting rows display the setting title on a single line and show the full description in a delayed hover tooltip (500 ms) instead of an inline paragraph, while keeping descriptions exposed to screen readers. Updated `gui_toolkit` to `v0.375.0` (including `--gc-sections` dead-code stripping for Linux toolkit links).
+
+### Fixed
+- **OffscreenCanvas in Web Workers.** Keep `OffscreenCanvas` contexts created inside Web Workers on the software rasterizer instead of accessing the main thread's GPU renderer concurrently, fixing intermittent `convertToBlob()` failures and cross-thread renderer races.
+
 ## [0.16.1] - 2026-12-02
 
 ### Fixed
@@ -1788,7 +1796,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.2...HEAD
+[0.16.2]: https://github.com/sachahjkl/wren/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/sachahjkl/wren/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/sachahjkl/wren/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sachahjkl/wren/compare/v0.15.0...v0.15.1
