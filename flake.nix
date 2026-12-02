@@ -5,7 +5,7 @@
     # The toolkit and Lexbor, at their submodules' commits: a flake fetched from GitHub is a tarball without submodules
     # (gui_toolkit docs/toolbox.md, "The flake's toolkit").
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/5414a6dbf836cf42ea39a485f7d6142fcbcf96cf";
+      url = "github:sachahjkl/gui_toolkit/a35b7fe0a0df9eba2489127500ade45b36335122";
       flake = false;
     };
     lexbor = {
@@ -157,10 +157,14 @@
     };
 
     # Wren's Rust static library (libwren_native.a, release profile with fat LTO), built in its own derivation so
-    # changes to Odin sources do not invalidate Cargo.
-    guiToolkitNative = builtins.path {
-      name = "gui-toolkit-native";
-      path = "${gui_toolkit}/native";
+    # changes to Odin sources or unrelated toolkit crates do not invalidate Cargo.
+    guiToolkitNativeText = builtins.path {
+      name = "gui-toolkit-native-text";
+      path = "${gui_toolkit}/native/text";
+    };
+    guiToolkitNativeA11y = builtins.path {
+      name = "gui-toolkit-native-a11y";
+      path = "${gui_toolkit}/native/a11y";
     };
     wrenNative = pkgs.stdenv.mkDerivation {
       name = "wren-native";
@@ -169,8 +173,9 @@
         fileset = lib.fileset.unions [./native ./.cargo/config.toml];
       };
       postUnpack = ''
-        mkdir -p $sourceRoot/ext/gui_toolkit
-        cp -r ${guiToolkitNative} $sourceRoot/ext/gui_toolkit/native
+        mkdir -p $sourceRoot/ext/gui_toolkit/native
+        cp -r ${guiToolkitNativeText} $sourceRoot/ext/gui_toolkit/native/text
+        cp -r ${guiToolkitNativeA11y} $sourceRoot/ext/gui_toolkit/native/a11y
         chmod -R u+w $sourceRoot/ext/gui_toolkit
       '';
       cargoDeps = pkgs.rustPlatform.importCargoLock {
