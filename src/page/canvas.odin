@@ -226,12 +226,13 @@ canvas_bitmap_virtual :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok:
 	return
 }
 
-// Does this canvas draw on the GPU? Not when the page asked for willReadFrequently, when there is no GPU path, or when the
-// canvas is smaller than canvas.gpu.min_pixels (a tiny canvas costs less to draw and upload in software).
+// Does this canvas draw on the GPU? Not on a worker thread (canvas_gpu_host uses the window thread's renderer without a
+// lock), not when the page asked for willReadFrequently, when there is no GPU path, or when the canvas is smaller than
+// canvas.gpu.min_pixels (a tiny canvas costs less to draw and upload in software).
 @(private)
 canvas_gpu_wanted :: proc(b: ^Canvas_Backing) -> bool {
 	s := &b.page.settings.canvas
-	return the_pages.canvas_gpu_host != nil && s.gpu_enabled && !b.read_freq && b.width > 0 && b.height > 0 && b.width * b.height >= s.gpu_min_pixels
+	return b.page.worker == nil && the_pages.canvas_gpu_host != nil && s.gpu_enabled && !b.read_freq && b.width > 0 && b.height > 0 && b.width * b.height >= s.gpu_min_pixels
 }
 
 @(private)
