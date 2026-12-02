@@ -83,6 +83,11 @@ launch_begin :: proc(t: ^testing.T, o := Process_Options{}, loc := #caller_locat
 		free(p)
 	}, p)
 	exe := o.exe != "" ? o.exe : wren_exe()
+	when ODIN_OS == .Windows {
+		if v, _ := os.lookup_env("WREN_TEST_WARP_DLL", context.temp_allocator); v == "" {
+			if warp := build_path("d3d10warp", ".dll"); os.exists(warp) { os.set_env("WREN_TEST_WARP_DLL", warp) }
+		}
+	}
 	// (nothing of the internet's in a test: the content blocker's lists stay where they are; no GPU process a test does not ask for)
 	prefs := make([dynamic]string, context.temp_allocator)
 	append(&prefs, "blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark")

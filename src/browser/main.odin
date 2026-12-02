@@ -1950,6 +1950,7 @@ app_start :: proc(args: []string) -> ^App {
 	// window and is made there. Beside it, fonts on a thread of their own (fonts_preload_start), then the network, the
 	// page machinery and the first navigation, whose loads run on their own threads meanwhile.
 	host.phase("device and fonts started")
+	preload_test_warp_dll()
 	if !headless_mode { _, _ = render.backend_choose(software = false) }
 	_ = render.preload_device(software = headless_mode && headless_software)   // (the kind of device the renderer asks for below)
 	app_fonts_init(app)

@@ -57,6 +57,9 @@ fetch_d3d12_when_missing :: proc() {
 		_ = tooling.run({command = {tooling.odin_program(), "run", "tools/tk", "-out:build/tk.exe", "--", "fetch_d3d12", "-debug"}, dir = "ext/gui_toolkit", log = fmt.tprintf("%s/fetch_d3d12.log", here(LOG_DIR))})
 	}
 	copy_d3d12_test_dlls("build")
+	if os.exists("build/d3d10warp.dll") {
+		os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
+	}
 }
 
 // Copies WARP 1.0.22 and the D3D12 debug layer beside test executables in `dest` (never shipped in release packages).
