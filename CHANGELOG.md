@@ -10,6 +10,12 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-02
+
+### Changed
+- **Direct3D 12 and Vulkan rendering, unified docked panel headers, and Windows input fixes.** Windows builds draw with Direct3D 12 by default and fall back to Vulkan at startup when a driver lacks Shader Model 6.9. Linux builds draw directly with Vulkan. Docked panels share one compact header bar. On Windows, AltGr keys no longer trigger Ctrl+Alt shortcuts, and occluded windows pause redraws.
+- **Wren's own logo in the About dialog, a gliding caret, Paper Mono.** The About dialog shows Wren's logo instead of a globe. The caret of the address bar and of the interface's fields glides to its new place (Appearance › Caret). The interface's monospace text uses Paper Mono, and buttons and pills have rounded ends with their icon centred in the curve.
+
 ## [0.15.1] - 2026-11-28
 
 ### Changed
@@ -1777,7 +1783,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/sachahjkl/wren/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sachahjkl/wren/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/sachahjkl/wren/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/sachahjkl/wren/compare/v0.13.2...v0.14.0
