@@ -115,7 +115,7 @@ jobs:
           path: |
             build/wpt/wpt
             build/wpt/CHECKOUT
-          key: ${{ steps.setup.outputs.wpt-key }}
+          key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
 
       - name: Durations of this run
         if: always()
@@ -253,7 +253,7 @@ jobs:
             build/test262/run/test262-*.tar.gz
             build/test262/run/test262
             build/test262/run/quickjs-ng-*.tar.gz
-          key: ${{ steps.setup.outputs.test262-suites-key }}
+          key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
 
       - name: Save test262 JavaScript engine image cache
         if: always() && steps.setup.outputs.js-test262-hit != 'true'
@@ -264,7 +264,7 @@ jobs:
             build/js-test262/wren_js.wasm
             build/js-test262/wren_js_raw.wasm
             build/js-test262/STAMP
-          key: ${{ steps.setup.outputs.js-test262-key }}
+          key: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.setup.outputs.js-test262-stamp }}
 
       - uses: actions/upload-artifact@v4
         if: always()

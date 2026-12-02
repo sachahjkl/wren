@@ -40,21 +40,15 @@ outputs:
   wpt-hit:
     description: Whether the WPT suite cache hit.
     value: ${{ steps.suites-wpt.outputs.cache-hit }}
-  wpt-key:
-    description: Cache key for WPT suite.
-    value: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
   test262-suites-hit:
     description: Whether the test262 suite cache hit.
     value: ${{ steps.suites-test262.outputs.cache-hit }}
-  test262-suites-key:
-    description: Cache key for test262 suite.
-    value: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
   js-test262-hit:
     description: Whether the js-test262 engine image cache hit.
     value: ${{ steps.js-test262.outputs.cache-hit }}
-  js-test262-key:
-    description: Cache key for js-test262 engine image.
-    value: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js_test262 }}
+  js-test262-stamp:
+    description: Content stamp for js-test262 engine image.
+    value: ${{ steps.stamps.outputs.js_test262 }}
 
 runs:
   using: composite
