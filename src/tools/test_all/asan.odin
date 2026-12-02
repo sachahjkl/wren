@@ -8,7 +8,6 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 import "wb:tools/tooling"
-import "wb:tools/wrentool/builder"
 
 // AddressSanitizer builds: heap and stack overflows, use after free, double frees, in the unit tests of packages (steps, one per package) or by hand in the browser and in a program.
 // Odin's -sanitize:address links LLVM's static ASan runtime, under which windows_hook_rtl_allocators (below) makes CreateProcess fail (os.process_exec: INVALID_PARAMETER). So the Odin code is compiled
@@ -71,8 +70,7 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	_ = os.make_directory_all(ASAN_DIR)
 	if content, rerr := os.read_entire_file(dll, context.temp_allocator); rerr == nil { _ = os.write_entire_file(fmt.tprintf("%s/clang_rt.asan_dynamic-x86_64.dll", ASAN_DIR), content) }
 	copy_d3d12_test_dlls(ASAN_DIR)
-	_ = builder.version_h("")
-	flags, flags_code := tooling.capture({tooling.odin_program(), "build", "src/browser", TOOLKIT, WB, "-sanitize:address", "-debug", "-define:WREN_CHANNEL=dev", "-resource:src/browser/wren_dev.rc",
+	flags, flags_code := tooling.capture({tooling.odin_program(), "build", "src/browser", TOOLKIT, WB, "-sanitize:address", "-debug", "-define:WREN_CHANNEL=dev",
 		fmt.tprintf("-out:%s/browser_flags.exe", ASAN_DIR), "-print-linker-flags"}, limit = ASAN_FLAGS_LIMIT)
 	_ = flags_code   // (it prints them and goes on to fail or not: what counts is what it printed)
 	libs := make([dynamic]string)
