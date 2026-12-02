@@ -10,6 +10,11 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-02
+
+### Fixed
+- **Visible error dialog and non-zero exit code when graphics startup fails.** When the graphics driver cannot start the renderer or no window opens, Wren logs and prints the exact driver error and exits with status 1. On Windows without a console, Wren also displays a native error dialog explaining how to update the driver.
+
 ## [0.16.0] - 2026-12-02
 
 ### Changed
@@ -1783,7 +1788,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/sachahjkl/wren/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/sachahjkl/wren/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sachahjkl/wren/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/sachahjkl/wren/compare/v0.14.0...v0.15.0
