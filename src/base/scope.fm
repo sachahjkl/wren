@@ -1,0 +1,167 @@
+// Package base: ownership and lifetime primitives shared by every subsystem.
+//
+// The browser is a tree of scopes:
+//
+//     process ── tab ── document ── (requests, timers, wasm instance, DOM pools, ...)
+//
+// so "close the tab" cancels every in-flight request and frees everything without any subsystem keeping a list of
+// what belongs to whom. Scopes are main-thread objects: worker threads never touch them.
+#module base
+
+@(require) #import "base:runtime"
+@(require) #import "std:sync"
+#import "std:collections"
+#import "std:memory"
+virtual :: #import "std:os"
+
+Cleanup_Proc :: proc(data: rawptr)
+
+Cleanup_Id :: distinct u64
+
+Cleanup :: struct {
+	id:   Cleanup_Id,
+	fn:   Cleanup_Proc,
+	data: rawptr,
+}
+
+Scope :: struct {
+	id:       u64,
+	name:     string,
+	arena:    virtual.Growing_Arena,
+	parent:   ^Scope,
+	children: collections.Array(^Scope),
+	cleanups: collections.Array(Cleanup),
+	next_id:  Cleanup_Id,
+	closing:  bool,
+}
+
+scope_make_inner :: proc(name: string, parent: ^Scope = nil) -> ^Scope {
+	s := memory.allocator_new(context.allocator, Scope)
+	s.id = unique_id()
+	s.name = name
+	s.parent = parent
+	s.next_id = 1
+	_ = virtual.growing_arena_init(&s.arena)
+	if parent != nil {
+		assert(!parent.closing, "creating a child of a closing scope")
+		collections.array_alloc_append(&parent.children, s)
+	}
+	return s
+}
+
+scope_allocator_inner :: proc(s: ^Scope) -> Allocator {
+	return virtual.growing_arena_allocator(&s.arena)
+}
+
+// Registers `fn(data)` to run when the scope closes. Cleanups run in reverse registration order.
+on_close :: proc(s: ^Scope, fn: Cleanup_Proc, data: rawptr) -> Cleanup_Id {
+	assert(!s.closing, "registering a cleanup on a closing scope")
+	id := s.next_id
+	s.next_id += 1
+	collections.array_alloc_append(&s.cleanups, Cleanup{id, fn, data})
+	return id
+}
+
+// Removes a cleanup without running it (the resource was released early). Returns false if it was not registered.
+forget_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
+	for i := s.cleanups.count - 1; i >= 0; i -= 1 {
+		if s.cleanups.data[i].id == id {
+			collections.array_alloc_ordered_remove(&s.cleanups, i)
+			return true
+		}
+	}
+	return false
+}
+
+// Hands cleanup `id`'s place in the order to `fn(data)`: a resource that replaces another (a view's new document)
+// is released when the old one would have been, before what was registered before it and after what came since,
+// which may hold pointers into it. Returns false if `id` was not registered.
+rebind_cleanup :: proc(s: ^Scope, id: Cleanup_Id, fn: Cleanup_Proc, data: rawptr) -> bool {
+	for &c in collections.array_alloc_slice(&s.cleanups) {
+		if c.id == id {
+			c.fn, c.data = fn, data
+			return true
+		}
+	}
+	return false
+}
+
+// Runs the cleanup now and unregisters it.
+run_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
+	for i := s.cleanups.count - 1; i >= 0; i -= 1 {
+		if s.cleanups.data[i].id == id {
+			c := s.cleanups.data[i]
+			collections.array_alloc_ordered_remove(&s.cleanups, i)
+			c.fn(c.data)
+			return true
+		}
+	}
+	return false
+}
+
+// Closes the scope and frees it, and every scope under it: those pointers are dead afterwards, and closing one again reads
+// freed memory. A scope's own cleanup may close it, not a scope above it: what is left of the cleanups would run on an arena
+// that is gone (it asserts).
+scope_close :: proc(s: ^Scope) {
+	if s == nil || s.closing { return }
+	s.closing = true
+	for s.children.count > 0 {
+		child := collections.array_alloc_pop_or_zero(&s.children)
+		assert(!child.closing, "a scope closed from a cleanup of a scope under it")
+		child.parent = nil   // already detached: do not search the parent's list again
+		scope_close(child)
+	}
+	// A cleanup may register nothing new (asserted in on_close), but may forget others: re-read the length each turn.
+	for s.cleanups.count > 0 {
+		c := collections.array_alloc_pop_or_zero(&s.cleanups)
+		c.fn(c.data)
+	}
+	if s.parent != nil {
+		for c, i in collections.array_alloc_slice(&s.parent.children) {
+			if c == s { collections.array_alloc_unordered_remove(&s.parent.children, i); break }
+		}
+	}
+	collections.array_alloc_destroy(&s.children)
+	collections.array_alloc_destroy(&s.cleanups)
+	virtual.growing_arena_destroy(&s.arena)
+	memory.allocator_free_ptr(context.allocator, s)
+}
+
+#if POISON_MEMORY {
+	// A scope's memory is a Poison_Arena that goes last, after its children and its cleanups: the first cleanup registered is
+	// the last to run.
+	@(private) Scope_Arenas :: struct { lock: sync.Mutex, of: collections.Map(^Scope, ^Arena) }
+	@(private) scope_arenas: Scope_Arenas
+
+	scope_make :: proc(name: string, parent: ^Scope = nil) -> ^Scope {
+		s := scope_make_inner(name, parent)
+		on_close(s, scope_arena_close, s)
+		_ctx_0 := context; _ctx_0.allocator = heap_alloc(); context = _ctx_0
+		a := memory.allocator_new(context.allocator, Arena)
+		_ = arena_init_growing(a)
+		sync.mutex_lock(&scope_arenas.lock); defer sync.mutex_unlock(&scope_arenas.lock)
+		collections.map_alloc_set(&scope_arenas.of, s, a)
+		return s
+	}
+
+	scope_allocator :: proc(s: ^Scope) -> Allocator {
+		sync.mutex_lock(&scope_arenas.lock); defer sync.mutex_unlock(&scope_arenas.lock)
+		return arena_allocator(collections.map_alloc_get_or_zero(&scope_arenas.of, s))
+	}
+
+	@(private)
+	scope_arena_close :: proc(data: rawptr) {
+		s := (^Scope)(data)
+		_ctx_0 := context; _ctx_0.allocator = heap_alloc(); context = _ctx_0
+		sync.mutex_lock(&scope_arenas.lock)
+		a := collections.map_alloc_get_or_zero(&scope_arenas.of, s)
+		collections.map_alloc_delete_key(&scope_arenas.of, s)
+		if scope_arenas.of.count == 0 { collections.map_alloc_destroy(&scope_arenas.of); scope_arenas.of = {} }
+		sync.mutex_unlock(&scope_arenas.lock)
+		arena_destroy(a)
+		memory.allocator_free_ptr(context.allocator, a)
+	}
+} else {
+	scope_make :: scope_make_inner
+	scope_allocator :: scope_allocator_inner
+}

@@ -1,0 +1,14 @@
+#+build !windows
+#module vault
+
+#import "std:os"
+#import "std:memory"
+#import "base:target"
+#import "std:strings"
+#import "std:sys/linux"
+
+// Starts the helper with its stdin and stdout on our pipes (helper_start_windows.odin: the same without a console).
+@(private)
+helper_start :: proc(path: string, stdin, stdout: ^os.File) -> (p: os.Process, err: os.Error) {
+	return (proc(_desc: os.Process_Desc) -> (os.Process, os.Error) { if len(_desc.command) == 0 do return {}, .Invalid_Command; #if target.OS == .Linux { _a := context.allocator; _cstr :: proc(_al: Allocator, _s: string) -> [^]u8 { _b := memory.allocator_make_slice(_al, u8, len(_s) + 1); if len(_s) > 0 do copy(_b[:len(_s)], transmute([]u8)_s); _b[len(_s)] = 0; return raw_data(_b) }; _exe := _desc.command[0]; if strings.index_byte(_exe, '/') < 0 { _path_env := os.get_env(_a, "PATH"); for _dir in strings.split_alloc(_a, _path_env, ":") { if len(_dir) == 0 do continue; _cand := (strings.join(_a, []string{_dir, _exe}, "/") or_else ""); if os.path_exists(_cand) { _exe = _cand; break } } }; _argv := memory.allocator_make_slice(_a, [^]u8, len(_desc.command) + 1); for _arg, _i in _desc.command do _argv[_i] = _cstr(_a, _arg); _argv[len(_desc.command)] = nil; _env_src := _desc.env; if len(_env_src) == 0 { _env_src, _ = os.environ_list(_a) }; _envp := memory.allocator_make_slice(_a, [^]u8, len(_env_src) + 1); for _ev, _i in _env_src do _envp[_i] = _cstr(_a, _ev); _envp[len(_env_src)] = nil; _exe_c := _cstr(_a, _exe); _cwd_c: [^]u8 = len(_desc.working_dir) > 0 ? _cstr(_a, _desc.working_dir) : nil; _pid := linux.process_fork(); if _pid < 0 do return {}, .IO_Error; if _pid == 0 { if _desc.stdin != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdin)), 0) }; if _desc.stdout != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdout)), 1) }; if _desc.stderr != nil { _, _ = linux.dup2(i32(os.fd(_desc.stderr)), 2) }; if _cwd_c != nil && linux.working_directory_set(_cwd_c) != 0 { linux.process_exit(127) }; _ = linux.process_execute(_exe_c, raw_data(_argv), raw_data(_envp)); linux.process_exit(127) }; return os.Process{pid = i32(_pid), handle = rawptr(uintptr(_pid)), running = true}, .None } else { return {}, .Unsupported } })({command = {path}, stdin = stdin, stdout = stdout, stderr = nil})
+}

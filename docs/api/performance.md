@@ -21,21 +21,21 @@ shifts, the element timing entries and the visibility-state changes.
 
 | member | value | |
 |---|---:|---|
-| `Any` | 0 |  |%!(EXTRA false)
-| `Mark` | 1 |  |%!(EXTRA false)
-| `Measure` | 2 |  |%!(EXTRA false)
-| `Navigation` | 3 |  |%!(EXTRA false)
-| `Resource` | 4 |  |%!(EXTRA false)
-| `Paint` | 5 |  |%!(EXTRA false)
-| `Event` | 6 |  |%!(EXTRA false)
-| `First_Input` | 7 |  |%!(EXTRA false)
-| `Long_Task` | 8 |  |%!(EXTRA false)
-| `Largest_Contentful_Paint` | 9 |  |%!(EXTRA false)
-| `Layout_Shift` | 10 |  |%!(EXTRA false)
-| `Element` | 11 |  |%!(EXTRA false)
-| `Visibility_State` | 12 |  |%!(EXTRA false)
-| `Long_Animation_Frame` | 13 |  |%!(EXTRA false)
-| `Script` | 14 |  |%!(EXTRA false)
+| `Any` | 0 |  |
+| `Mark` | 1 |  |
+| `Measure` | 2 |  |
+| `Navigation` | 3 |  |
+| `Resource` | 4 |  |
+| `Paint` | 5 |  |
+| `Event` | 6 |  |
+| `First_Input` | 7 |  |
+| `Long_Task` | 8 |  |
+| `Largest_Contentful_Paint` | 9 |  |
+| `Layout_Shift` | 10 |  |
+| `Element` | 11 |  |
+| `Visibility_State` | 12 |  |
+| `Long_Animation_Frame` | 13 |  |
+| `Script` | 14 |  |
 
 ### callback `TimelineCallback`
 

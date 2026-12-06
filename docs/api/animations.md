@@ -30,18 +30,18 @@ Checked by the browser on every call (`lookup_ProgressTimeline`).
 
 | member | value | |
 |---|---:|---|
-| `Idle` | 0 |  |%!(EXTRA false)
-| `Running` | 1 |  |%!(EXTRA false)
-| `Paused` | 2 |  |%!(EXTRA false)
-| `Finished` | 3 |  |%!(EXTRA false)
+| `Idle` | 0 |  |
+| `Running` | 1 |  |
+| `Paused` | 2 |  |
+| `Finished` | 3 |  |
 
 ### enum `AnimationReplaceState` : i32
 
 | member | value | |
 |---|---:|---|
-| `Active` | 0 |  |%!(EXTRA false)
-| `Removed` | 1 |  |%!(EXTRA false)
-| `Persisted` | 2 |  |%!(EXTRA false)
+| `Active` | 0 |  |
+| `Removed` | 1 |  |
+| `Persisted` | 2 |  |
 
 ### struct `CssAnimationInfo`
 
@@ -49,16 +49,16 @@ A CSS animation or transition among Animation_relevant's handles (src/page/web_a
 
 | field | type | |
 |---|---|---|
-| `kind` | `i32` | 0 not a CSS one (a script's), 1 CSSAnimation, 2 CSSTransition |%!(EXTRA false)
-| `target` | `u64` |  |%!(EXTRA false)
-| `delay` | `f64` |  |%!(EXTRA false)
-| `duration` | `f64` |  |%!(EXTRA false)
-| `iterations` | `f64` |  |%!(EXTRA false)
-| `timeline_kind` | `i32` | The timeline: 0 the document's, 1 scroll, 2 view (`timeline`, `source`, `subject`, `axis`), 3 none. |%!(EXTRA false)
-| `timeline` | `u64` |  |%!(EXTRA false)
-| `source` | `u64` |  |%!(EXTRA false)
-| `subject` | `u64` |  |%!(EXTRA false)
-| `axis` | `i32` |  |%!(EXTRA false)
+| `kind` | `i32` | 0 not a CSS one (a script's), 1 CSSAnimation, 2 CSSTransition |
+| `target` | `u64` |  |
+| `delay` | `f64` |  |
+| `duration` | `f64` |  |
+| `iterations` | `f64` |  |
+| `timeline_kind` | `i32` | The timeline: 0 the document's, 1 scroll, 2 view (`timeline`, `source`, `subject`, `axis`), 3 none. |
+| `timeline` | `u64` |  |
+| `source` | `u64` |  |
+| `subject` | `u64` |  |
+| `axis` | `i32` |  |
 
 ## Functions
 

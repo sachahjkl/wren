@@ -1,0 +1,54 @@
+#module base
+
+// The arenas of the browser. A normal build has core:mem/virtual's, unchanged (these are its names: nothing is added to
+// the release path). A build with -define:WREN_POISON_MEMORY=true has Poison_Arena (poison.odin), the same calls.
+
+@(require) virtual :: #import "std:os"
+
+#if POISON_MEMORY {
+	Arena :: Poison_Arena
+	Arena_Temp :: Poison_Arena_Temp
+	arena_init_growing :: poison_arena_init
+	arena_allocator :: poison_arena_allocator
+	arena_allocator_proc :: poison_arena_proc
+	arena_free_all :: poison_arena_free_all
+	arena_destroy :: poison_arena_destroy
+	arena_temp_begin :: poison_arena_temp_begin
+	arena_temp_end :: poison_arena_temp_end
+	arena_temp_ignore :: poison_arena_temp_ignore
+} else {
+	Arena :: virtual.Growing_Arena
+	Arena_Temp :: virtual.Growing_Arena_Temp
+	arena_init_growing :: virtual.growing_arena_init
+	arena_allocator :: virtual.growing_arena_allocator
+	arena_allocator_proc :: virtual.growing_arena_allocator_proc
+	arena_free_all :: virtual.growing_arena_free_all
+	arena_destroy :: virtual.growing_arena_destroy
+	arena_temp_begin :: virtual.growing_arena_temp_begin
+	arena_temp_end :: virtual.growing_arena_temp_end
+	arena_temp_ignore :: proc(temp: Arena_Temp) {
+		if temp.arena != nil && temp.arena.temp_count > 0 { temp.arena.temp_count -= 1 }
+	}
+}
+
+// Whether `a` is one reserved block (what recycling an arena keeps: a growing arena keeps its first block only), and the
+// bytes it has committed.
+arena_one_block :: proc(a: ^Arena) -> bool {
+	#if POISON_MEMORY { return true } else { return a.current != nil && a.current.previous == nil }
+}
+
+arena_committed :: proc(a: ^Arena) -> int {
+	#if POISON_MEMORY {
+		return int(a.total_used)
+	} else {
+		_B :: struct { prev: rawptr, cap: int, used: int }
+		tot := 0
+		cur := rawptr(a.current)
+		for cur != nil {
+			b := (^_B)(cur)
+			tot += b.used
+			cur = b.prev
+		}
+		return tot
+	}
+}

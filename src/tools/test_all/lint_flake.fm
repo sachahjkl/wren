@@ -1,0 +1,25 @@
+#module test_all
+
+// The flake's toolkit is the submodule's: flake.nix takes gui_toolkit from an input pinned to a commit (a flake fetched
+// from GitHub is a tarball without submodules), so a bump of ext/gui_toolkit that leaves flake.lock behind builds the
+// Nix package against the old toolkit. Nothing else says so before `nix build` fails (gui_toolkit docs/toolbox.md,
+// "The flake's toolkit").
+
+fmt :: #import "std:format"
+#import "std:os"
+toolbox :: #import "trame:toolbox"
+#import "wb:tools/tooling"
+#import "std:collections"
+
+task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
+	lock, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "flake.lock")
+	if err != .None { return true }   // (no flake: nothing to agree with)
+	pin, pinned := toolbox.flake_toolkit_pin(string(lock))
+	if !pinned { return true }
+	head, _ := toolbox.checkout_head("ext/gui_toolkit")
+	if why := toolbox.flake_toolkit_says(pin, head); why != "" {
+		tooling.append_text(t.log, fmt.printf_alloc(context.temp_allocator, "error: %s\n", fmt.value(why)))
+		return false
+	}
+	return true
+}

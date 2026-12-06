@@ -10,7 +10,7 @@ on:
     paths:
       - "site/**"
       - "CHANGELOG.md"
-      - "src/tools/wrentool/gen/site_meta.odin"
+      - "src/tools/wrentool/gen/site_meta.fm"
       - "ext/gui_toolkit"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -27,26 +27,26 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container: debian:bookworm   # (deb.debian.org, not the runner's Ubuntu mirrors)
     steps:
-      - name: Debian's packages
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl clang lld zstd >/dev/null
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: actions/configure-pages@v6
-      # (in the container the checkout belongs to another user than root: git refuses it as "dubious ownership" until it
-      # is said safe, and every deploy failed there)
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && git submodule update --init ext/gui_toolkit
-      # what each page says when shared, the feed, the sitemap: wrentool site_meta (Odin, the same pinned archive as the toolkit's)
-      - name: Odin dev-2026-11a
-        env:
-          ODIN_TAG: dev-2026-11a
-          ODIN_SHA256: 65c9f6e97d6f8a30930e151f270ce5aeaa98fe8b2ba49fe067394e2af04f7618
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: Mic92/niks3-action@v1
+        with:
+          server-url: https://cache.froment.software
+      # what each page says when shared, the feed, the sitemap: wrentool site_meta (pinned Formula compiler from the flake shell)
+      - name: Build site metadata (wrentool site_meta)
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/odin.tar.gz" "https://github.com/odin-lang/Odin/releases/download/$ODIN_TAG/odin-linux-amd64-$ODIN_TAG.tar.gz"
-          echo "$ODIN_SHA256  $RUNNER_TEMP/odin.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/odin" && tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
-          dirname "$(find "$RUNNER_TEMP/odin" -maxdepth 3 -name odin -type f | head -1)" >> "$GITHUB_PATH"
-      - run: mkdir -p build && odin run src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool -- site_meta site _site
+          nix develop --command sh -c '
+            set -e
+            mkdir -p build
+            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+            cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
+            rm -f build/wrentool.o
+            ./build/wrentool site_meta site _site
+          '
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

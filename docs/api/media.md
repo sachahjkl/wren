@@ -22,13 +22,13 @@ A dimension of the screen (CSS pixels of the monitor showing the page).
 
 | member | value | |
 |---|---:|---|
-| `Width` | 0 |  |%!(EXTRA false)
-| `Height` | 1 |  |%!(EXTRA false)
-| `Avail_Width` | 2 |  |%!(EXTRA false)
-| `Avail_Height` | 3 |  |%!(EXTRA false)
-| `Avail_Left` | 4 |  |%!(EXTRA false)
-| `Avail_Top` | 5 |  |%!(EXTRA false)
-| `Color_Depth` | 6 |  |%!(EXTRA false)
+| `Width` | 0 |  |
+| `Height` | 1 |  |
+| `Avail_Width` | 2 |  |
+| `Avail_Height` | 3 |  |
+| `Avail_Left` | 4 |  |
+| `Avail_Top` | 5 |  |
+| `Color_Depth` | 6 |  |
 
 ## Functions
 

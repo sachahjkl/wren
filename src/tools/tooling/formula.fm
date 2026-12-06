@@ -1,0 +1,195 @@
+#module tooling
+
+// Formula compiler and linker helpers for Wren's tools (wrentool, buildjs).
+// Wraps trame:toolbox's Formula build/check plans with Wren's collections (wb, trame, vendor),
+// Wren's native static libraries (wren_native, lexbor, optional tracy), and tooling.run so
+// task cancellation, resource accounting, and log routing apply uniformly.
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+time :: #import "std:temporal"
+toolbox :: #import "trame:toolbox"
+#import "std:collections"
+#import "base:target"
+
+WREN_TOOLKIT_DEFAULT :: "ext/gui_toolkit"
+
+// Windows system libraries Wren's native code and platform modules need beyond toolbox.WINDOWS_SYSTEM_LIBS.
+WREN_WINDOWS_EXTRA_LIBS :: [6]string{
+	"avrt.lib",
+	"d3dcompiler.lib",
+	"iphlpapi.lib",
+	"mfplat.lib",
+	"ncrypt.lib",
+	"sensapi.lib",
+}
+
+// Standard collections for compiling Wren packages: wb=src, trame=<toolkit>/src, vendor=<toolkit>/vendor.
+wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.temp_allocator) -> [][2]string {
+	tk := toolkit != "" ? toolkit : WREN_TOOLKIT_DEFAULT
+	out := collections.array_alloc_make(allocator, [2]string, 3)
+	collections.array_alloc_append(&out, [2]string{"wb", "src"})
+	collections.array_alloc_append(&out, [2]string{"trame", fmt.printf_alloc(allocator, "%s/src", fmt.value(tk))})
+	collections.array_alloc_append(&out, [2]string{"vendor", fmt.printf_alloc(allocator, "%s/vendor", fmt.value(tk))})
+	return collections.array_alloc_slice(&out)
+}
+
+// Options for compiling and linking a Wren host executable (or test executable) with Formula.
+Formula_Options :: struct {
+	pkg:              string,
+	out:              string,
+	toolkit:          string,        // "": ext/gui_toolkit
+	target:           string,        // "", "linux", "windows"
+	collections:      [][2]string,   // nil: wren_collections(toolkit)
+	defines:          []string,      // "K=V" (legacy "-define:K=V" accepted)
+	release:          bool,          // --release
+	test:             bool,          // --test
+	link_native:      bool,          // link NATIVE_LIBRARY (+ platform system libs)
+	link_lexbor:      bool,          // link LEXBOR_LIBRARY
+	link_tracy:       bool,          // Windows: link build/tracy/tracy.lib + libcpmt.lib
+	stack_bytes:      int,           // Windows: /STACK:<bytes>
+	windows_gui:      bool,          // Windows: /SUBSYSTEM:WINDOWS
+	windows_system32: bool,          // Windows: /DEPENDENTLOADFLAG:0x800
+	windows_res:      string,        // Windows: compiled .res path
+	extra_libs:       []string,      // additional static libraries
+	extra_link_flags: []string,      // additional linker flags (one token per entry)
+	dir:              string,        // working directory ("": current)
+	log:              string,        // log file ("": stdout/stderr)
+}
+
+// Computes the compile and link command plan for a Wren host executable (or test executable) with Formula.
+formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.temp_allocator) -> toolbox.Formula_Build_Plan {
+	tk := o.toolkit != "" ? o.toolkit : WREN_TOOLKIT_DEFAULT
+	cols := len(o.collections) > 0 ? o.collections : wren_collections(tk, allocator)
+
+	eff_target := toolbox.formula_target(o.target)
+	if eff_target == "" {
+		#if target.OS == .Windows {
+			eff_target = "windows"
+		} else {
+			eff_target = "linux"
+		}
+	}
+
+	libs := collections.array_alloc_make(allocator, string, 4)
+	if o.link_native { collections.array_alloc_append(&libs, NATIVE_LIBRARY) }
+	if o.link_lexbor { collections.array_alloc_append(&libs, LEXBOR_LIBRARY) }
+	if o.link_tracy && eff_target == "windows" { collections.array_alloc_append(&libs, "build/tracy/tracy.lib") }
+	for lib in o.extra_libs { collections.array_alloc_append(&libs, lib) }
+
+	link_flags := collections.array_alloc_make(allocator, string, 16)
+	if eff_target == "windows" {
+		if o.stack_bytes > 0 {
+			collections.array_alloc_append(&link_flags, fmt.printf_alloc(allocator, "/STACK:%d", fmt.value(o.stack_bytes)))
+		}
+		if o.link_native {
+			extra_win := WREN_WINDOWS_EXTRA_LIBS
+			for sl in extra_win { collections.array_alloc_append(&link_flags, sl) }
+		}
+		if o.link_tracy {
+			collections.array_alloc_append(&link_flags, "libcpmt.lib")
+		}
+		for flag in o.extra_link_flags { collections.array_alloc_append(&link_flags, flag) }
+	} else {
+		for flag in o.extra_link_flags { collections.array_alloc_append(&link_flags, flag) }
+		if o.link_native {
+			collections.array_alloc_append_slice(&link_flags, []string{"-lopus", "-lasound"})
+		}
+	}
+
+	return toolbox.formula_build_plan({
+		pkg              = o.pkg,
+		out              = o.out,
+		root             = tk,
+		target           = eff_target,
+		collections      = cols,
+		defines          = o.defines,
+		release          = o.release,
+		test             = o.test,
+		link_native      = false,   // Wren links its own wren_native (which embeds Trame's text/a11y crates)
+		link_fontconfig  = o.link_native && eff_target == "linux",
+		windows_gui      = o.windows_gui,
+		windows_system32 = o.windows_system32,
+		windows_res      = o.windows_res,
+		extra_libs       = collections.array_alloc_slice(&libs),
+		extra_link_flags = collections.array_alloc_slice(&link_flags),
+	}, allocator)
+}
+
+// Builds a Wren executable with Formula (`formula build --emit-obj` + `cc` / `lld-link`).
+formula_build_exe :: proc(o: Formula_Options) -> bool {
+	out_parent := filepath.parent(o.out)
+	if out_parent != "" && out_parent != "." {
+		dir_to_make := o.dir != "" ? fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.dir), fmt.value(out_parent)) : out_parent
+		_ = os.make_directory_all_err(dir_to_make)
+	}
+
+	plan := formula_build_plan(o, context.temp_allocator)
+	defer if plan.obj_path != "" {
+		obj := o.dir != "" ? fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.dir), fmt.value(plan.obj_path)) : plan.obj_path
+		_ = os.remove(obj)
+	}
+	if run({command = plan.compile_cmd, dir = o.dir, log = o.log}) != 0 { return false }
+	if len(plan.link_cmd) > 0 {
+		if run({command = plan.link_cmd, dir = o.dir, log = o.log}) != 0 { return false }
+	}
+	return true
+}
+
+// Rebuilds `o.out` with Formula only when missing, built with different flags (`stamp_key`), or older than any source or native archive.
+formula_build_if_stale :: proc(o: Formula_Options, stamp_key: string) -> bool {
+	stamp := (strings.concatenate(context.temp_allocator, []string{o.out, ".flags"}) or_else "")
+	if built, ok := modified(o.out); ok {
+		text, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, stamp)
+		if err == .None && string(text) == stamp_key {
+			fresh := !any_newer("src", built, is_source_of_a_program) && !any_newer("ext/gui_toolkit", built, is_source_of_a_program)
+			if image, has := modified("build/js/wren_js.wasm"); has && time.time_diff(built, image) > 0 { fresh = false }
+			if o.link_native {
+				if native, has := modified(NATIVE_LIBRARY); has && time.time_diff(built, native) > 0 { fresh = false }
+			}
+			if o.link_lexbor {
+				if lex, has := modified(LEXBOR_LIBRARY); has && time.time_diff(built, lex) > 0 { fresh = false }
+			}
+			if fresh { return true }
+		}
+	}
+	if !formula_build_exe(o) { return false }
+	return os.write_entire_file(stamp, transmute([]u8)(stamp_key))
+}
+
+// Runs `formula check` on `pkg` for `target` and captures combined stdout/stderr and exit code.
+formula_check_capture :: proc(pkg, target: string, defines: []string = nil, toolkit: string = "", limit := time.Duration(0), allocator: Allocator = context.temp_allocator) -> (text: string, code: int) {
+	cmd := toolbox.formula_check_cmd({
+		pkg         = pkg,
+		target      = target,
+		collections = wren_collections(toolkit),
+		defines     = defines,
+	})
+	return capture(cmd, allocator = allocator, limit = limit)
+}
+
+// Parses space-separated extra build flags (WREN_FORMULA_EXTRA) into defines, linker flags, and --release.
+// Accepts both Formula flags (`--define K=V`, `--define=K=V`, `--release`) and legacy `-define:K=V` tokens.
+formula_split_extra_flags :: proc(extra: string, allocator: Allocator = context.temp_allocator) -> (defines: []string, link_flags: []string, release: bool) {
+	defs := collections.array_alloc_make(allocator, string, 0)
+	lflags := collections.array_alloc_make(allocator, string, 0)
+	tokens := strings.fields_alloc(context.temp_allocator, extra)
+	for i := 0; i < len(tokens); i += 1 {
+		tok := tokens[i]
+		if (tok == "--define" || tok == "-D") && i + 1 < len(tokens) {
+			i += 1
+			collections.array_alloc_append(&defs, strings.clone_or_empty(allocator, tokens[i]))
+		} else if strings.has_prefix(tok, "--define=") || strings.has_prefix(tok, "-define:") {
+			collections.array_alloc_append(&defs, strings.clone_or_empty(allocator, toolbox.strip_define_prefix(tok)))
+		} else if tok == "--release" || tok == "-o:speed" {
+			release = true
+		} else if strings.has_prefix(tok, "-extra-linker-flags:") {
+			collections.array_alloc_append(&lflags, strings.clone_or_empty(allocator, tok[len("-extra-linker-flags:"):]))
+		} else if strings.has_prefix(tok, "-Wl,") || strings.has_prefix(tok, "-l") || strings.has_prefix(tok, "/") {
+			collections.array_alloc_append(&lflags, strings.clone_or_empty(allocator, tok))
+		}
+	}
+	return collections.array_alloc_slice(&defs), collections.array_alloc_slice(&lflags), release
+}

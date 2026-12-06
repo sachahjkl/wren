@@ -1,0 +1,164 @@
+#module deps
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "std:collections"
+fm_target :: #import "base:target"
+
+// Wren's Rust code (the native/ workspace) as the one Rust static library linked into the program: the image decoders and WOFF2 (native/media), the network stack (native/net), the toolkit's
+// text backend and accessibility adapter, picked by the assembly crate native/wren_native. -Profile: Cargo's (native/Cargo.toml): `release` is fat LTO, what is shipped; `quick` has no LTO, so that a
+// change in one crate rebuilds that crate only. Pinned: every crate in native/Cargo.lock (--locked), NASM (rav1d's assembly kernels) below, fetched once into build/tools.
+
+NATIVE_THIS :: "src/tools/wrentool/deps/native.fm"
+// the static C runtime on Windows (crt-static), for the Rust code and the C it compiles
+CARGO_CONFIG :: ".cargo/config.toml"
+NASM_VERSION :: "2.16.03"
+NASM_SHA256 :: "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6"
+NASM_RELEASES :: "https://www.nasm.us/pub/nasm/releasebuilds"
+TOOLS_DIR :: "build/tools"
+BYTES_PER_MB :: 1024 * 1024
+// Default Cargo features for libwren_native.a on Linux: text backend.
+LINUX_DEFAULT_FEATURES :: "text"
+
+// What the library is made of: change any input and it is built again.
+@(private)
+native_stamp :: proc(profile, features: string, include_text, include_a11y: bool) -> string {
+	crates := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&crates, []string{"native/crypto", "native/media", "native/net", "native/wasmtime_capi", "native/webgl", "native/wren_native"})
+	if include_a11y { collections.array_alloc_append(&crates, "ext/gui_toolkit/native/a11y") }
+	if include_text { collections.array_alloc_append(&crates, "ext/gui_toolkit/native/text") }
+	inputs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for c in collections.array_alloc_slice(&crates) { files_under(fmt.printf_alloc(context.temp_allocator, "%s/src", fmt.value(c)), &inputs) }
+	for c in collections.array_alloc_slice(&crates) { collections.array_alloc_append_slice(&inputs, []string{fmt.printf_alloc(context.temp_allocator, "%s/Cargo.toml", fmt.value(c)), fmt.printf_alloc(context.temp_allocator, "%s/build.rs", fmt.value(c))}) }
+	collections.array_alloc_append_slice(&inputs, []string{"native/Cargo.toml", "native/Cargo.lock", CARGO_CONFIG, NATIVE_THIS})
+	return stamp_of(fmt.printf_alloc(context.temp_allocator, "profile=%s features=%s\n", fmt.value(profile), fmt.value(features)), collections.array_alloc_slice(&inputs))
+}
+
+#if fm_target.OS == .Windows {
+
+native_stamp_for :: proc(o: Options) -> string {
+	text_env, _ := os.lookup_env(context.temp_allocator, "WREN_TEXT")
+	text := text_env != "dwrite"
+	features := text ? "text,a11y" : "a11y"
+	return native_stamp(o.profile, features, text, true)
+}
+
+// WREN_TEXT=dwrite: a build that shapes with DirectWrite, without the text backend.
+build_native :: proc(o: Options) -> bool {
+	out := "build/native"
+	lib := fmt.printf_alloc(context.temp_allocator, "%s/wren_native.lib", fmt.value(out))
+	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(out))
+	text_env, _ := os.lookup_env(context.temp_allocator, "WREN_TEXT")
+	text := text_env != "dwrite"
+	features := text ? "text,a11y" : "a11y"
+
+	stamp := native_stamp(o.profile, features, text, true)
+	if !o.force && os.path_exists(lib) && read_stamp(stamp_file) == stamp {
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wren_native (%s) up to date in %s\n", fmt.value(o.profile), fmt.value(out)))
+		return true
+	}
+
+	nasm_dir := fmt.printf_alloc(context.temp_allocator, "%s/nasm-%s", fmt.value(TOOLS_DIR), fmt.value(NASM_VERSION))
+	nasm := fmt.printf_alloc(context.temp_allocator, "%s/nasm.exe", fmt.value(nasm_dir))
+	if !os.path_exists(nasm) {
+		zip := fmt.printf_alloc(context.temp_allocator, "%s/nasm-%s-win64.zip", fmt.value(TOOLS_DIR), fmt.value(NASM_VERSION))
+		url := fmt.printf_alloc(context.temp_allocator, "%s/%s/win64/nasm-%s-win64.zip", fmt.value(NASM_RELEASES), fmt.value(NASM_VERSION), fmt.value(NASM_VERSION))
+		if !tooling.download_pinned(url, zip, NASM_SHA256, o.log) { return false }
+		if !unpack(o, zip, TOOLS_DIR) || !os.path_exists(nasm) { return fail(o, fmt.printf_alloc(context.temp_allocator, "nasm.exe is not in %s", fmt.value(nasm_dir))) }
+	}
+	path, _ := os.lookup_env(context.temp_allocator, "PATH")
+	env := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&env, msvc_environment())
+	for e, i in collections.array_alloc_slice(&env) { if strings.has_prefix(strings.to_upper_alloc(context.temp_allocator, e), "PATH=") { path = e[len("PATH="):]; collections.array_alloc_unordered_remove(&env, i); break } }
+	collections.array_alloc_append_slice(&env, []string{fmt.printf_alloc(context.temp_allocator, "PATH=%s;%s", fmt.value(full_path(nasm_dir)), fmt.value(path)), fmt.printf_alloc(context.temp_allocator, "NASM=%s", fmt.value(full_path(nasm)))})
+
+	target := fmt.printf_alloc(context.temp_allocator, "%s/target", fmt.value(out))
+	cargo := []string{"cargo", "build", "--profile", o.profile, "--locked", "--manifest-path", "native/Cargo.toml", "--target-dir", target, "-p", "wren_native", "--features", features}
+	if tooling.run({command = cargo, env = collections.array_alloc_slice(&env), log = o.log}) != 0 { return fail(o, "cargo build failed") }
+	_ = os.make_directory_all_err(out)
+	_ = os.remove(stamp_file)   // (a library half replaced is never taken for a built one)
+	if os.copy_file(lib, fmt.printf_alloc(context.temp_allocator, "%s/%s/wren_native.lib", fmt.value(target), fmt.value(o.profile))) != .None { return fail(o, "the library cannot be copied") }
+	if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
+	fi, _ := os.stat(lib, context.temp_allocator)
+	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s (%s, %d MB)\n", fmt.value(lib), fmt.value(o.profile), fmt.value(fi.size / BYTES_PER_MB)))
+	return true
+}
+
+VSWHERE :: "Microsoft Visual Studio/Installer/vswhere.exe"
+
+// What vcvars64.bat sets, for a program that needs MSVC's tools (nothing when they are set: a developer prompt, the CI).
+msvc_environment :: proc() -> []string {
+	if found, _ := os.lookup_env(context.temp_allocator, "VCINSTALLDIR"); found != "" { return nil }
+	programs, _ := os.lookup_env(context.temp_allocator, "ProgramFiles(x86)")
+	vs, code := tooling.capture({fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(programs), fmt.value(VSWHERE)), "-latest", "-products", "*", "-property", "installationPath"}, allocator = context.temp_allocator)
+	if code != 0 { return nil }
+	// (through a file: cmd reads quotes its own way)
+	_ = os.make_directory_all_err(TEMP_DIR)
+	bat := fmt.printf_alloc(context.temp_allocator, "%s/vcvars_%d.bat", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	defer os.remove(bat)
+	_ = os.write_entire_file(bat, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "@call \"%s\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul\r\n@set\r\n", fmt.value(strings.trim_space(vs)))))
+	text, ok := tooling.capture({"cmd", "/c", full_path(bat)}, allocator = context.temp_allocator)
+	if ok != 0 { return nil }
+	env := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+		l := strings.trim_right(line, "\r")
+		if strings.index_byte(l, '=') > 0 { collections.array_alloc_append(&env, l) }
+	}
+	return collections.array_alloc_slice(&env)
+}
+
+// A tool of MSVC: on that environment's PATH (a program is looked for on this process's, which does not have it).
+msvc_tool :: proc(env: []string, name: string) -> string {
+	for e in env {
+		if !strings.has_prefix(strings.to_upper_alloc(context.temp_allocator, e), "PATH=") { continue }
+		for dir in strings.split_alloc(context.temp_allocator, e[len("PATH="):], ";") {
+			candidate := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(name))
+			if os.path_exists(candidate) { return candidate }
+		}
+	}
+	return name
+}
+
+} else {
+
+native_stamp_for :: proc(o: Options) -> string {
+	features := o.features != "" ? o.features : LINUX_DEFAULT_FEATURES
+	return native_stamp(o.profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
+}
+
+build_native :: proc(o: Options) -> bool {
+	profile := o.profile
+	features := o.features != "" ? o.features : LINUX_DEFAULT_FEATURES
+	out := "build/native-linux"
+	lib := fmt.printf_alloc(context.temp_allocator, "%s/libwren_native.a", fmt.value(out))
+	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(out))
+	// Nix builds libwren_native.a in its own input-addressed derivation and copies it into build/native-linux without Cargo.
+	if !o.force && os.get_env(context.temp_allocator, "WREN_PREBUILT_NATIVE") == "1" && os.path_exists(lib) {
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wren_native (%s) prebuilt in %s\n", fmt.value(profile), fmt.value(out)))
+		return true
+	}
+	stamp := native_stamp(profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
+	if !o.force && os.path_exists(lib) && read_stamp(stamp_file) == stamp {
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wren_native (%s) up to date in %s\n", fmt.value(profile), fmt.value(out)))
+		return true
+	}
+	target, _ := os.lookup_env(context.temp_allocator, "CARGO_TARGET_DIR")
+	if target == "" { target = fmt.printf_alloc(context.temp_allocator, "%s/target", fmt.value(out)) }
+	_ = os.make_directory_all_err(out)
+	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&cmd, []string{"cargo", "build", "--profile", profile, "--locked", "--manifest-path", "native/Cargo.toml", "--target-dir", target, "-p", "wren_native"})
+	if features != "" { collections.array_alloc_append_slice(&cmd, []string{"--features", features}) }
+	if tooling.run({command = collections.array_alloc_slice(&cmd), log = o.log}) != 0 { return fail(o, "cargo build failed") }
+	_ = os.remove(stamp_file)   // (a library half replaced is never taken for a built one)
+	if os.copy_file(lib, fmt.printf_alloc(context.temp_allocator, "%s/%s/libwren_native.a", fmt.value(target), fmt.value(profile))) != .None { return fail(o, "the library cannot be copied") }
+	if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
+	fi, _ := os.stat(lib, context.temp_allocator)
+	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s (%s%s%s, %d MB)\n", fmt.value(lib), fmt.value(profile), fmt.value(features != "" ? ", " : ""), fmt.value(features), fmt.value(fi.size / BYTES_PER_MB)))
+	return true
+}
+
+msvc_environment :: proc() -> []string { return nil }
+
+}

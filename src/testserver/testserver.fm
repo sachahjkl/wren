@@ -1,0 +1,154 @@
+// The test server (tools/testserver, Go) in the test's own process: build\testserver.dll is loaded on the first call and runs on the
+// threads of Go's runtime, beside the test's. There is nothing to start or stop, and no file to read the port from: `start` returns
+// once everything listens, with the base port of the block it took, and the server goes with the process. One per process, on the
+// block of ports it found free; `start` again gives the same one with nothing kept of the last test's (Go's `Reset`).
+// Every origin is an offset from the base port (tools/testserver/ports.go): +0 http on 127.0.0.1 and localhost, +1 https, +2 a second
+// http origin, +3 / +4 the web-platform-tests origin, +5 .. +9 the network stack's transport origins.
+#module testserver
+
+#import "std:sys/dynlib"
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+#import "std:sync"
+#import "std:memory"
+#import "base:target"
+
+// Where the search for a free block starts: 20000 to 28990 in steps of 10 by the repository's path, so that two worktrees rarely try the same one.
+PORT_BLOCK_FIRST :: 20000
+PORT_BLOCKS :: 900
+PORT_BLOCK_STEP :: 10
+FNV_OFFSET :: u32(2166136261)
+FNV_PRIME :: u32(16777619)
+WHY_BYTES :: 512
+#if target.OS == .Windows { LIBRARY :: "testserver.dll" } else { LIBRARY :: "testserver.so" }
+BUILD_IT :: "(test_all builds it: in tools/testserver, go build -buildmode=c-shared -ldflags=\"-s -w\" -o ../../build/testserver.dll ./cdll)"
+
+State :: enum {
+	Not_Started,
+	Listening,
+	Failed,    // once: what stopped it does not get better within a process
+}
+
+@(private)
+server: struct {
+	lock:  sync.Mutex,
+	state: State,
+	base:  int,
+	why:   string,
+	reset: proc "c" (),
+	ca:    proc "c" (out: [^]u8, out_bytes: i32) -> i32,
+	library: dynlib.Library,
+	replay: proc "c" (dir: cstring, why: [^]u8, why_bytes: i32) -> i32,
+	replay_rewind: proc "c" (),
+	replay_counts: proc "c" (counts: [^]i32, out: [^]u8, out_bytes: i32) -> i32,
+}
+
+// The repository: a test program is in its build folder (WREN_REPO says otherwise).
+@(private)
+repo_root :: proc() -> string {
+	if r, ok := os.lookup_env(context.temp_allocator, "WREN_REPO"); ok && r != "" { return r }
+	exe, err := os.get_executable_path(context.temp_allocator)
+	if err != .None { return "." }
+	dir := filepath.parent(exe)
+	for _ in 0 ..< 4 {
+		probe := fmt.printf_alloc(context.temp_allocator, "%s/build/%s", fmt.value(dir), fmt.value(LIBRARY))
+		if os.path_exists(probe) { return dir }
+		parent := filepath.parent(dir)
+		if parent == "" || parent == dir { break }
+		dir = parent
+	}
+	return filepath.parent(filepath.parent(exe))
+}
+
+@(private)
+preferred_base_port :: proc(root: string) -> int {
+	h := FNV_OFFSET
+	lower := strings.to_lower_alloc(context.temp_allocator, strings.trim_right(root, `\/`))
+	path, _ := strings.replace_all(context.temp_allocator, lower, "/", `\`)
+	for b in transmute([]byte)path { h = (h ~ u32(b)) * FNV_PRIME }
+	return PORT_BLOCK_FIRST + int(h % PORT_BLOCKS) * PORT_BLOCK_STEP
+}
+
+// The server, listening: its base port, or 0 and why not (kept for the process). What it serves from the disk is under the working
+// directory, which is to be the repository.
+start :: proc() -> (base: int, why: string) {
+	sync.mutex_lock(&server.lock); defer sync.mutex_unlock(&server.lock)
+	switch server.state {
+	case .Listening:
+		server.reset()
+	case .Failed:
+	case .Not_Started:
+		server.state = .Failed
+		allocator := context.allocator
+		root := repo_root()
+		path := fmt.printf_alloc(context.temp_allocator, "%s/build/%s", fmt.value(root), fmt.value(LIBRARY))
+		library, loaded := dynlib.load_library(path)
+		if !loaded {
+			server.why = fmt.printf_alloc(allocator, "cannot load %s: %s %s", fmt.value(path), fmt.value(dynlib.last_error()), fmt.value(BUILD_IT))
+			break
+		}
+		start_at, has_start := dynlib.symbol_address(library, "WrenTestServerStart")
+		reset_at, has_reset := dynlib.symbol_address(library, "WrenTestServerReset")
+		ca_at, has_ca := dynlib.symbol_address(library, "WrenTestServerCA")
+		if !has_start || !has_reset || !has_ca {
+			server.why = fmt.printf_alloc(allocator, "%s is not the test server %s", fmt.value(path), fmt.value(BUILD_IT))
+			break
+		}
+		server.library = library
+		server.reset = transmute(proc "c" ())(reset_at)
+		server.ca = transmute(proc "c" (out: [^]u8, out_bytes: i32) -> i32)(ca_at)
+		start_it := cast(proc "c" (base: i32, why: [^]u8, why_bytes: i32) -> i32)start_at
+		reason: [WHY_BYTES]u8
+		got := start_it(i32(preferred_base_port(root)), &reason[0], WHY_BYTES)
+		if got == 0 {
+			server.why = fmt.printf_alloc(allocator, "the test server could not start: %s", fmt.value(string(cstring(&reason[0]))))
+			break
+		}
+		server.base, server.state = int(got), .Listening
+	}
+	return server.base, server.why
+}
+
+// The test authority's certificate (PEM): what signs the server's https origins, the WPT one included. A client trusts it through
+// network.tls.extra_ca_file. "" before start has succeeded.
+ca_pem :: proc(allocator: Allocator = context.allocator) -> string {
+	sync.mutex_lock(&server.lock); defer sync.mutex_unlock(&server.lock)
+	if server.state != .Listening { return "" }
+	CA_PEM_MOST :: 8192
+	buf: [CA_PEM_MOST]u8
+	n := server.ca(&buf[0], CA_PEM_MOST)
+	return strings.clone_or_empty(allocator, string(buf[:clamp(int(n), 0, CA_PEM_MOST)]))
+}
+
+// What the server keeps of a load replayed: the n-th line of what is unknown at most.
+REPLAY_MISSED_BYTES :: 1 << 16
+
+// A recording (wrentool replay; tools/testserver/replay.go) on a port of its own: that port, or 0 and why. After `start`.
+replay_start :: proc(folder: string) -> (port: int, why: string) {
+	sync.mutex_lock(&server.lock); defer sync.mutex_unlock(&server.lock)
+	if server.state != .Listening { return 0, "the test server is not started" }
+	if server.replay == nil {
+		start_at, has_start := dynlib.symbol_address(server.library, "WrenTestServerReplay")
+		rewind_at, has_rewind := dynlib.symbol_address(server.library, "WrenTestServerReplayRewind")
+		counts_at, has_counts := dynlib.symbol_address(server.library, "WrenTestServerReplayCounts")
+		if !has_start || !has_rewind || !has_counts { return 0, fmt.printf_alloc(context.temp_allocator, "%s has no replay %s", fmt.value(LIBRARY), fmt.value(BUILD_IT)) }
+		server.replay, server.replay_rewind, server.replay_counts = transmute(proc "c" (dir: cstring, why: [^]u8, why_bytes: i32) -> i32)(start_at), transmute(proc "c" ())(rewind_at), transmute(proc "c" (counts: [^]i32, out: [^]u8, out_bytes: i32) -> i32)(counts_at)
+	}
+	reason: [WHY_BYTES]u8
+	got := server.replay(strings.clone_to_cstring(context.temp_allocator, folder), &reason[0], WHY_BYTES)
+	if got == 0 { return 0, strings.clone_or_empty(context.temp_allocator, string(cstring(&reason[0]))) }
+	return int(got), ""
+}
+
+// The next load is asked as the first was.
+replay_rewind :: proc() { server.replay_rewind() }
+
+// How the asks since the rewind were answered, and the unknown ones, one a line.
+replay_counts :: proc(allocator: Allocator = context.allocator) -> (exact, near, unknown: int, missed: string) {
+	counts: [3]i32
+	text := memory.allocator_make_slice(allocator, u8, int(REPLAY_MISSED_BYTES))
+	n := server.replay_counts(&counts[0], raw_data(text), REPLAY_MISSED_BYTES)
+	return int(counts[0]), int(counts[1]), int(counts[2]), string(text[:n])
+}

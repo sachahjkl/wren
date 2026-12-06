@@ -1,0 +1,235 @@
+// Package capture: pages as Wren and as other browsers draw them. `wrentool compare`: the same pages captured in Wren (headless, the typed API) and in headless Microsoft Edge, side by side, and
+// how much of the picture differs. Pages change between two loads (news, ads, dates): the number is a hint, the pictures are the judge.
+#module capture
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:remote/api"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/bench"
+#import "std:collections"
+#import "std:memory"
+
+COMPARE_FLAGS :: "-Urls= -List= -OutDir= -Width= -Height= -Dark -Js -Exe= -WaitMs="
+COMPARE_OUT :: "build/cmp"
+COMPARE_SUMMARY :: "summary.tsv"
+EXIT_USAGE :: 2
+// The viewport both browsers are asked for: the size of Wren's page area in a window 1280 x 800 at 96 dpi.
+COMPARE_WIDTH :: 1280
+COMPARE_HEIGHT :: 690
+// How much taller Wren's window is than its page area (tabs and address bar).
+COMPARE_CHROME_HEIGHT :: 110
+COMPARE_DPI :: 96.0
+// A pixel differs when its largest channel difference is over this.
+COMPARE_TOLERANCE :: 32
+// How long a page may take to be stable in Wren (an animated page never is: the capture is taken then all the same).
+COMPARE_NAV_DEADLINE :: 45 * time.Second
+// Edge: how long a page may take, the virtual time its scripts get (-Js), the starts when its helper processes still hold a profile.
+COMPARE_EDGE_LIMIT :: 2 * time.Minute
+COMPARE_EDGE_WAIT_MS :: 10_000
+COMPARE_EDGE_ATTEMPTS :: 3
+COMPARE_NAME_MAX :: 60
+COMPARE_GAP :: "8"
+COMPARE_BACKGROUND :: "#282828"
+// The JavaScript errors of a page are grouped by their first words.
+COMPARE_GROUP_WORDS :: 4
+COMPARE_GROUPS_SHOWN :: 3
+// When Wren does not say them.
+COMPARE_USER_AGENT :: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36 Wren/0.3.0"
+COMPARE_LANGUAGE :: "en-US,en;q=0.9"
+// Edge without scripts: the profile's content settings turn them off (--blink-settings=scriptEnabled=false would stop the capture too, which is driven by script).
+COMPARE_NO_SCRIPT_PREFERENCES :: `{"profile":{"default_content_setting_values":{"javascript":2}}}`
+// No client hints either: Sec-CH-UA would still name Edge.
+COMPARE_NO_HINTS :: "--disable-features=UserAgentClientHint,UserAgentClientHintFullVersionList"
+
+Compare_Run :: struct {
+	out:       string,   // absolute
+	width:     int,
+	height:    int,
+	dark, js:  bool,
+	wait_ms:   int,
+	user_agent: string,
+	language:  string,
+}
+
+Js_Group :: struct { key: string, errors, sites: int }
+
+run_compare :: proc(args: []string) -> int {
+	f, ok := tooling.parse_flags(args, COMPARE_FLAGS)
+	if !ok { return EXIT_USAGE }
+	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.array_alloc_append(&urls, u) } }
+	if list := tooling.flag(f, "-List"); list != "" {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, list)
+		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(list))); return EXIT_USAGE }
+		for raw in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+			line := strings.trim_space(raw)
+			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&urls, line) }
+		}
+	}
+	if urls.count == 0 { _ = os.write_standard_error("wrentool compare -Urls a,b | -List file [-OutDir dir] [-Width n] [-Height n] [-Dark] [-Js] [-Exe path] [-WaitMs n]\n"); return EXIT_USAGE }
+	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
+	if !os.path_exists(exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat)\n", fmt.value(exe))); return 1 }
+	if bench.edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
+	out, _ := os.path_abs(context.allocator, tooling.flag(f, "-OutDir", COMPARE_OUT))   // (it outlives the temporary memory each page frees)
+	_ = os.make_directory_all_err(out)
+	c := Compare_Run{out = out, width = tooling.flag_int(f, "-Width", COMPARE_WIDTH), height = tooling.flag_int(f, "-Height", COMPARE_HEIGHT),
+		dark = tooling.flag_has(f, "-Dark"), js = tooling.flag_has(f, "-Js"), wait_ms = tooling.flag_int(f, "-WaitMs", COMPARE_EDGE_WAIT_MS)}
+	_, has_magick := bench.run_text({"magick", "-version"})
+	if !has_magick { _ = os.write_standard_output("ImageMagick (magick) is not installed: no side-by-side pictures\n") }
+
+	prefs := []string{fmt.printf_alloc(context.temp_allocator, "style.color_scheme=%s", fmt.value(c.dark ? "dark" : "light")), fmt.printf_alloc(context.temp_allocator, "javascript.enabled=%v", fmt.value(c.js))}
+	w: bench.Wren
+	if !bench.start(&w, {exe = exe, window = .Headless, size = {c.width, c.height + COMPARE_CHROME_HEIGHT}, dpi = COMPARE_DPI, prefs = prefs}) { return 1 }
+	defer bench.stop(&w)
+	// Edge sends what Wren sends, so that a server which picks its page by browser gives both the same document.
+	c.user_agent, _ = api.pref_get(&w.session, "network.user_agent")
+	if c.user_agent == "" { c.user_agent = COMPARE_USER_AGENT }
+	c.language, _ = api.pref_get(&w.session, "network.accept_language")
+	if c.language == "" { c.language = COMPARE_LANGUAGE }
+
+	summary := strings.allocator_builder_make(context.allocator)
+	fmt.printf_builder(&summary, "name\turl\tdiff_pct\twren_size\tedge_size\tjs_errors\ttop_js_errors\n")
+	groups := collections.map_alloc_make(context.allocator, string, Js_Group, 0)
+	failed := 0
+	for url in collections.array_alloc_slice(&urls) {
+		name := compare_slug(url)
+		wren_png := fmt.printf_alloc(context.temp_allocator, "%s/%s_wren.png", fmt.value(c.out), fmt.value(name))
+		edge_png := fmt.printf_alloc(context.temp_allocator, "%s/%s_edge.png", fmt.value(c.out), fmt.value(name))
+		side_png := fmt.printf_alloc(context.temp_allocator, "%s/%s_side.png", fmt.value(c.out), fmt.value(name))
+		_ = os.remove(wren_png)
+		_ = os.remove(edge_png)
+		errors, why := compare_wren_shot(&w, &c, url, wren_png)
+		if why == "" && !compare_edge_shot(&c, url, edge_png) { why = "Edge wrote no capture" }
+		if why != "" {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-60s failed: %s\n", fmt.value(url), fmt.value(why)))
+			fmt.printf_builder(&summary, "%s\t%s\t\t\t\t\t%s\n", fmt.value(name), fmt.value(url), fmt.value(why))
+			failed += 1
+			memory.allocator_free_all(context.temp_allocator)
+			continue
+		}
+		share, sizes, good := compare_diff(wren_png, edge_png)
+		if has_magick && good {
+			_, _ = bench.run_text({"magick", wren_png, edge_png, "-background", COMPARE_BACKGROUND, "+smush", COMPARE_GAP, side_png})
+		}
+		top := compare_js_groups(errors, &groups)
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-60s diff %.1f %%  %s%s\n", fmt.value(url), fmt.value(share), fmt.value(sizes), fmt.value(c.js ? fmt.printf_alloc(context.temp_allocator, "  js errors %d  %s", fmt.value(len(errors)), fmt.value(top)) : "")))
+		fmt.printf_builder(&summary, "%s\t%s\t%.1f\t%s\t%d\t%s\n", fmt.value(name), fmt.value(url), fmt.value(share), fmt.value(strings.trim_space(sizes)), fmt.value(len(errors)), fmt.value(top))
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(c.out), fmt.value(COMPARE_SUMMARY)), transmute([]u8)(strings.allocator_builder_to_string(&summary)))
+	if c.js { compare_print_groups(groups) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\n%s/%s\n", fmt.value(c.out), fmt.value(COMPARE_SUMMARY)))
+	return failed > 0 ? 1 : 0
+}
+
+// A file name for a page: its address without the scheme, anything but letters, digits and ._- as _.
+compare_slug :: proc(url: string) -> string {
+	s := url
+	if i := strings.index_string(s, "://"); i >= 0 { s = s[i + 3:] }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for r in s { strings.allocator_builder_append_rune(&b, u32(('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') || r == '.' || r == '_' || r == '-' ? r : '_')) }
+	name := strings.trim_cutset(strings.allocator_builder_to_string(&b), "_")
+	return len(name) > COMPARE_NAME_MAX ? name[:COMPARE_NAME_MAX] : name
+}
+
+// The page in Wren, its page area to `dest`. With -Js the errors its script wrote on the console. why "": it worked.
+compare_wren_shot :: proc(w: ^bench.Wren, c: ^Compare_Run, url, dest: string) -> (errors: []api.Console_Line, why: string) {
+	if c.js { _, _ = api.console(&w.session, clear = true) }
+	if e := api.navigate(&w.session, url, .Stable, COMPARE_NAV_DEADLINE); e != .None && e != .Timeout { return nil, api.last_failure().message }
+	if _, e := api.screenshot(&w.session, dest, {target = .Page}); e != .None { return nil, api.last_failure().message }
+	if !c.js { return nil, "" }
+	lines, _ := api.console(&w.session)
+	kept := collections.array_alloc_make(context.temp_allocator, api.Console_Line, 0)
+	for l in lines { if l.level == "error" { collections.array_alloc_append(&kept, l) } }
+	return collections.array_alloc_slice(&kept), ""
+}
+
+// The page in headless Edge, its viewport to `dest`, with a profile of its own. Without scripts: the first load fills the profile's cache (web fonts), the second is the capture.
+compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
+	profile := bench.scratch("compare-edge")
+	defer base.remove_tree(profile)
+	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append(&cmd, bench.edge_exe())
+	collections.array_alloc_append_slice(&cmd, bench.EDGE_ARGS)
+	language, _, _ := strings.partition(c.language, ",")
+	// (with its scroll bars: classic ones, which take room, as Wren's do by default: layout.scrollbar.overlay)
+	collections.array_alloc_append_slice(&cmd, []string{fmt.printf_alloc(context.temp_allocator, "--user-data-dir=%s", fmt.value(profile)), "--force-device-scale-factor=1", fmt.printf_alloc(context.temp_allocator, "--window-size=%d,%d", fmt.value(c.width), fmt.value(c.height)), fmt.printf_alloc(context.temp_allocator, "--lang=%s", fmt.value(language)), fmt.printf_alloc(context.temp_allocator, "--accept-lang=%s", fmt.value(c.language))})
+	// (observed with this Edge: no option follows Windows' dark theme, preferredColorScheme=1 gives the light one)
+	if !c.dark { collections.array_alloc_append(&cmd, "--blink-settings=preferredColorScheme=1") }
+	passes := 1
+	if c.js {
+		collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "--virtual-time-budget=%d", fmt.value(c.wait_ms)))
+	} else {
+		_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/Default", fmt.value(profile)))
+		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/Default/Preferences", fmt.value(profile)), transmute([]u8)(COMPARE_NO_SCRIPT_PREFERENCES))
+		collections.array_alloc_append_slice(&cmd, []string{fmt.printf_alloc(context.temp_allocator, "--user-agent=%s", fmt.value(c.user_agent)), COMPARE_NO_HINTS})
+		passes = 2
+	}
+	for pass in 0 ..< passes {
+		target := pass == passes - 1 ? dest : fmt.printf_alloc(context.temp_allocator, "%s/warmup.png", fmt.value(profile))
+		for _ in 0 ..< COMPARE_EDGE_ATTEMPTS {
+			full := collections.array_alloc_make(context.temp_allocator, string, 0)
+			collections.array_alloc_append_slice(&full, collections.array_alloc_slice(&cmd))
+			collections.array_alloc_append_slice(&full, []string{fmt.printf_alloc(context.temp_allocator, "--screenshot=%s", fmt.value(target)), url})
+			_, _ = bench.run_text(collections.array_alloc_slice(&full), COMPARE_EDGE_LIMIT)
+			if os.path_exists(target) { break }
+		}
+	}
+	return os.path_exists(dest)
+}
+
+// The share of pixels (in percent) that differ over the area both pictures have, and both sizes.
+compare_diff :: proc(wren_png, edge_png: string) -> (share: f64, sizes: string, ok: bool) {
+	a, good_a := api.load_image(wren_png)
+	b, good_b := api.load_image(edge_png)
+	if !good_a || !good_b { return 0, "unreadable capture", false }
+	sizes = fmt.printf_alloc(context.temp_allocator, "wren %dx%d edge %dx%d", fmt.value(a.width), fmt.value(a.height), fmt.value(b.width), fmt.value(b.height))
+	w, h := min(a.width, b.width), min(a.height, b.height)
+	if w * h == 0 { return 0, sizes, false }
+	count, _, _ := api.diff_pictures(compare_cropped(a, w, h), compare_cropped(b, w, h), w, h, COMPARE_TOLERANCE)
+	return 100 * f64(count) / f64(w * h), sizes, true
+}
+
+compare_cropped :: proc(p: api.Image, w, h: int) -> []u8 {
+	if p.width == w && p.height == h { return p.rgba }
+	out := memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+	for y in 0 ..< h { copy(out[y * w * 4:(y + 1) * w * 4], p.rgba[y * p.width * 4:][:w * 4]) }
+	return out
+}
+
+// The errors of a page by their first words, added to `all`; the most frequent of this page as text.
+compare_js_groups :: proc(errors: []api.Console_Line, all: ^collections.Map(string, Js_Group)) -> string {
+	mine := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	for e in errors {
+		words := strings.fields_alloc(context.temp_allocator, e.text)
+		key := (strings.join(context.temp_allocator, words[:min(len(words), COMPARE_GROUP_WORDS)], " ") or_else "")
+		_mk_0 := (key); _ = collections.map_alloc_set(&mine, _mk_0, collections.map_alloc_get_or_zero(&mine, _mk_0) + (1))
+	}
+	list := collections.array_alloc_make(context.temp_allocator, Js_Group, 0)
+	for _me0 in mine.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value;
+		collections.array_alloc_append(&list, Js_Group{key = key, errors = n})
+		g, known := collections.map_alloc_get(all, key)
+		if !known { g.key = strings.clone_or_empty(context.allocator, key) }
+		g.errors += n
+		g.sites += 1
+		collections.map_alloc_set(all, g.key, g)
+	}
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Js_Group) -> bool { return a.errors > b.errors })
+	top := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for g in collections.array_alloc_slice(&list)[:min(list.count, COMPARE_GROUPS_SHOWN)] { collections.array_alloc_append(&top, fmt.printf_alloc(context.temp_allocator, "%s (%d)", fmt.value(g.key), fmt.value(g.errors))) }
+	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&top), ", ") or_else "")
+}
+
+compare_print_groups :: proc(all: collections.Map(string, Js_Group)) {
+	list := collections.array_alloc_make(context.temp_allocator, Js_Group, 0)
+	for _me0 in all.entries { if _me0.state != .Occupied do continue; g := _me0.value; collections.array_alloc_append(&list, g) }
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Js_Group) -> bool { return a.sites != b.sites ? a.sites > b.sites : a.errors > b.errors })
+	_ = os.write_standard_output("\nwhat the JavaScript errors say (sites, errors)\n")
+	for g in collections.array_alloc_slice(&list) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d sites, %d errors  %s\n", fmt.value(g.sites), fmt.value(g.errors), fmt.value(g.key))) }
+}

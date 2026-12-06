@@ -1,0 +1,12 @@
+#+build linux, darwin, freebsd, openbsd, netbsd
+#module wasm
+
+time :: #import "std:temporal"
+#import "std:threads"
+
+// nanosleep is high-resolution already (hrtimers on Linux): no timer object to keep.
+@(private)
+ticker_sleep :: proc(ms: int) { threads.sleep_milliseconds(i64(time.Duration(ms) * time.Millisecond) / 1_000_000) }
+
+@(private)
+ticker_sleep_destroy :: proc() {}

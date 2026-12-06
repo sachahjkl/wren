@@ -1,0 +1,512 @@
+#module webauthn
+
+#import "std:crypto"
+#import "std:strings"
+#import "std:memory"
+#import "std:os"
+
+// The cryptography the client and the virtual authenticator need: SHA-256, random bytes, ECDSA P-256 keys (generate,
+// sign, verify) and RSA PKCS#1 v1.5 verification (tests).
+
+sha256 :: proc(data: []byte) -> (out: [32]u8) {
+	ctx := crypto.sha256_init()
+	crypto.sha256_update(&ctx, data)
+	digest := crypto.sha256_final(&ctx)
+	_ = memory.bytes_copy(out[:], digest[:])
+	return
+}
+
+random_bytes :: proc(out: []byte) -> bool {
+	if len(out) == 0 { return true }
+	crypto.rand_bytes(out)
+	return true
+}
+
+////////////////////////////////
+// Pure-Formula P-256 (NIST secp256r1) arithmetic
+
+@(private = "file") U256 :: [4]u64
+
+@(private = "file") P256_P  :: U256{0xFFFFFFFFFFFFFFFF, 0x00000000FFFFFFFF, 0x0000000000000000, 0xFFFFFFFF00000001}
+@(private = "file") P256_B  :: U256{0x3BCE3C3E27D2604B, 0x651D06B0CC53B0F6, 0xB3EBBD55769886BC, 0x5AC635D8AA3A93E7}
+@(private = "file") P256_N  :: U256{0xF3B9CAC2FC632551, 0xBCE6FAADA7179E84, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF00000000}
+@(private = "file") P256_GX :: U256{0xF4A13945D898C296, 0x77037D812DEB33A0, 0xF8BCE6E563A440F2, 0x6B17D1F2E12C4247}
+@(private = "file") P256_GY :: U256{0xCBB6406837BF51F5, 0x2BCE33576B315ECE, 0x8EE7EB4A7C0F9E16, 0x4FE342E2FE1A7F9B}
+
+@(private = "file")
+u256_is_zero :: proc "contextless" (a: U256) -> bool {
+	return (a[0] | a[1] | a[2] | a[3]) == 0
+}
+
+@(private = "file")
+u256_cmp :: proc "contextless" (a, b: U256) -> int {
+	for i := 3; i >= 0; i -= 1 {
+		if a[i] < b[i] { return -1 }
+		if a[i] > b[i] { return 1 }
+	}
+	return 0
+}
+
+@(private = "file")
+u256_from_be :: proc "contextless" (b: []u8) -> (out: U256) {
+	if len(b) < 32 { return }
+	for i in 0 ..< 4 {
+		off := (3 - i) * 8
+		v: u64
+		for k in 0 ..< 8 { v = (v << 8) | u64(b[off + k]) }
+		out[i] = v
+	}
+	return
+}
+
+@(private = "file")
+u256_to_be :: proc "contextless" (a: U256, out: []u8) {
+	for i in 0 ..< 4 {
+		off := (3 - i) * 8
+		v := a[i]
+		for k := 7; k >= 0; k -= 1 {
+			out[off + k] = u8(v & 0xFF)
+			v >>= 8
+		}
+	}
+}
+
+@(private = "file")
+u256_add_raw :: proc "contextless" (a, b: U256) -> (sum: U256, carry: u64) {
+	c: u128
+	for i in 0 ..< 4 {
+		s := u128(a[i]) + u128(b[i]) + c
+		sum[i] = u64(s)
+		c = s >> 64
+	}
+	return sum, u64(c)
+}
+
+@(private = "file")
+u256_sub_raw :: proc "contextless" (a, b: U256) -> (diff: U256, borrow: u64) {
+	bw: u128
+	for i in 0 ..< 4 {
+		ai := u128(a[i])
+		bi := u128(b[i]) + bw
+		if ai < bi {
+			diff[i] = u64((u128(1) << 64) + ai - bi)
+			bw = 1
+		} else {
+			diff[i] = u64(ai - bi)
+			bw = 0
+		}
+	}
+	return diff, u64(bw)
+}
+
+@(private = "file")
+u256_add_mod :: proc "contextless" (a, b, m: U256) -> U256 {
+	s, c := u256_add_raw(a, b)
+	if c != 0 || u256_cmp(s, m) >= 0 {
+		s, _ = u256_sub_raw(s, m)
+	}
+	return s
+}
+
+@(private = "file")
+u256_sub_mod :: proc "contextless" (a, b, m: U256) -> U256 {
+	d, bw := u256_sub_raw(a, b)
+	if bw != 0 {
+		d, _ = u256_add_raw(d, m)
+	}
+	return d
+}
+
+@(private = "file")
+u256_mul_mod :: proc "contextless" (a, b, m: U256) -> U256 {
+	res: U256
+	for limb := 3; limb >= 0; limb -= 1 {
+		w := b[limb]
+		for bit := 63; bit >= 0; bit -= 1 {
+			res = u256_add_mod(res, res, m)
+			if ((w >> uint(bit)) & 1) != 0 {
+				res = u256_add_mod(res, a, m)
+			}
+		}
+	}
+	return res
+}
+
+@(private = "file")
+u256_pow_mod :: proc "contextless" (base_val, exp, m: U256) -> U256 {
+	res := U256{1, 0, 0, 0}
+	cur := base_val
+	for limb in 0 ..< 4 {
+		w := exp[limb]
+		for bit in 0 ..< 64 {
+			if ((w >> uint(bit)) & 1) != 0 {
+				res = u256_mul_mod(res, cur, m)
+			}
+			cur = u256_mul_mod(cur, cur, m)
+		}
+	}
+	return res
+}
+
+@(private = "file")
+u256_inv_mod :: proc "contextless" (a, m: U256) -> U256 {
+	m_minus_2, _ := u256_sub_raw(m, U256{2, 0, 0, 0})
+	return u256_pow_mod(a, m_minus_2, m)
+}
+
+@(private = "file")
+P256_Jac :: struct { x, y, z: U256 }
+
+@(private = "file")
+p256_double :: proc "contextless" (p: P256_Jac) -> P256_Jac {
+	if u256_is_zero(p.z) || u256_is_zero(p.y) { return {} }
+	zz := u256_mul_mod(p.z, p.z, P256_P)
+	delta := u256_sub_mod(p.x, zz, P256_P)
+	gamma := u256_add_mod(p.x, zz, P256_P)
+	m := u256_mul_mod(delta, gamma, P256_P)
+	m = u256_add_mod(u256_add_mod(m, m, P256_P), m, P256_P) // 3 * (X - Z^2) * (X + Z^2)
+	yy := u256_mul_mod(p.y, p.y, P256_P)
+	s := u256_mul_mod(p.x, yy, P256_P)
+	s = u256_add_mod(s, s, P256_P)
+	s = u256_add_mod(s, s, P256_P) // 4 * X * Y^2
+	x3 := u256_sub_mod(u256_mul_mod(m, m, P256_P), u256_add_mod(s, s, P256_P), P256_P)
+	yyyy := u256_mul_mod(yy, yy, P256_P)
+	yyyy8 := u256_add_mod(yyyy, yyyy, P256_P)
+	yyyy8 = u256_add_mod(yyyy8, yyyy8, P256_P)
+	yyyy8 = u256_add_mod(yyyy8, yyyy8, P256_P)
+	y3 := u256_sub_mod(u256_mul_mod(m, u256_sub_mod(s, x3, P256_P), P256_P), yyyy8, P256_P)
+	yz := u256_mul_mod(p.y, p.z, P256_P)
+	z3 := u256_add_mod(yz, yz, P256_P)
+	return P256_Jac{x = x3, y = y3, z = z3}
+}
+
+@(private = "file")
+p256_add :: proc "contextless" (p, q: P256_Jac) -> P256_Jac {
+	if u256_is_zero(p.z) { return q }
+	if u256_is_zero(q.z) { return p }
+	z1z1 := u256_mul_mod(p.z, p.z, P256_P)
+	z2z2 := u256_mul_mod(q.z, q.z, P256_P)
+	u1 := u256_mul_mod(p.x, z2z2, P256_P)
+	u2 := u256_mul_mod(q.x, z1z1, P256_P)
+	s1 := u256_mul_mod(p.y, u256_mul_mod(q.z, z2z2, P256_P), P256_P)
+	s2 := u256_mul_mod(q.y, u256_mul_mod(p.z, z1z1, P256_P), P256_P)
+	h := u256_sub_mod(u2, u1, P256_P)
+	r := u256_sub_mod(s2, s1, P256_P)
+	if u256_is_zero(h) {
+		if u256_is_zero(r) { return p256_double(p) }
+		return {}
+	}
+	hh := u256_mul_mod(h, h, P256_P)
+	hhh := u256_mul_mod(h, hh, P256_P)
+	u1hh := u256_mul_mod(u1, hh, P256_P)
+	x3 := u256_sub_mod(u256_sub_mod(u256_mul_mod(r, r, P256_P), hhh, P256_P), u256_add_mod(u1hh, u1hh, P256_P), P256_P)
+	y3 := u256_sub_mod(u256_mul_mod(r, u256_sub_mod(u1hh, x3, P256_P), P256_P), u256_mul_mod(s1, hhh, P256_P), P256_P)
+	z3 := u256_mul_mod(h, u256_mul_mod(p.z, q.z, P256_P), P256_P)
+	return P256_Jac{x = x3, y = y3, z = z3}
+}
+
+@(private = "file")
+p256_scalar_mul :: proc "contextless" (k: U256, p: P256_Jac) -> P256_Jac {
+	acc: P256_Jac
+	for limb := 3; limb >= 0; limb -= 1 {
+		w := k[limb]
+		for bit := 63; bit >= 0; bit -= 1 {
+			acc = p256_double(acc)
+			if ((w >> uint(bit)) & 1) != 0 {
+				acc = p256_add(acc, p)
+			}
+		}
+	}
+	return acc
+}
+
+@(private = "file")
+p256_to_affine :: proc "contextless" (p: P256_Jac) -> (x, y: U256, ok: bool) {
+	if u256_is_zero(p.z) { return {}, {}, false }
+	zinv := u256_inv_mod(p.z, P256_P)
+	zinv2 := u256_mul_mod(zinv, zinv, P256_P)
+	zinv3 := u256_mul_mod(zinv2, zinv, P256_P)
+	return u256_mul_mod(p.x, zinv2, P256_P), u256_mul_mod(p.y, zinv3, P256_P), true
+}
+
+@(private = "file")
+p256_on_curve :: proc "contextless" (x, y: U256) -> bool {
+	if u256_cmp(x, P256_P) >= 0 || u256_cmp(y, P256_P) >= 0 { return false }
+	lhs := u256_mul_mod(y, y, P256_P)
+	x2 := u256_mul_mod(x, x, P256_P)
+	x3 := u256_mul_mod(x2, x, P256_P)
+	three_x := u256_add_mod(u256_add_mod(x, x, P256_P), x, P256_P)
+	rhs := u256_add_mod(u256_sub_mod(x3, three_x, P256_P), P256_B, P256_P)
+	return lhs == rhs
+}
+
+@(private = "file")
+p256_gen :: proc "contextless" () -> P256_Jac {
+	return P256_Jac{x = P256_GX, y = P256_GY, z = U256{1, 0, 0, 0}}
+}
+
+@(private = "file")
+Ec_Priv :: struct {
+	d: U256,
+	x: [32]u8,
+	y: [32]u8,
+}
+
+// An ECDSA P-256 key pair (process memory only; ec_destroy wipes it).
+Ec_Key :: struct { key: ^Ec_Priv }
+
+ec_generate :: proc() -> (k: Ec_Key, ok: bool) {
+	priv := memory.allocator_new(context.allocator, Ec_Priv)
+	for {
+		buf: [32]u8
+		crypto.rand_bytes(buf[:])
+		d := u256_from_be(buf[:])
+		if !u256_is_zero(d) && u256_cmp(d, P256_N) < 0 {
+			priv.d = d
+			q := p256_scalar_mul(d, p256_gen())
+			qx, qy, qok := p256_to_affine(q)
+			if !qok { continue }
+			u256_to_be(qx, priv.x[:])
+			u256_to_be(qy, priv.y[:])
+			return Ec_Key{key = priv}, true
+		}
+	}
+}
+
+ec_destroy :: proc(k: ^Ec_Key) {
+	if k.key != nil {
+		crypto.wipe_value(k.key)
+		memory.allocator_free_ptr(context.allocator, k.key)
+	}
+	k.key = nil
+}
+
+// The public point (x, y), 32 bytes each.
+ec_public :: proc(k: Ec_Key) -> (x, y: [32]u8, ok: bool) {
+	if k.key == nil { return }
+	return k.key.x, k.key.y, true
+}
+
+// ECDSA over SHA-256(message): the DER Ecdsa-Sig-Value WebAuthn signatures use.
+ec_sign :: proc(k: Ec_Key, message: []byte, allocator: Allocator = context.allocator) -> ([]byte, bool) {
+	if k.key == nil { return nil, false }
+	h := sha256(message)
+	e := u256_from_be(h[:])
+	if u256_cmp(e, P256_N) >= 0 { e, _ = u256_sub_raw(e, P256_N) }
+	for {
+		kb: [32]u8
+		crypto.rand_bytes(kb[:])
+		kv := u256_from_be(kb[:])
+		if u256_is_zero(kv) || u256_cmp(kv, P256_N) >= 0 { continue }
+		rp := p256_scalar_mul(kv, p256_gen())
+		rx, _, rok := p256_to_affine(rp)
+		if !rok { continue }
+		r := rx
+		if u256_cmp(r, P256_N) >= 0 { r, _ = u256_sub_raw(r, P256_N) }
+		if u256_is_zero(r) { continue }
+		kinv := u256_inv_mod(kv, P256_N)
+		rd := u256_mul_mod(r, k.key.d, P256_N)
+		s := u256_mul_mod(kinv, u256_add_mod(e, rd, P256_N), P256_N)
+		if u256_is_zero(s) { continue }
+		raw: [64]u8
+		u256_to_be(r, raw[:32])
+		u256_to_be(s, raw[32:])
+		return ecdsa_raw_to_der(raw[:], allocator), true
+	}
+}
+
+ecdsa_raw_to_der :: proc(raw: []byte, allocator: Allocator = context.allocator) -> []byte {
+	half := len(raw) / 2
+	inner := strings.allocator_builder_make(context.temp_allocator)
+	der_uint(&inner, raw[:half]); der_uint(&inner, raw[half:])
+	out := strings.allocator_builder_make(allocator)
+	der_tlv(&out, 0x30, strings.allocator_builder_to_bytes(&inner))
+	return strings.allocator_builder_to_bytes(&out)
+}
+
+// r || s (each `size` bytes) from a DER Ecdsa-Sig-Value; ok = false when malformed.
+ecdsa_der_to_raw :: proc(der: []byte, size: int, out: []byte) -> bool {
+	if len(out) < 2 * size || len(der) < 8 || der[0] != 0x30 || int(der[1]) != len(der) - 2 { return false }
+	p := 2
+	for i in 0 ..< 2 {
+		if p + 2 > len(der) || der[p] != 0x02 { return false }
+		n := int(der[p + 1])
+		p += 2
+		if p + n > len(der) { return false }
+		v := der[p:][:n]
+		for len(v) > size && v[0] == 0 { v = v[1:] }
+		if len(v) > size { return false }
+		copy(out[i * size + size - len(v):], v)
+		p += n
+	}
+	return p == len(der)
+}
+
+// Verifies an ES256 signature (DER) of `message` with the public point (x, y).
+es256_verify :: proc(x, y: []byte, message, der_signature: []byte) -> bool {
+	if len(x) != 32 || len(y) != 32 { return false }
+	qx := u256_from_be(x)
+	qy := u256_from_be(y)
+	if !p256_on_curve(qx, qy) { return false }
+	raw: [64]u8
+	if !ecdsa_der_to_raw(der_signature, 32, raw[:]) { return false }
+	r := u256_from_be(raw[:32])
+	s := u256_from_be(raw[32:])
+	if u256_is_zero(r) || u256_cmp(r, P256_N) >= 0 { return false }
+	if u256_is_zero(s) || u256_cmp(s, P256_N) >= 0 { return false }
+	h := sha256(message)
+	e := u256_from_be(h[:])
+	if u256_cmp(e, P256_N) >= 0 { e, _ = u256_sub_raw(e, P256_N) }
+	w := u256_inv_mod(s, P256_N)
+	u1 := u256_mul_mod(e, w, P256_N)
+	u2 := u256_mul_mod(r, w, P256_N)
+	q_jac := P256_Jac{x = qx, y = qy, z = U256{1, 0, 0, 0}}
+	pt := p256_add(p256_scalar_mul(u1, p256_gen()), p256_scalar_mul(u2, q_jac))
+	px, _, pok := p256_to_affine(pt)
+	if !pok { return false }
+	if u256_cmp(px, P256_N) >= 0 { px, _ = u256_sub_raw(px, P256_N) }
+	return px == r
+}
+
+////////////////////////////////
+// Pure-Formula RSASSA-PKCS1-v1_5 with SHA-256 verification (up to 4096-bit modulus)
+
+@(private = "file") RSA_MAX_LIMBS :: 128 // 4096 bits
+@(private = "file") Rsa_Big :: struct { limbs: [RSA_MAX_LIMBS]u32, n: int }
+
+@(private = "file")
+rsa_from_be :: proc "contextless" (b: []u8, n_limbs: int) -> (out: Rsa_Big) {
+	out.n = n_limbs
+	for i := 0; i < len(b); i += 1 {
+		byte_pos := len(b) - 1 - i
+		limb_idx := i / 4
+		if limb_idx < n_limbs {
+			out.limbs[limb_idx] |= u32(b[byte_pos]) << uint((i % 4) * 8)
+		}
+	}
+	return
+}
+
+@(private = "file")
+rsa_to_be :: proc "contextless" (a: ^Rsa_Big, out: []u8) {
+	for i := 0; i < len(out); i += 1 {
+		byte_pos := len(out) - 1 - i
+		limb_idx := i / 4
+		if limb_idx < a.n {
+			out[byte_pos] = u8((a.limbs[limb_idx] >> uint((i % 4) * 8)) & 0xFF)
+		} else {
+			out[byte_pos] = 0
+		}
+	}
+}
+
+@(private = "file")
+rsa_cmp :: proc "contextless" (a, b: ^Rsa_Big) -> int {
+	for i := a.n - 1; i >= 0; i -= 1 {
+		if a.limbs[i] < b.limbs[i] { return -1 }
+		if a.limbs[i] > b.limbs[i] { return 1 }
+	}
+	return 0
+}
+
+@(private = "file")
+rsa_add_mod :: proc "contextless" (a, b, m: ^Rsa_Big) -> (out: Rsa_Big) {
+	out.n = m.n
+	c: u64
+	for i in 0 ..< m.n {
+		s := u64(a.limbs[i]) + u64(b.limbs[i]) + c
+		out.limbs[i] = u32(s)
+		c = s >> 32
+	}
+	if c != 0 || rsa_cmp(&out, m) >= 0 {
+		bw: u64
+		for i in 0 ..< m.n {
+			ai := u64(out.limbs[i])
+			mi := u64(m.limbs[i]) + bw
+			if ai < mi {
+				out.limbs[i] = u32((u64(1) << 32) + ai - mi)
+				bw = 1
+			} else {
+				out.limbs[i] = u32(ai - mi)
+				bw = 0
+			}
+		}
+	}
+	return
+}
+
+@(private = "file")
+rsa_mul_mod :: proc "contextless" (a, b, m: ^Rsa_Big) -> (res: Rsa_Big) {
+	res.n = m.n
+	for i := m.n - 1; i >= 0; i -= 1 {
+		w := b.limbs[i]
+		for bit := 31; bit >= 0; bit -= 1 {
+			res = rsa_add_mod(&res, &res, m)
+			if ((w >> uint(bit)) & 1) != 0 {
+				res = rsa_add_mod(&res, a, m)
+			}
+		}
+	}
+	return
+}
+
+// Verifies an RS256 signature (RSASSA-PKCS1-v1_5 with SHA-256) with the modulus and exponent (big-endian).
+rs256_verify :: proc(n, e: []byte, message, signature: []byte) -> bool {
+	mod := n
+	for len(mod) > 1 && mod[0] == 0 { mod = mod[1:] }
+	exp := e
+	for len(exp) > 1 && exp[0] == 0 { exp = exp[1:] }
+	k := len(mod)
+	if k < 64 || k > RSA_MAX_LIMBS * 4 || len(signature) != k || len(exp) == 0 { return false }
+	n_limbs := (k + 3) / 4
+	m_big := rsa_from_be(mod, n_limbs)
+	s_big := rsa_from_be(signature, n_limbs)
+	if rsa_cmp(&s_big, &m_big) >= 0 { return false }
+
+	res: Rsa_Big
+	res.n = n_limbs
+	res.limbs[0] = 1
+	for b in exp {
+		for bit := 7; bit >= 0; bit -= 1 {
+			res = rsa_mul_mod(&res, &res, &m_big)
+			if ((b >> uint(bit)) & 1) != 0 {
+				res = rsa_mul_mod(&res, &s_big, &m_big)
+			}
+		}
+	}
+
+	em := memory.allocator_make_slice(context.temp_allocator, u8, k)
+	rsa_to_be(&res, em)
+
+	// EMSA-PKCS1-v1_5 with SHA-256: 0x00 || 0x01 || 0xFF...0xFF (>= 8) || 0x00 || DigestInfo || hash
+	prefix := [19]u8{0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20}
+	t_len := len(prefix) + 32
+	if k < t_len + 11 { return false }
+	if em[0] != 0x00 || em[1] != 0x01 { return false }
+	ps_end := k - t_len - 1
+	for i in 2 ..< ps_end {
+		if em[i] != 0xFF { return false }
+	}
+	if em[ps_end] != 0x00 { return false }
+	for i in 0 ..< len(prefix) {
+		if em[ps_end + 1 + i] != prefix[i] { return false }
+	}
+	h := sha256(message)
+	return crypto.constant_time_equal(em[k - 32:], h[:])
+}
+
+// The hmac-secret salts of PRF inputs: SHA-256("WebAuthn PRF" || 0x00 || input), one or two (WebAuthn §10.1.4).
+prf_salt :: proc(v: Prf_Values, out: ^[64]u8) -> int {
+	one :: proc(input: []u8, out: []u8) {
+		label := "WebAuthn PRF"
+		buf := memory.allocator_make_slice(context.temp_allocator, u8, len(label) + 1 + len(input))
+		copy(buf, label)
+		copy(buf[len(label) + 1:], input)
+		h := sha256(buf)
+		copy(out, h[:])
+	}
+	one(v.first, out[:32])
+	if !v.has_second { return 32 }
+	one(v.second, out[32:])
+	return 64
+}

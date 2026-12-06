@@ -1,0 +1,141 @@
+#module base
+
+// Freed memory made loud (run with -define:WREN_POISON_MEMORY=true; test_all has a step). What ends the process (a double
+// free, a write to freed memory, a read through a poisoned pointer) is in src\tools\e2e\crash_reports.odin.
+
+@(require) #import "base:runtime"
+@(require) mem :: #import "std:memory"
+#import "std:testing"
+#import "std:collections"
+#import "std:os"
+#import "base:target"
+
+@(private = "file") POISON_TEST_BYTES :: 256
+@(private = "file") POISON_TEST_POOL_VALUE :: 7
+
+@(private = "file")
+all_poison :: proc(p: rawptr, size: int) -> bool {
+	for b in ([^]u8)(p)[:size] { if b != POISON_BYTE { return false } }
+	return true
+}
+
+@(test)
+a_freed_block_is_filled_and_stays_out_of_the_heap :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	a := process_allocator()
+	b, _ := mem.allocator_allocate_bytes_err(a, POISON_TEST_BYTES)
+	p := raw_data(b)
+	mem.allocator_free_bytes(a, b)
+	testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+	next, _ := mem.allocator_allocate_bytes_err(a, POISON_TEST_BYTES)
+	testing.expect(t, raw_data(next) != p, "the address is not handed out again at once")
+	mem.allocator_free_bytes(a, next)
+}
+
+@(test)
+a_block_that_grows_moves_and_its_old_place_is_poison :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	list := (proc(_a: Allocator, _n: int, _c: int) -> collections.Array(u8) { _arr := collections.array_alloc_make(_a, u8, _c); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(process_allocator(), int(POISON_TEST_BYTES), int(POISON_TEST_BYTES))
+	defer collections.array_alloc_destroy(&list)
+	old := list.data
+	collections.array_alloc_append(&list, 1)
+	testing.expect(t, list.data != old)
+	testing.expect(t, all_poison(old, POISON_TEST_BYTES))
+}
+
+@(test)
+an_emptied_arena_says_so_and_moves_on :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	arena: Arena
+	_ = arena_init_growing(&arena)
+	defer arena_destroy(&arena)
+	a := arena_allocator(&arena)
+	first := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	arena_free_all(&arena)
+	testing.expect(t, all_poison(first, POISON_TEST_BYTES))
+	testing.expect_value(t, arena_committed(&arena), 0)
+	second := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	testing.expect(t, second != first, "the next pass has other addresses")
+	testing.expect_value(t, second[0], 0)
+}
+
+@(test)
+an_arena_temp_rolled_back_is_poison :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	arena: Arena
+	_ = arena_init_growing(&arena)
+	defer arena_destroy(&arena)
+	a := arena_allocator(&arena)
+	kept := mem.allocator_new(a, int)
+	kept^ = 1
+	mark := arena_temp_begin(&arena)
+	gone := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	arena_temp_end(mark)
+	testing.expect(t, all_poison(gone, POISON_TEST_BYTES))
+	testing.expect_value(t, kept^, 1)
+}
+
+@(test)
+a_closed_scope_is_poison_and_its_cleanups_ran_first :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	Seen :: struct { block: ^[POISON_TEST_BYTES]u8, intact: bool }
+	seen: Seen
+	s := scope_make("poison test")
+	child := scope_make("poison test child", s)
+	seen.block = mem.allocator_new(scope_allocator(s), [POISON_TEST_BYTES]u8)
+	_ = child
+	on_close(s, proc(data: rawptr) { x := (^Seen)(data); x.intact = !all_poison(x.block, POISON_TEST_BYTES) }, &seen)
+	scope_close(s)
+	testing.expect(t, seen.intact, "a cleanup reads its scope's memory")
+	testing.expect(t, all_poison(seen.block, POISON_TEST_BYTES))
+}
+
+@(test)
+free_all_of_the_temporary_allocator_is_poison :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	context = process_context()
+	b := mem.allocator_new(context.temp_allocator, [POISON_TEST_BYTES]u8)
+	mem.allocator_free_all(context.temp_allocator)
+	testing.expect(t, all_poison(b, POISON_TEST_BYTES))
+}
+
+@(test)
+a_removed_pool_slot_is_poison :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	pool: Pool(int)
+	defer pool_destroy(&pool)
+	h, p := pool_insert(&pool, POISON_TEST_POOL_VALUE)
+	value, ok := pool_remove(&pool, h)
+	testing.expect(t, ok && value == POISON_TEST_POOL_VALUE)
+	testing.expect(t, all_poison(p, size_of(int)))
+	testing.expect(t, pool_get(&pool, h) == nil)
+}
+
+#if target.OS == .Windows {
+	libc :: #foreign "system:libucrt.lib"
+	@(private = "file", default_calling_convention = "c")
+	#foreign libc {
+		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
+		@(link_name = "free")   c_free :: proc "c" (p: rawptr) ---
+	}
+} else {
+	libc :: #foreign "system:c"
+	@(private = "file", default_calling_convention = "c")
+	#foreign libc {
+		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
+		@(link_name = "dlsym")  c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
+	}
+	@(private = "file")
+	c_free :: proc(p: rawptr) {
+		fn := transmute(proc "c" (rawptr))(c_dlsym(nil, "free"))
+		fn(p)
+	}
+}
+
+@(test)
+what_the_c_runtime_frees_is_poison :: proc(t: ^testing.T) {
+	#if !POISON_MEMORY { return }
+	p := c_malloc(POISON_TEST_BYTES)
+	c_free(p)
+	testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+}

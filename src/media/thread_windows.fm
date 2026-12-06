@@ -1,0 +1,18 @@
+#+build windows
+#module media
+
+win :: #import "std:sys/windows"
+#import "std:os"
+
+kernel32_media_thread :: #foreign "system:Kernel32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32_media_thread {
+	SetThreadDescription :: proc(thread: win.HANDLE, desc: win.LPCWSTR) -> win.HRESULT ---
+}
+
+// The calling thread's name, as profilers and the debugger show it (SetThreadDescription): the
+// player's decoder and audio threads are told apart from the process's others when their CPU is measured.
+name_current_thread :: proc(name: string) {
+	w := win.utf8_to_wstring(name, context.temp_allocator)
+	SetThreadDescription(win.GetCurrentThread(), w)
+}

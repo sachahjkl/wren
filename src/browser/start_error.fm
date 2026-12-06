@@ -1,0 +1,26 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:log"
+#import "trame:render"
+#import "std:os"
+
+// Formats the user-facing startup failure message for a failed renderer init, falling back to `fallback` when the
+// renderer recorded no specific failure text.
+render_init_error_text :: proc(r: ^render.Renderer, fallback: string, allocator: Allocator = context.temp_allocator) -> string {
+	why := render.init_failure_text(r, allocator)
+	return why != "" ? why : fallback
+}
+
+// Formats the standard-error line written on startup failure.
+start_error_line :: proc(why: string, allocator: Allocator = context.temp_allocator) -> string {
+	return fmt.printf_alloc(allocator, "%s: %s", fmt.value(APP_NAME), fmt.value(why))
+}
+
+// Logs a startup failure, writes "<APP_NAME>: <why>" to stderr, and on Windows shows a native error dialog when
+// `!headless` and standard error is not attached (double-clicking wren.exe).
+start_error_report :: proc(why: string, headless: bool) {
+	log.error(why)
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(start_error_line(why))))
+	if !headless { start_error_box(APP_NAME, why) }
+}

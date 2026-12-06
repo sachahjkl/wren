@@ -20,10 +20,10 @@ WebSocket.readyState
 
 | member | value | |
 |---|---:|---|
-| `Connecting` | 0 |  |%!(EXTRA false)
-| `Open` | 1 |  |%!(EXTRA false)
-| `Closing` | 2 |  |%!(EXTRA false)
-| `Closed` | 3 |  |%!(EXTRA false)
+| `Connecting` | 0 |  |
+| `Open` | 1 |  |
+| `Closing` | 2 |  |
+| `Closed` | 3 |  |
 
 ## Functions
 

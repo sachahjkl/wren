@@ -1,0 +1,218 @@
+#module e2e
+
+// A Wren of its own, in another process, for what is about a process: a launch, an exit code, a crash, a second start, the console
+// launcher. Everything else runs in the test's process (e2e.odin). It is driven over the channel, with the typed API of wb:remote/api
+// (api.navigate(p.s, url), api.eval(p.s, js)...): a failed call ends the test there, as in this package, and what comes back of the
+// process is its exit code.
+//
+//   p := e2e.launch(t, {prefs = {"browser.tabs.position=left"}})
+//   api.navigate(p.s, url)
+//   code := e2e.quit(p)
+//
+// By default it has no window of the system either (--headless); `hidden` makes one and never shows it, for the few things that need a
+// handle. It ends with the test, however the test ends, and a throwaway profile goes with it.
+//
+// Any other program (a Wren with no channel, wren.com, what the test built) is a `program`: its outputs, its exit code. `run` starts one and
+// waits for its end.
+
+#import "base:runtime"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:remote/api"
+#import "std:collections"
+#import "std:memory"
+#import "base:target"
+#import "std:threads"
+
+// How often what another process does is looked at (nothing here can run its loop).
+OTHER_PROCESS_POLL :: 5 * time.Millisecond
+
+Process_Options :: struct {
+	exe:             string,             // "": build/wren
+	hidden:          bool,               // a window that exists and is never shown (needs a desktop session: test_all's own)
+	profile:         string,             // "": a throwaway one
+	own_profile:     bool,               // no --profile: it finds its own folder (APPDATA in `start.env`, a portable copy)
+	single_instance: bool,               // it takes part in the hand-over of second starts (with WREN_SINGLE_INSTANCE=on in `start.env`)
+	name:            string,             // of the channel ("": a unique one)
+	dpi:             f64,
+	prefs:           []string,
+	extra:           []string,           // more arguments of the command line
+	no_address:      bool,
+	start:           api.Start_Options,  // its environment, its folder, its outputs
+}
+
+Wren_Process :: struct {
+	t:     ^testing.T,
+	s:     ^api.Session,
+	wren:  api.Launched,
+	ended: bool,
+	code:  int,
+}
+
+// The program a launch starts.
+wren_exe :: proc() -> string { return build_path("wren", ".exe") }
+
+// A program of the build folder.
+build_path :: proc(name: string, extension: string = "") -> string { return fmt.printf_alloc(context.temp_allocator, "%s/build/%s%s", fmt.value(repo_root()), fmt.value(name), fmt.value(target.OS == .Windows ? extension : "")) }
+
+// A Wren in a process of its own, its channel open.
+launch :: proc(t: ^testing.T, o: Process_Options = Process_Options{}, loc := #caller_location) -> ^Wren_Process {
+	p := launch_begin(t, o, loc)
+	if api.connect_launched(p.s, &p.wren, PROCESS_WAIT_MS) != .None { stop_test(t, api.last_failure().message, loc) }
+	return p
+}
+
+// The same, not waited for: `connect` is the barrier, or what it does instead (a name taken, a hand-over: it ends).
+launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options{}, loc := #caller_location) -> ^Wren_Process {
+	testing.set_fail_timeout(t, TEST_LIMIT, loc)
+	p := memory.allocator_new(context.allocator, Wren_Process)
+	p.t = t
+	s := memory.allocator_new(context.allocator, api.Session)
+	p.s = s
+	s.user = p
+	s.on_failure = proc(s: ^api.Session, e: api.Error, what: string, loc: Source_Place) {
+		p := (^Wren_Process)(s.user)
+		f := api.last_failure()
+		stop_test(p.t, fmt.printf_alloc(context.temp_allocator, "%s: %d: %s", fmt.value(what), fmt.value(int(e)), fmt.value(f.message)), loc)
+	}
+	testing.cleanup(t, proc(ptr: rawptr) {
+		p := (^Wren_Process)(ptr)
+		if !p.ended { p.s.on_failure = nil; api.finish(p.s, &p.wren, true, wait_ms = CLEANUP_WAIT_MS) }
+		memory.allocator_free_string(context.allocator, p.wren.name)
+		memory.allocator_free_string(context.allocator, p.wren.profile)
+		memory.allocator_free_ptr(context.allocator, p.s)
+		memory.allocator_free_ptr(context.allocator, p)
+	}, p)
+	exe := o.exe != "" ? o.exe : wren_exe()
+	#if target.OS == .Windows {
+		if v, _ := os.lookup_env(context.temp_allocator, "WREN_TEST_WARP_DLL"); v == "" {
+			if warp := build_path("d3d10warp", ".dll"); os.path_exists(warp) { os.set_env("WREN_TEST_WARP_DLL", warp) }
+		}
+	}
+	// (nothing of the internet's in a test: the content blocker's lists stay where they are; no GPU process a test does not ask for)
+	prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
+	collections.array_alloc_append_slice(&prefs, o.prefs)
+	l, err := api.launch({exe = exe, name = o.name, window = o.hidden ? .Hidden : .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.array_alloc_slice(&prefs), extra = o.extra, no_address = o.no_address, start = o.start}, context.allocator)
+	p.wren = l
+	if err != "" { stop_test(t, (strings.concatenate(context.temp_allocator, []string{"the program could not start: ", err}) or_else ""), loc) }
+	return p
+}
+
+// The Wren is told to close, with this exit code, and has ended: the process's exit code. (A test that ends without this: the same, at its end.)
+quit :: proc(p: ^Wren_Process, exit_code: int = 0, loc := #caller_location) -> int {
+	if p.ended { return p.code }
+	p.s.on_failure = nil
+	code, forced := api.finish(p.s, &p.wren, true, exit_code, PROCESS_WAIT_MS)
+	p.ended, p.code = true, code
+	if forced { stop_test(p.t, "the Wren did not close in time: it was ended", loc) }
+	return code
+}
+
+// Its process is ended, the way a crash ends it (what its profile holds stays as it is). It has its exit code at once; the system may go on for seconds over a process killed
+// with its graphics device (what starts next does not wait for that either).
+kill :: proc(p: ^Wren_Process, loc := #caller_location) {
+	p.s.on_failure = nil
+	api.close_session(p.s)
+	api.process_kill(&p.wren.process)
+	wait_for(p.t, &p.wren.process, proc(process: ^api.Process) -> bool { return api.process_ended(process) }, "the killed Wren's exit code", loc = loc)
+	p.ended, p.code = true, api.process_exit_code(&p.wren.process)
+	if p.wren.temp { api.remove_folder_of(&p.wren.process, p.wren.profile) }
+	api.process_release(&p.wren.process)
+}
+
+////////////////////////////////
+// Any other program
+
+Program :: struct {
+	t:        ^testing.T,
+	process:  api.Process,
+	pid:      int,
+	out, err: strings.Allocator_Builder,
+}
+
+// A program in a process of its own, what it prints read through pipes unless `o` says where it goes; it ends with the test.
+program :: proc(t: ^testing.T, args: []string, o: api.Start_Options = api.Start_Options{}, loc := #caller_location) -> ^Program {
+	testing.set_fail_timeout(t, TEST_LIMIT, loc)
+	p := memory.allocator_new(context.allocator, Program)
+	p.t = t
+	o := o
+	if o.stdout == {} { o.stdout.pipe = true }
+	if o.stderr == {} && !o.merged { o.stderr.pipe = true }
+	process, pid, err := api.process_start(args, o)
+	if err != "" { stop_test(t, fmt.printf_alloc(context.temp_allocator, "%s could not start: %s", fmt.value(args[0]), fmt.value(err)), loc) }
+	p.process, p.pid = process, pid
+	(&p.out)^ = strings.allocator_builder_make(context.allocator)
+	(&p.err)^ = strings.allocator_builder_make(context.allocator)
+	testing.cleanup(t, proc(ptr: rawptr) {
+		p := (^Program)(ptr)
+		if api.process_alive(&p.process) { api.process_kill(&p.process); api.process_wait(&p.process, CLEANUP_WAIT_MS) }
+		api.process_release(&p.process)
+		strings.allocator_builder_destroy(&p.out)
+		strings.allocator_builder_destroy(&p.err)
+		memory.allocator_free_ptr(context.allocator, p)
+	}, p)
+	return p
+}
+
+// What it has printed so far.
+program_output :: proc(p: ^Program) -> (out, err: string) {
+	o, e := api.process_output(&p.process)
+	strings.allocator_builder_append_string(&p.out, o)
+	strings.allocator_builder_append_string(&p.err, e)
+	return strings.allocator_builder_to_string(&p.out), strings.allocator_builder_to_string(&p.err)
+}
+
+// It has ended: its exit code.
+program_wait :: proc(p: ^Program, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> int {
+	// (what it prints is taken as it comes: a program that fills its pipe waits)
+	end := time.tick_add(os.tick_now(), deadline)
+	for !api.process_wait(&p.process, ms_of(OTHER_PROCESS_POLL)) {
+		program_output(p)
+		if os.tick_diff(os.tick_now(), end) <= 0 {
+			out, err := program_output(p)
+			stacks, _ := api.process_stacks(p.pid)
+			stop_test(p.t, fmt.printf_alloc(context.temp_allocator, "the program did not end within %v; it printed:\n%s\n%s\n%s", fmt.value(i64(deadline)), fmt.value(out), fmt.value(err), fmt.value(stacks)), loc)
+		}
+	}
+	program_output(p)
+	return api.process_exit_code(&p.process)
+}
+
+Run :: struct { code: int, out, err: string }
+
+// A program, to its end: its exit code, what it printed.
+run :: proc(t: ^testing.T, args: []string, o: api.Start_Options = api.Start_Options{}, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> Run {
+	p := program(t, args, o, loc)
+	code := program_wait(p, deadline, loc)
+	out, err := program_output(p)
+	return {code, strings.clone_or_empty(context.temp_allocator, out), strings.clone_or_empty(context.temp_allocator, err)}
+}
+
+////////////////////////////////
+// What another process does
+
+// `ready(data)` holds: looked at until it does (what another process does to the disk, the registry, the list of processes).
+wait_for :: proc(t: ^testing.T, data: $D, ready: proc(data: D) -> bool, what: string, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
+	end := time.tick_add(os.tick_now(), deadline)
+	for !ready(data) {
+		if os.tick_diff(os.tick_now(), end) <= 0 { stop_test(t, fmt.printf_alloc(context.temp_allocator, "%v passed waiting for %s", fmt.value(i64(deadline)), fmt.value(what)), loc) }
+		threads.sleep_milliseconds(i64(OTHER_PROCESS_POLL) / 1_000_000)
+	}
+}
+
+// A file or a folder exists (`text` too: it holds that text).
+wait_file :: proc(t: ^testing.T, path: string, text: string = "", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
+	wait_for(t, [2]string{path, text}, proc(d: [2]string) -> bool {
+		if !os.path_exists(d[0]) { return false }
+		return d[1] == "" || strings.contains(read_text(d[0]), d[1])
+	}, fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(path), fmt.value(text)), deadline, loc)
+}
+
+// A file or a folder is gone.
+wait_gone :: proc(t: ^testing.T, path: string, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
+	wait_for(t, path, proc(p: string) -> bool { return !os.path_exists(p) }, fmt.printf_alloc(context.temp_allocator, "%s to go", fmt.value(path)), deadline, loc)
+}

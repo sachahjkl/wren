@@ -37,9 +37,9 @@ Checked by the browser on every call (`lookup_Buffer`).
 
 | member | value | |
 |---|---:|---|
-| `Pending` | 0 |  |%!(EXTRA false)
-| `Fulfilled` | 1 |  |%!(EXTRA false)
-| `Rejected` | 2 |  |%!(EXTRA false)
+| `Pending` | 0 |  |
+| `Fulfilled` | 1 |  |
+| `Rejected` | 2 |  |
 
 ### callback `MicrotaskCallback`
 

@@ -21,9 +21,9 @@ EventSource.readyState
 
 | member | value | |
 |---|---:|---|
-| `Connecting` | 0 |  |%!(EXTRA false)
-| `Open` | 1 |  |%!(EXTRA false)
-| `Closed` | 2 |  |%!(EXTRA false)
+| `Connecting` | 0 |  |
+| `Open` | 1 |  |
+| `Closed` | 2 |  |
 
 ## Functions
 

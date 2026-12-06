@@ -1,0 +1,625 @@
+#module browser
+
+#import "std:collections"
+#import "std:encoding/json"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "trame:draw"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:host"
+#import "wb:page"
+#import "wb:url"
+#import "wb:vault"
+#import "wb:webauthn"
+config :: #import "trame:config"
+fmt :: #import "std:format"
+time :: #import "std:temporal"
+
+// ======== user_stylesheet_test.fm ========
+// style.user_stylesheet is loaded once off the UI thread and cached on App; later syncs reuse the cached text without disk reads.
+@(test)
+user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	app_settings_read(app)
+	app_loop_init(app)
+	app_pools_init(app, 2)
+	defer page.settings_destroy(&app.page_settings)
+
+	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/user_css_test_", base.unique_name(context.temp_allocator)}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+	css_path := (strings.concatenate(context.temp_allocator, []string{dir, "/user.css"}) or_else "")
+	css_text := "p { color: rgb(11, 22, 33); }"
+	testing.expect(t, os.write_entire_file(css_path, transmute([]byte)css_text))
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "style.user_stylesheet", css_path, .User), config.Set_Error.None)
+	app.page_settings = page.settings_from_prefs(&app.prefs)
+	user_stylesheet_sync(app)
+	// Async load runs on the blocking pool, not synchronously on the UI thread.
+	testing.expect_value(t, app.page_settings.style.user_stylesheet_css, "")
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, app.page_settings.style.user_stylesheet_css, css_text)
+
+	// Removing the file from disk proves subsequent refreshes reuse the cached CSS without touching disk.
+	_ = os.remove(css_path)
+	page.settings_destroy(&app.page_settings)
+	app.page_settings = page.settings_from_prefs(&app.prefs)
+	user_stylesheet_sync(app)
+	testing.expect_value(t, app.page_settings.style.user_stylesheet_css, css_text)
+
+	// Clearing the preference clears the cache and pre-loaded CSS.
+	testing.expect_value(t, config.set_from_string(&app.prefs, "style.user_stylesheet", "", .User), config.Set_Error.None)
+	page.settings_destroy(&app.page_settings)
+	app.page_settings = page.settings_from_prefs(&app.prefs)
+	user_stylesheet_sync(app)
+	testing.expect_value(t, app.page_settings.style.user_stylesheet_css, "")
+}
+
+// ======== vault_fill_test.fm ========
+// The pure parts of the Vault's fill everywhere (vault_fill.odin): the shortcut's text, the rule of frames, where the
+// dropdown goes for a transformed or scrolled field, the clipboard's clearing, the palette's keys.
+
+
+@(test)
+vault_shortcut_texts :: proc(t: ^testing.T) {
+	s, ok := vault_shortcut_parse("Ctrl+Shift+L")
+	testing.expect(t, ok)
+	testing.expect_value(t, s, VAULT_FILL_DEFAULT)
+	testing.expect_value(t, ui.chord_text(s), "Ctrl+Shift+L")
+	a, a_ok := vault_shortcut_parse(" alt + 7 ")
+	testing.expect(t, a_ok)
+	testing.expect_value(t, ui.chord_text(a), "Alt+7")
+	f, f_ok := vault_shortcut_parse("F9")
+	testing.expect(t, f_ok)
+	testing.expect_value(t, ui.chord_text(f), "F9")
+	for bad in ([]string{"", "L", "Shift+L", "Ctrl+Hyper+L", "Ctrl+", "Ctrl+LL", "F13", "Ctrl+F0"}) {
+		_, b_ok := vault_shortcut_parse(bad)
+		testing.expect(t, !b_ok, bad)
+	}
+}
+
+// The default shortcut is the registry's (commands_build); the preference moves it and an invalid text removes it.
+@(test)
+vault_fill_command_follows_its_preference :: proc(t: ^testing.T) {
+	app := test_app(t)
+	c := command(app, "vault.fill")
+	testing.expect(t, c != nil)
+	testing.expect_value(t, ui.command_shortcut(c.spec), "Ctrl+Shift+L")
+	app.vault.v.settings.shortcut = "Alt+K"
+	vault_shortcut_apply(app)
+	testing.expect_value(t, ui.command_shortcut(c.spec), "Alt+K")
+	app.vault.v.settings.shortcut = "K"
+	vault_shortcut_apply(app)
+	testing.expect_value(t, len(c.keys), 0)
+	app.vault.v.settings.shortcut = "Ctrl+Shift+L"   // (the registry may outlive this test: as it was)
+	vault_shortcut_apply(app)
+	app.vault.v.settings.shortcut = ""
+}
+
+@(test)
+vault_frame_rules :: proc(t: ^testing.T) {
+	top := url.Origin{scheme = "https", host = "shop.example", port = 443}
+	same := url.Origin{scheme = "https", host = "shop.example", port = 443}
+	other := url.Origin{scheme = "https", host = "pay.example", port = 443}
+	port := url.Origin{scheme = "https", host = "shop.example", port = 8443}
+	opaque := url.Origin{opaque = true, nonce = 7}
+	testing.expect_value(t, frame_fill_rule(top, top, false), Frame_Fill.Fill)
+	testing.expect_value(t, frame_fill_rule(top, same, true), Frame_Fill.Fill)
+	testing.expect_value(t, frame_fill_rule(top, other, true), Frame_Fill.Confirm)
+	testing.expect_value(t, frame_fill_rule(top, port, true), Frame_Fill.Confirm)   // (another port: another origin)
+	testing.expect_value(t, frame_fill_rule(top, opaque, true), Frame_Fill.Never)
+	testing.expect_value(t, frame_fill_rule(opaque, opaque, false), Frame_Fill.Never)
+}
+
+// The field's painted bounds are where it shows: under a rotation and a scale, then a scroll (a translation), the list
+// still starts under the bounds and stays in the page area; with no room under it, it goes above.
+@(test)
+vault_dropdown_geometry :: proc(t: ^testing.T) {
+	area := draw.Rect{{0, 100}, {800, 700}}
+	content := draw.Rect{{0, 0}, {200, 30}}
+	xf := draw.affine_mul(draw.affine_translate({300, 250}), draw.affine_mul(draw.affine_rotate(1.0 / 24), draw.affine_scale({1.5, 1.5})))
+	field := draw.affine_bounds(xf, content)
+	r := vault_dropdown_place(field, area, 240, 120)
+	testing.expect_value(t, r.min.y, field.max.y)
+	testing.expect_value(t, r.min.x, field.min.x)
+	testing.expect_value(t, r.max.x - r.min.x, f32(240))
+	// scrolled down the page: the field near the bottom, the list above it
+	scrolled := draw.affine_mul(draw.affine_translate({0, 380}), xf)
+	low := draw.affine_bounds(scrolled, content)
+	up := vault_dropdown_place(low, area, 240, 120)
+	testing.expect_value(t, up.max.y, low.min.y)
+	// near the right edge: kept inside
+	right := vault_dropdown_place({{780, 200}, {800, 230}}, area, 240, 120)
+	testing.expect_value(t, right.max.x, area.max.x)
+}
+
+@(test)
+vault_clipboard_is_cleared_only_when_it_still_holds_the_copy :: proc(t: ^testing.T) {
+	h := vault_hash("s3cret")
+	testing.expect(t, vault_clip_still_ours("s3cret", h, 6))
+	testing.expect(t, !vault_clip_still_ours("something else", h, 6))
+	testing.expect(t, !vault_clip_still_ours("s3creT", h, 6))
+	testing.expect(t, !vault_clip_still_ours("", 0, 0))   // (nothing copied: nothing cleared)
+}
+
+@(test)
+vault_palette_keys :: proc(t: ^testing.T) {
+	act, item, ok := vault_palette_key("pass:4f1c-9")
+	testing.expect(t, ok)
+	testing.expect_value(t, act, "pass")
+	testing.expect_value(t, item, "4f1c-9")
+	for bad in ([]string{"", "fill:", ":x", "dump:x", "fill"}) {
+		_, _, b_ok := vault_palette_key(bad)
+		testing.expect(t, !b_ok, bad)
+	}
+}
+
+// ======== vault_shell_test.fm ========
+// The Vault is off by default: no button, no helper, no job. Its switch in the settings reaches it through the
+// preference watch, both ways; a missing helper is said, not hidden.
+@(test)
+vault_follows_its_switch_and_starts_nothing_by_default :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	register_all_prefs(&app.prefs)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	defer host.blocking_destroy(&app.blocking)
+
+	app.vault.helper_path = "/nonexistent/wren-vault"
+	vault_shell_init(app)
+	defer vault_shell_destroy(app)
+	testing.expect_value(t, app.vault.v.state, vault.State.Disabled)
+	testing.expect(t, app.vault.v.t == nil)
+
+	_ = config.set_from_string(&app.prefs, "vault.enabled", "true", .User)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, app.vault.v.state, vault.State.Helper_Missing)
+	testing.expect(t, !vault.vault_login(&app.vault.v, "me@example.com", "pw"))   // (no helper: nothing starts)
+	testing.expect(t, app.vault.v.t == nil)
+
+	_ = config.set_from_string(&app.prefs, "vault.enabled", "false", .User)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, app.vault.v.state, vault.State.Disabled)
+}
+
+// The server, the idle lock and the sync interval are preferences: the login dialog's server choice writes them, and
+// the Vault takes them through the same watch. Input with no helper running costs nothing and changes nothing.
+@(test)
+vault_takes_its_server_and_timers_from_the_preferences :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	register_all_prefs(&app.prefs)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	defer host.blocking_destroy(&app.blocking)
+
+	vault_shell_init(app)
+	defer vault_shell_destroy(app)
+	testing.expect_value(t, app.vault.v.settings.region, vault.Region.US)
+	_ = config.set_from_string(&app.prefs, "vault.server.region", "eu", .User)
+	_ = config.set_from_string(&app.prefs, "vault.lock.idle_minutes", "5", .User)
+	_ = config.set_from_string(&app.prefs, "vault.sync.interval_minutes", "60", .User)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, app.vault.v.settings.region, vault.Region.EU)
+	testing.expect_value(t, app.vault.v.settings.idle_minutes, 5)
+	testing.expect_value(t, app.vault.v.settings.sync_minutes, 60)
+	identity, _ := vault.server_urls(app.vault.v.settings)
+	testing.expect_value(t, identity, vault.EU_IDENTITY_URL)
+	vault_shell_activity(app, nil)
+	testing.expect(t, app.vault.v.t == nil)
+}
+
+// The zero App (every other test's) has the Vault off: the toolbar never shows its button.
+@(test)
+a_new_app_has_the_vault_off :: proc(t: ^testing.T) {
+	app := test_app(t)
+	testing.expect_value(t, app.vault.v.state, vault.State.Disabled)
+	testing.expect(t, !app.vault.started)
+}
+
+// Logged out or locked, the icon opens the dialog (the panel would only say "Log in"); unlocked, the panel.
+@(test)
+vault_icon_opens_the_dialog_when_that_is_the_next_step :: proc(t: ^testing.T) {
+	for st in ([]vault.State{.Logged_Out, .Logging_In, .Need_Two_Factor, .Locked, .Unlocking}) {
+		testing.expectf(t, vault_icon_opens_dialog(st), "%s opens the dialog", fmt.value(enum_name(st)))
+	}
+	for st in ([]vault.State{.Unlocked, .Helper_Missing, .Installing, .Failed, .Disabled}) {
+		testing.expectf(t, !vault_icon_opens_dialog(st), "%s opens the panel", fmt.value(enum_name(st)))
+	}
+}
+
+// A remembered email: the keyboard starts in the password.
+@(test)
+vault_dialog_starts_where_the_next_thing_is_typed :: proc(t: ^testing.T) {
+	email, password: ui.Box
+	testing.expect(t, vault_first_field(false, &email, &password) == &email)
+	testing.expect(t, vault_first_field(true, &email, &password) == &password)
+}
+
+@(private = "file")
+Vault_Shell_Script :: struct {
+	unlock_answers: []string,
+	unlock_used:    int,
+	saw_pin:        int,
+	saw_password:   int,
+	saw_sync:       int,
+}
+
+@(private = "file")
+Vault_Shell_Fake :: struct {
+	using tr: vault.Transport,
+	script:   ^Vault_Shell_Script,
+	dead:     bool,
+}
+
+@(private = "file", thread_local)
+vault_shell_script: ^Vault_Shell_Script
+
+@(private = "file")
+vault_shell_fake_spawn :: proc(v: ^vault.Vault, path: string) -> ^vault.Transport {
+	f := memory.allocator_new(base.process_allocator(), Vault_Shell_Fake)
+	f.send, f.close, f.destroy = vault_shell_fake_send, vault_shell_fake_close, vault_shell_fake_destroy
+	f.vault, f.loop, f.script = v, v.loop, vault_shell_script
+	return &f.tr
+}
+
+@(private = "file")
+vault_shell_fake_send :: proc(t: ^vault.Transport, frame: []u8) {
+	f := (^Vault_Shell_Fake)(t)
+	defer vault.frame_free(frame)
+	if f.dead { return }
+	v, err := json.parse_value(base.process_allocator(), frame[vault.FRAME_HEAD:])
+	defer vault.json_wipe(v)
+	if err.kind != .None { return }
+	o := v.(json.Object)
+	id := (json.object_get(&o, "id") or_else nil).(json.Integer)
+	op := string((json.object_get(&o, "op") or_else nil).(json.String))
+	fields := `"ok":true`
+	switch op {
+	case "hello":
+		fields = `"ok":true,"account":"locked","email":"me@example.com","pin":true`
+	case "unlock":
+		if _, has := json.object_get(&o, "pin"); has { f.script.saw_pin += 1 }
+		if _, has := json.object_get(&o, "password"); has { f.script.saw_password += 1 }
+		idx := min(f.script.unlock_used, len(f.script.unlock_answers) - 1)
+		f.script.unlock_used += 1
+		fields = f.script.unlock_answers[idx]
+	case "sync":
+		f.script.saw_sync += 1
+		fields = `"ok":true,"items":2,"last_sync":99`
+	case "lock":
+		fields = `"ok":true`
+	}
+	text := (strings.concatenate(context.temp_allocator, []string{`{"id":`, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(id)), ",", fields, "}"}) or_else "")
+	a, ok := vault.answer_decode(transmute([]u8)text)
+	assert(ok)
+	vault.transport_post(t, a)
+}
+
+@(private = "file")
+vault_shell_fake_close :: proc(t: ^vault.Transport) {
+	f := (^Vault_Shell_Fake)(t)
+	if !f.dead {
+		f.dead = true
+		vault.transport_post(t, nil, exited = true)
+	}
+}
+
+@(private = "file")
+vault_shell_fake_destroy :: proc(t: ^vault.Transport) { memory.allocator_free_ptr(base.process_allocator(), (^Vault_Shell_Fake)(t)) }
+
+// PIN unlock through the shell dialog: wrong PIN keeps PIN mode; valid PIN unlocks, syncs and closes the dialog
+// without asking for the master password; pin_reset switches the dialog back to the master password.
+@(test)
+vault_pin_unlock_closes_dialog_without_password_prompt :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	register_all_prefs(&app.prefs)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	defer host.blocking_destroy(&app.blocking)
+
+	profile := (strings.concatenate(context.allocator, []string{base.temp_dir(context.temp_allocator), "/wren-vault-shell-pin-", base.unique_name(context.temp_allocator)}) or_else "")
+	defer memory.allocator_free_string(context.allocator, profile)
+	defer base.remove_tree(profile)
+	vdir := (strings.concatenate(context.temp_allocator, []string{profile, "/vault"}) or_else "")
+	_ = os.make_directory_all_err(vdir)
+	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{vdir, "/", vault.ACCOUNT_FILE}) or_else ""), transmute([]byte)vault.account_text({email = "me@example.com", identity = vault.US_IDENTITY_URL, pin = true}))
+
+	exe, _ := os.get_executable_path(context.temp_allocator)
+	app.cfg.persist_profile = true
+	app.profile_dir = profile
+	app.vault.helper_path = exe
+	vault_shell_init(app)
+	defer vault_shell_destroy(app)
+
+	script := Vault_Shell_Script{
+		unlock_answers = {
+			`"ok":false,"error":"bad_pin","message":"The PIN is wrong. 4 tries left.","tries_left":4`,
+			`"ok":true`,
+			`"ok":false,"error":"pin_reset","message":"Too many wrong PINs: the PIN was removed. Unlock with the master password."`,
+		},
+	}
+	vault_shell_script = &script
+	defer { vault_shell_script = nil }
+	app.vault.v.spawn = vault_shell_fake_spawn
+
+	_ = config.set_from_string(&app.prefs, "vault.enabled", "true", .User)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, app.vault.v.state, vault.State.Locked)
+	testing.expect(t, app.vault.v.pin)
+
+	vault_dialog_open(app)
+	testing.expect(t, app.vault.dialog)
+	m := vault_dialog_mode(&app.vault)
+	testing.expect(t, m.unlock && m.use_pin && !m.login)
+
+	// wrong PIN: stays Locked in PIN mode with the dialog open
+	ui.line_edit_set(&app.vault.password, "0000")
+	vault_login_submit(app, m.login, m.unlock, m.use_pin)
+	host.blocking_settle(&app.blocking)
+	vault_login_answer(app)
+	testing.expect_value(t, app.vault.v.state, vault.State.Locked)
+	testing.expect(t, app.vault.v.pin)
+	testing.expect(t, app.vault.dialog)
+	m = vault_dialog_mode(&app.vault)
+	testing.expect(t, m.unlock && m.use_pin)
+
+	// valid PIN: unlocks, runs sync, closes the dialog and wipes the field (no master password prompt)
+	ui.line_edit_set(&app.vault.password, "1234")
+	vault_login_submit(app, m.login, m.unlock, m.use_pin)
+	host.blocking_settle(&app.blocking)
+	vault_login_answer(app)
+	testing.expect_value(t, app.vault.v.state, vault.State.Unlocked)
+	testing.expect(t, app.vault.v.pin)
+	testing.expect(t, !app.vault.dialog)
+	testing.expect_value(t, ui.line_edit_string(&app.vault.password), "")
+	testing.expect_value(t, script.saw_pin, 2)
+	testing.expect_value(t, script.saw_password, 0)
+	testing.expect_value(t, script.saw_sync, 1)
+
+	// lock again and hit pin_reset: dialog falls back to the master password prompt
+	vault.vault_lock(&app.vault.v)
+	host.blocking_settle(&app.blocking)
+	vault_dialog_open(app)
+	m = vault_dialog_mode(&app.vault)
+	testing.expect(t, m.unlock && m.use_pin)
+	ui.line_edit_set(&app.vault.password, "9999")
+	vault_login_submit(app, m.login, m.unlock, m.use_pin)
+	host.blocking_settle(&app.blocking)
+	vault_login_answer(app)
+	testing.expect_value(t, app.vault.v.state, vault.State.Locked)
+	testing.expect(t, !app.vault.v.pin)
+	testing.expect(t, app.vault.dialog)
+	m = vault_dialog_mode(&app.vault)
+	testing.expect(t, m.unlock && !m.use_pin && !m.login)
+}
+
+// ======== webauthn_shell_test.fm ========
+// Security-key prompts run on a worker thread where thread-local the_app is nil. webauthn_shell_init must wake the
+// UI loop using a process-safe App pointer so two-passkey account selection opens without freezing; and
+// vault_passkey_destroy must dismiss open prompts before joining and bound its wait by cancel_grace_ms.
+// (One test: the prompt slots and pin_wake_set are process-global, so two parallel tests would share them.)
+@(test)
+webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
+	app := test_app(t)
+	webauthn_shell_init(app)
+	defer webauthn_shell_destroy(app)
+
+	// 1. Worker prompt wakes the UI loop even though thread-local the_app is nil on the worker thread.
+	active_window(app).frames_requested = 0
+
+	Job :: struct {
+		token: webauthn.Cancel_Token,
+		index: int,
+		ok:    bool,
+	}
+	job: Job
+	th := host.thread_start(proc(data: rawptr) {
+		j := (^Job)(data)
+		accounts := [2]webauthn.Choose_Account{
+			{name = "first@example.com", display_name = "First"},
+			{name = "second@example.com", display_name = "Second"},
+		}
+		j.index, j.ok = webauthn.choose_ask(&j.token, "vault.bitwarden.com", accounts[:])
+	}, &job, name = "test-webauthn-wake")
+	testing.expect(t, th != nil, "worker thread started")
+	if th == nil { return }
+
+	deadline := time.tick_add(os.tick_now(), 5 * time.Second)
+	for active_window(app).frames_requested == 0 {
+		left := int(time.duration_milliseconds(os.tick_diff(os.tick_now(), deadline)))
+		if left <= 0 { break }
+		host.loop_wait(&app.loop, left)
+	}
+	testing.expect(t, active_window(app).frames_requested > 0, "worker prompt wakes the UI loop and requests frames")
+
+	q := webauthn.choose_question()
+	defer webauthn.choose_question_destroy(&q)
+	testing.expect(t, q.number != 0, "account choice prompt is open")
+	testing.expect_value(t, q.rp_id, "vault.bitwarden.com")
+	testing.expect_value(t, len(q.accounts), 2)
+	webauthn.choose_answer(q.number, 1, true)
+
+	host.thread_join(th)
+	host.loop_drain(&app.loop)
+	testing.expect(t, job.ok && job.index == 1, "selected passkey index returned to worker")
+
+	// 2. Worker blocked in choose_ask: vault_passkey_destroy dismisses the prompt and joins cleanly.
+	Gate :: struct {
+		mu:    sync.Mutex,
+		cond:  sync.Cond,
+		ready: bool,
+	}
+	gate_set :: proc "contextless" (user: rawptr) {
+		g := (^Gate)(user)
+		sync.mutex_lock(&g.mu)
+		g.ready = true
+		sync.cond_broadcast(&g.cond)
+		sync.mutex_unlock(&g.mu)
+	}
+	gate_wait :: proc(g: ^Gate) -> bool {
+		sync.mutex_lock(&g.mu)
+		defer sync.mutex_unlock(&g.mu)
+		deadline := time.tick_add(os.tick_now(), 5 * time.Second)
+		for !g.ready {
+			left := os.tick_diff(os.tick_now(), deadline)
+			if left <= 0 || !sync.cond_wait_with_timeout(&g.cond, &g.mu, left) { return false }
+		}
+		return true
+	}
+
+	app.page_settings.authn.cancel_grace_ms = 5000
+	prompt_open := memory.allocator_new(context.allocator, Gate)
+	defer memory.allocator_free_ptr(context.allocator, prompt_open)
+	webauthn.pin_wake_set(gate_set, prompt_open)
+
+	c1 := webauthn.ceremony_make(.Get)
+	op1 := memory.allocator_new(base.process_allocator(), Vault_Passkey_Op)
+	op1^ = {app = app, c = c1}
+	app.vault.passkey_op = op1
+	op1.thread = host.thread_start(proc(data: rawptr) {
+		op := (^Vault_Passkey_Op)(data)
+		accounts := [2]webauthn.Choose_Account{{name = "a@example.com"}, {name = "b@example.com"}}
+		_, _ = webauthn.choose_ask(&op.c.cancel, "vault.bitwarden.com", accounts[:])
+		sync.atomic_store(&op.done, true)
+	}, op1, name = "test-vault-dismiss")
+	testing.expect(t, gate_wait(prompt_open), "prompt opened")
+	vault_passkey_destroy(app)
+	testing.expect(t, app.vault.passkey_op == nil, "passkey_op cleared after prompt dismissal")
+
+	// 3. Worker ignores cancel: vault_passkey_destroy returns after cancel_grace_ms instead of hanging.
+	app.page_settings.authn.cancel_grace_ms = 30
+	Stuck :: struct {
+		entered: Gate,
+		release: sync.Sema,
+	}
+	stuck := memory.allocator_new(context.allocator, Stuck)
+	defer memory.allocator_free_ptr(context.allocator, stuck)
+
+	c2 := webauthn.ceremony_make(.Get)
+	op2 := memory.allocator_new(base.process_allocator(), Vault_Passkey_Op)
+	op2^ = {app = app, c = c2}
+	app.vault.passkey_op = op2
+	// Keep the ceremony's cancel unused and wait on stuck.release to simulate an unresponsive authenticator.
+	Stuck_Arg :: struct { op: ^Vault_Passkey_Op, s: ^Stuck }
+	arg := memory.allocator_new(context.allocator, Stuck_Arg)
+	arg^ = {op2, stuck}
+	op2.thread = host.thread_start(proc(data: rawptr) {
+		a := (^Stuck_Arg)(data)
+		sync.mutex_lock(&a.s.entered.mu)
+		a.s.entered.ready = true
+		sync.cond_broadcast(&a.s.entered.cond)
+		sync.mutex_unlock(&a.s.entered.mu)
+		sync.sema_wait(&a.s.release)
+		sync.atomic_store(&a.op.done, true)
+		memory.allocator_free_ptr(context.allocator, a)
+	}, arg, name = "test-vault-stuck")
+	testing.expect(t, gate_wait(&stuck.entered), "stuck worker running")
+
+	started := os.tick_now()
+	vault_passkey_destroy(app)
+	elapsed_ms := time.duration_milliseconds(os.tick_since(started))
+	testing.expect(t, app.vault.passkey_op == nil, "passkey_op cleared after grace timeout")
+	testing.expect(t, elapsed_ms < 2000, "vault_passkey_destroy returned within bounded grace")
+
+	// Release and clean up the simulated stuck op so the test leaks zero memory.
+	sync.sema_post(&stuck.release)
+	host.thread_join(op2.thread)
+	webauthn.ceremony_destroy(op2.c)
+	memory.allocator_free_ptr(base.process_allocator(), op2)
+}
+
+// Closing the window bound to app.licence must retarget both state and owner to a surviving window, and clear them
+// when the last window closes.
+@(test)
+licence_retarget_follows_surviving_window_and_clears_on_last :: proc(t: ^testing.T) {
+	app := test_app(t)
+	u1, u2 := memory.allocator_new(context.allocator, ui.State), memory.allocator_new(context.allocator, ui.State)
+	p1, p2 := memory.allocator_new(context.allocator, platform.Window), memory.allocator_new(context.allocator, platform.Window)
+	defer { memory.allocator_free_ptr(context.allocator, u1); memory.allocator_free_ptr(context.allocator, u2); memory.allocator_free_ptr(context.allocator, p1); memory.allocator_free_ptr(context.allocator, p2) }
+	w1 := Browser_Window{id = 1, ui = u1, win = p1}
+	w2 := Browser_Window{id = 2, ui = u2, win = p2}
+
+	app.licence.state = u1
+	app.licence.options.owner = p1
+
+	// Closing an unrelated window changes nothing.
+	licence_retarget(app, &w2, &w1)
+	testing.expect(t, app.licence.state == u1 && app.licence.options.owner == p1, "unrelated window leaves licence intact")
+
+	// Closing w1 moves both pointers to surviving heir w2.
+	licence_retarget(app, &w1, &w2)
+	testing.expect(t, app.licence.state == u2, "licence state retargeted to heir")
+	testing.expect(t, app.licence.options.owner == p2, "licence owner retargeted to heir")
+
+	// Closing the last window clears both pointers.
+	licence_retarget(app, &w2, nil)
+	testing.expect(t, app.licence.state == nil && app.licence.options.owner == nil, "licence pointers cleared on last window")
+}
+
+// Carry-path tab drags must reset on capture loss, window deactivation, Escape, or missing source window instead of
+// wedging app.tab_drag.active permanently, and tab_detach must be a no-op on a single-tab window.
+@(test)
+tab_drag_cancels_on_capture_loss_deactivate_escape_and_single_detach_no_op :: proc(t: ^testing.T) {
+	app := test_app(t)
+	pw := platform.Window{active = true}
+	w := Browser_Window{id = 11, win = &pw}
+	defer collections.array_alloc_destroy(&w.tabs)
+	t1 := tab_new_bare(app, &w, url = "https://example.com/")
+
+	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
+	collections.array_alloc_append(&app.windows, &w)
+	app.active = &w
+	defer {
+		app.active = nil
+		collections.array_alloc_destroy(&app.windows)
+		app.windows = nil
+	}
+
+	// Single-tab detach is a no-op.
+	testing.expect(t, tab_detach(app, t1) == nil, "tab_detach returns nil for a single-tab window")
+	testing.expect_value(t, w.tabs.count, 1)
+
+	arm :: proc(app: ^App, w: ^Browser_Window, tab: ^Tab) {
+		app.tab_drag = {active = true, tab = tab.id, window = w.id, source = w.id}
+	}
+
+	// 1. Capture loss (Mouse_Release with lost = true).
+	arm(app, &w, t1)
+	tab_drag_events(app, []platform.Event{{kind = .Mouse_Release, button = .Left, lost = true}})
+	testing.expect(t, !app.tab_drag.active, "capture loss resets tab_drag")
+
+	// 2. Escape cancels drag.
+	arm(app, &w, t1)
+	tab_drag_events(app, []platform.Event{{kind = .Key_Press, key = .Escape}})
+	testing.expect(t, !app.tab_drag.active, "Escape resets tab_drag")
+
+	// 3. Window activation keeps drag; deactivation cancels it.
+	arm(app, &w, t1)
+	pw.active = true
+	tab_drag_events(app, []platform.Event{{kind = .Activate}})
+	testing.expect(t, app.tab_drag.active, "activation keeps tab_drag active")
+	pw.active = false
+	tab_drag_events(app, []platform.Event{{kind = .Activate}})
+	testing.expect(t, !app.tab_drag.active, "deactivation resets tab_drag")
+	pw.active = true
+
+	// 4. Non-injected Mouse_Move without left button held cancels drag.
+	arm(app, &w, t1)
+	tab_drag_events(app, []platform.Event{{kind = .Mouse_Move, buttons = {}}})
+	testing.expect(t, !app.tab_drag.active, "mouse move without left button resets tab_drag")
+
+	// 5. Source window gone resets drag.
+	app.tab_drag = {active = true, tab = t1.id, window = w.id, source = 999}
+	tab_drag_events(app, nil)
+	testing.expect(t, !app.tab_drag.active, "missing source window resets tab_drag")
+}

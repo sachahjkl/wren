@@ -1,0 +1,246 @@
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:lang/parser"
+#import "std:os"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:memory"
+
+// Preferences in src/browser/ are read one way: into typed subsystem Settings structs bound via config.bind
+// inside *_settings_from_prefs readers. Direct config.*_of reads outside settings readers are allowed only
+// for explicit UI/registry browsers and generic single-preference toggle helpers listed below.
+
+PREFS_LINT_DIR :: "src/browser"
+
+Prefs_Allow :: struct {
+	file:   string,   // basename in src/browser/
+	proc_:  string,   // top-level proc name, or "" for any proc in the file
+	reason: string,
+}
+
+PREFS_READ_ALLOWED :: [8]Prefs_Allow{
+	{file = "config_ui.fm",         proc_ = "",                reason = "about:config registry browser and editor"},
+	{file = "palette.fm",           proc_ = "",                reason = "command palette preference display and toggle"},
+	{file = "blocker_dashboard.fm", proc_ = "pref_row",        reason = "generic boolean preference toggle row widget"},
+	{file = "commands.fm",          proc_ = "js_on_for",       reason = "per-site JavaScript override list lookup"},
+	{file = "commands.fm",          proc_ = "js_toggle_site",  reason = "per-site JavaScript override list toggle"},
+	{file = "devtools.fm",          proc_ = "set_pref_string", reason = "generic preference write-back comparison"},
+	{file = "devtools.fm",          proc_ = "dev_toggle_pref", reason = "generic boolean preference toggle helper"},
+	{file = "debug_panel.fm",       proc_ = "debug_panel",     reason = "debug window: generic boolean preference switches by name"},
+}
+
+@(private = "file")
+PREFS_READ_CALLS :: [6]string{"bool_of", "int_of", "float_of", "string_of", "ref_of", "value_of"}
+
+@(private = "file")
+PREFS_FORBIDDEN_PROCS :: [2]string{"apply_prefs", "pref_groups_of"}
+
+@(private = "file")
+is_settings_reader :: proc(name: string) -> bool {
+	return name == "settings_from_prefs" || strings.has_suffix(name, "_settings_from_prefs") || name == "font_settings_start"
+}
+
+@(private = "file")
+is_pref_read_call :: proc(a: ^parser.Ast, call_id: u32) -> (string, int, bool) {
+	call := a.nodes[call_id]
+	if call.a == parser.NO_NODE || int(call.a) >= len(a.nodes) { return "", 0, false }
+	sel := a.nodes[call.a]
+	if sel.kind != .Expr_Selector || sel.a == parser.NO_NODE || int(sel.a) >= len(a.nodes) { return "", 0, false }
+	recv := a.nodes[sel.a]
+	if recv.kind != .Expr_Ident || ast_tok_text(a, recv.token) != "config" { return "", 0, false }
+	field := ast_tok_text(a, sel.token)
+	for allowed in PREFS_READ_CALLS {
+		if field == allowed { return field, ast_tok_line(a, sel.token), true }
+	}
+	return "", 0, false
+}
+
+Pref_Hit :: struct {
+	proc_name: string,
+	call:      string,
+	line:      int,
+}
+
+@(private = "file")
+walk_pref_list :: proc(a: ^parser.Ast, head: u32, proc_name: string, hits: ^collections.Array(Pref_Hit)) {
+	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
+		walk_pref_node(a, cur, proc_name, hits)
+	}
+}
+
+@(private = "file")
+walk_pref_node :: proc(a: ^parser.Ast, id: u32, proc_name: string, hits: ^collections.Array(Pref_Hit)) {
+	if id == parser.NO_NODE || int(id) >= len(a.nodes) { return }
+	n := a.nodes[id]
+	#partial switch n.kind {
+	case .Stmt_Block:
+		walk_pref_list(a, n.a, proc_name, hits)
+	case .Stmt_Var_Decl:
+		walk_pref_list(a, n.c, proc_name, hits)
+	case .Stmt_Const_Decl:
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Stmt_Assign:
+		walk_pref_list(a, n.a, proc_name, hits)
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Stmt_Expr:
+		walk_pref_node(a, n.a, proc_name, hits)
+	case .Stmt_Return:
+		walk_pref_list(a, n.a, proc_name, hits)
+	case .Stmt_If:
+		walk_pref_node(a, n.d, proc_name, hits)
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+	case .Stmt_When:
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+	case .Stmt_For:
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+		walk_pref_node(a, n.d, proc_name, hits)
+	case .Stmt_For_Range:
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+	case .Stmt_For_In:
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+	case .Stmt_Switch:
+		walk_pref_node(a, n.c, proc_name, hits)
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Switch_Case:
+		walk_pref_list(a, n.a, proc_name, hits)
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Stmt_Defer, .Stmt_Labeled, .Stmt_Using:
+		walk_pref_node(a, n.a, proc_name, hits)
+	case .Stmt_Push_Context:
+		walk_pref_list(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+	case .Expr_Proc_Lit:
+		walk_pref_node(a, n.c, proc_name, hits)
+	case .Expr_Call:
+		if call_name, line, is_read := is_pref_read_call(a, id); is_read {
+			collections.array_alloc_append(hits, Pref_Hit{proc_name = strings.clone_or_empty(context.temp_allocator, proc_name), call = strings.clone_or_empty(context.temp_allocator, call_name), line = line})
+		}
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Expr_Compound:
+		walk_pref_list(a, n.b, proc_name, hits)
+	case .Field_Init:
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+	case .Expr_Unary, .Expr_Selector, .Expr_Deref, .Expr_Maybe_Unwrap, .Expr_Or_Return, .Expr_Or_Break, .Expr_Or_Continue:
+		walk_pref_node(a, n.a, proc_name, hits)
+	case .Expr_Binary, .Expr_Index, .Expr_Or_Else:
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+	case .Expr_Cast, .Expr_Transmute:
+		walk_pref_node(a, n.b, proc_name, hits)
+	case .Expr_Ternary, .Expr_Slice:
+		walk_pref_node(a, n.a, proc_name, hits)
+		walk_pref_node(a, n.b, proc_name, hits)
+		walk_pref_node(a, n.c, proc_name, hits)
+	}
+}
+
+@(private = "file")
+scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pref_Hit), bad_procs: ^collections.Array(string)) {
+	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
+		n := a.nodes[cur]
+		#partial switch n.kind {
+		case .Decl_When:
+			scan_prefs_decls(a, n.b, found, bad_procs)
+			scan_prefs_decls(a, n.c, found, bad_procs)
+		case .Decl_Proc:
+			name := ast_tok_text(a, n.token)
+			if name == "" { continue }
+			for f in PREFS_FORBIDDEN_PROCS {
+				if name == f { collections.array_alloc_append(bad_procs, strings.clone_or_empty(context.temp_allocator, name)) }
+			}
+			if !is_settings_reader(name) && n.c != parser.NO_NODE {
+				walk_pref_node(a, n.c, name, found)
+			}
+		case .Decl_Const:
+			if n.b == parser.NO_NODE { continue }
+			val := a.nodes[n.b]
+			if val.kind != .Expr_Proc_Lit { continue }
+			name := ast_tok_text(a, n.token)
+			if name == "" { continue }
+			for f in PREFS_FORBIDDEN_PROCS {
+				if name == f { collections.array_alloc_append(bad_procs, strings.clone_or_empty(context.temp_allocator, name)) }
+			}
+			if !is_settings_reader(name) && val.c != parser.NO_NODE {
+				walk_pref_node(a, val.c, name, found)
+			}
+		}
+	}
+}
+
+prefs_file_scan :: proc(path, src: string, parse_buf: ^[]u8) -> (hits: []Pref_Hit, forbidden: []string, parse_ok: bool) {
+	a, parsed := parse_formula_source(parse_buf, src)
+	if !parsed { return nil, nil, false }
+	found := collections.array_alloc_make(context.temp_allocator, Pref_Hit, 0)
+	bad_procs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	scan_prefs_decls(&a, a.nodes[a.root].a, &found, &bad_procs)
+	return collections.array_alloc_slice(&found), collections.array_alloc_slice(&bad_procs), true
+}
+
+@(private = "file")
+allow_index :: proc(file, proc_name: string) -> int {
+	for a, i in PREFS_READ_ALLOWED {
+		if a.file == file && (a.proc_ == "" || a.proc_ == proc_name) { return i }
+	}
+	return -1
+}
+
+lint_prefs :: proc(log: string = "") -> bool {
+	out := strings.allocator_builder_make(context.allocator)
+	defer strings.allocator_builder_destroy(&out)
+	hits := 0
+	used: [8]int
+	parse_buf: []u8
+
+	entries, err := os.read_directory_entries_err(context.temp_allocator, PREFS_LINT_DIR)
+	if err != .None {
+		fmt.printf_builder(&out, "%s cannot be read\n", fmt.value(PREFS_LINT_DIR))
+		tooling.say(log, strings.allocator_builder_to_string(&out))
+		return false
+	}
+	for e in entries {
+		if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
+		if strings.has_suffix(e.name, "_test.fm") || strings.contains(e.name, "_test_") { continue }
+		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
+		if rerr != .None { continue }
+		found, forbidden, ok := prefs_file_scan(e.fullpath, string(data), &parse_buf)
+		if !ok {
+			fmt.printf_builder(&out, "%s: failed to parse\n", fmt.value(e.fullpath))
+			hits += 1
+			continue
+		}
+		for name in forbidden {
+			fmt.printf_builder(&out, "%s: obsolete dispatcher %s must not reappear (use per-prefix config.bind)\n", fmt.value(e.fullpath), fmt.value(name))
+			hits += 1
+		}
+		for h in found {
+			if idx := allow_index(e.name, h.proc_name); idx >= 0 {
+				used[idx] += 1
+				continue
+			}
+			fmt.printf_builder(&out, "%s:%d: %s calls config.%s outside a *_settings_from_prefs reader (bind a typed Settings struct via config.bind)\n", fmt.value(e.fullpath), fmt.value(h.line), fmt.value(h.proc_name), fmt.value(h.call))
+			hits += 1
+		}
+	}
+	for a, i in PREFS_READ_ALLOWED {
+		if used[i] == 0 {
+			fmt.printf_builder(&out, "lint_prefs: stale allowlist entry %s:%s (%s)\n", fmt.value(a.file), fmt.value(a.proc_), fmt.value(a.reason))
+			hits += 1
+		}
+	}
+	memory.allocator_free_all(context.temp_allocator)
+	if hits > 0 { tooling.say(log, strings.allocator_builder_to_string(&out)) }
+	return hits == 0
+}

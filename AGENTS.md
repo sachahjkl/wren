@@ -1,8 +1,8 @@
 # Wren
 
-A web browser in Odin where WebAssembly is the only execution engine: the JavaScript engine is Odin compiled to Wasm,
-run by Wasmtime. The UI comes from the `ext/gui_toolkit` submodule. Releases target Windows x64 and Linux (Wayland,
-X11); see [docs/portability.md](docs/portability.md).
+A web browser in Formula (`.fm`) where WebAssembly is the only execution engine: the JavaScript engine (`native/js/odin`)
+is Odin compiled to Wasm, run by Wasmtime. The UI comes from Trame (`ext/gui_toolkit`, imported as `trame:` and
+`vendor:`). Releases target Windows x64 and Linux (Wayland, X11); see [docs/portability.md](docs/portability.md).
 
 Read first: [docs/architecture.md](docs/architecture.md) (design rules, security model),
 [CONTRIBUTING.md](CONTRIBUTING.md) (workflow, tools, releases), [docs/testing.md](docs/testing.md).
@@ -11,13 +11,17 @@ Read first: [docs/architecture.md](docs/architecture.md) (design rules, security
 
 Windows:
 
-- `build.bat` builds the browser (`-vet`). `build.bat quick` is the fastest rebuild while you write code.
-- `build\test_all.exe -Quick` runs the tests. Use `-Changed`, `-Only <pattern>` or `-Failed` while you work.
+- `build.bat` builds `build\wrentool.exe` with `formula build --emit-obj --target windows` and `lld-link`, then builds
+  the browser. `build.bat quick` is the fastest rebuild while you write code.
+- `build\test_all.exe -Quick` runs the tests. Use `-Changed`, `-Only <pattern>`, or `-Failed` while you work.
 
 Linux (`nix develop` first):
 
 - `./build.sh deps` fetches and builds the native libraries and the JavaScript engine image.
-- `odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all -keep-executable` runs `odin check` for Linux and the unit tests of every portable package.
+- Type-check one package with `formula check --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor <package>`
+  (add `--target windows` to cross-check Windows code).
+- Build `test_all` with `formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o && cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o`,
+  then run `./build/test_all` to run `formula check` for Linux and the unit tests of every portable package.
 - `./build.sh` links `build/wren`. `./build.sh check` links the build that tracks memory.
 
 `build.bat` and `./build.sh` are shortcuts of `wrentool build`: the same variants on both systems.
@@ -48,18 +52,18 @@ Apply these to every task, before you write code:
 
 ## Rules
 
-- Platform code goes in files with a system suffix: `*_windows.odin`, `*_linux.odin`, `*_unix.odin`, `*_other.odin`.
-  A test for one system only is `*_test_windows.odin`. Use the shared helpers in docs/portability.md.
+- Platform code goes in files with a system suffix: `*_windows.fm`, `*_linux.fm`, `*_unix.fm`, `*_other.fm`.
+  A test for one system only is `*_test_windows.fm` or `*_windows_test.fm`. Use the shared helpers in `docs/portability.md`.
 - A new web API starts in `api/<module>.widl`. The build regenerates the bindings, the SDK and the docs.
   Do not edit generated files.
-- A new preference is a `config.Def` in the package's `settings.odin`, registered in `src/browser/settings.odin`.
-- Memory: code without its own Odin context starts from `base.process_context()`. Shared or cached memory comes from
+- A new preference is a `config.Def` in the package's `settings.fm`, registered in `src/browser/settings.fm`.
+- Memory: code without its own Formula context starts from `base.process_context()`. Shared or cached memory comes from
   `base.process_allocator()`. Never use `runtime.default_context()` or `runtime.heap_allocator()`. Arenas are
   `base.Arena`. Tests fail on a leak.
 - Tests wait for a condition with a bound, never for a fixed delay. Tests that measure time are opt-in (`-Perf`).
   Tests that drive real windows are opt-in (`.Ui_Only`, `-Ui`).
 - Comments and commit messages are in English. Comments say why.
-- `ext/gui_toolkit` points only to tagged commits that are pushed to its own repository.
+- `ext/gui_toolkit` (Trame) points only to tagged commits that are pushed to its own repository.
 
 ## Changelog
 
@@ -79,6 +83,6 @@ Apply these to every task, before you write code:
   list. No dates, no front matter, plain Markdown.
 - Each entry starts with a short bold summary, then one or two sentences on what it gives the user. Link the design
   when one exists.
-- A work that touches several programs goes in gui_toolkit's roadmap, not here.
+- A work that touches several programs goes in Trame's roadmap (`ext/gui_toolkit/ROADMAP.md`), not here.
 - When a work is done, remove its entry in the same commit as its changelog fragment.
-- `wrentool changelog -Check` checks its form (the toolkit's `changelog.roadmap_errors`), with the changelog.
+- `wrentool changelog -Check` checks its form (Trame's `changelog.roadmap_errors`), with the changelog.

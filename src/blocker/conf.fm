@@ -1,0 +1,340 @@
+#module blocker
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:text/strconv"
+#import "std:strings"
+#import "wb:adblock"
+#import "wb:base"
+#import "wb:host"
+#import "std:collections"
+#import "std:memory"
+
+// The blocker's configuration: which lists, the user's filters, the per-site switches, the dynamic rules and the totals.
+// One text file in the profile (blocker/blocker.conf); the dashboard exports and imports the very same text, so a whole
+// configuration moves between machines as one file.
+
+List_State :: enum u8 { Idle, Queued, Downloading, Compiling }
+
+List_Entry :: struct {
+	id:            string,      // stable key ("easylist", "custom-3f2a9c")
+	title:         string,
+	group:         string,
+	url:           string,
+	description:   string,
+	enabled:       bool,
+	custom:        bool,
+	lid:           u8,          // the number the engine knows it by (assigned when the engine is built)
+	etag:          string,
+	last_modified: string,
+	updated:       i64,         // unix seconds: the last time the text changed
+	checked:       i64,         // the last time the server was asked
+	rules:         int,         // network + cosmetic filters it contributes to the current engine
+	invalid:       int,         // lines that were not understood
+	size:          int,         // bytes on disk
+	error:         string,
+	state:         List_State,
+}
+
+Conf :: struct {
+	lists:      collections.Array(List_Entry),
+	sites:      collections.Map(string, Site_Flags),
+	my_filters: string,
+	first_run:  bool,          // the first-launch choice of lists was shown
+	loaded:     bool,
+}
+
+Catalog_Entry :: struct { id, title, group, url, description: string, default_on: bool }
+
+CATALOG := [32]Catalog_Entry{
+	{"ublock-filters", "uBlock filters", "Ads", "https://ublockorigin.github.io/uAssets/filters/filters.min.txt", "Filters made for uBlock Origin: ads, trackers, anti-blocker scripts, video ads (YouTube).", true},
+	{"ublock-badware", "uBlock filters – Badware risks", "Malware", "https://ublockorigin.github.io/uAssets/filters/badware.min.txt", "Sites that distribute malware, scams, fake download buttons.", true},
+	{"ublock-privacy", "uBlock filters – Privacy", "Privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt", "Trackers and privacy-invasive requests.", true},
+	{"ublock-unbreak", "uBlock filters – Unbreak", "Ads", "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt", "Exceptions that keep sites working despite the other lists.", true},
+	{"ublock-quick-fixes", "uBlock filters – Quick fixes", "Ads", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt", "Fast fixes for recent breakage and new ads.", true},
+	{"easylist", "EasyList", "Ads", "https://easylist.to/easylist/easylist.txt", "The reference list of advertisements.", true},
+	{"easyprivacy", "EasyPrivacy", "Privacy", "https://easylist.to/easylist/easyprivacy.txt", "Trackers and analytics.", true},
+	{"adguard-base", "AdGuard Base", "Ads", "https://filters.adtidy.org/extension/ublock/filters/2_without_easylist.txt", "AdGuard's advertising filters (without what EasyList already has).", true},
+	{"plowe", "Peter Lowe's Ad and tracking server list", "Ads", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=1&mimetype=plaintext", "A plain list of advertising and tracking servers.", true},
+	{"urlhaus", "Malware domains (URLhaus)", "Malware", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-ag-online.txt", "Hosts currently serving malware, from abuse.ch's URLhaus.", true},
+	{"adguard-tracking", "AdGuard Tracking Protection", "Privacy", "https://filters.adtidy.org/extension/ublock/filters/3.txt", "AdGuard's tracker filters (large).", false},
+	{"adguard-annoyances", "AdGuard Annoyances", "Annoyances", "https://filters.adtidy.org/extension/ublock/filters/14.txt", "Cookie notices, pop-ups, widgets, newsletter prompts.", false},
+	{"adguard-cookies", "AdGuard Cookie Notices", "Annoyances", "https://filters.adtidy.org/extension/ublock/filters/18.txt", "Cookie consent banners.", false},
+	{"adguard-social", "AdGuard Social Media", "Annoyances", "https://filters.adtidy.org/extension/ublock/filters/4.txt", "Social network buttons and widgets.", false},
+	{"fanboy-annoyance", "Fanboy's Annoyances", "Annoyances", "https://secure.fanboy.co.nz/fanboy-annoyance.txt", "Cookie notices, in-page pop-ups and other annoyances.", false},
+	{"fanboy-social", "Fanboy's Social", "Annoyances", "https://secure.fanboy.co.nz/fanboy-social.txt", "Social media content.", false},
+	{"ublock-annoyances", "uBlock filters – Annoyances", "Annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances.min.txt", "Pop-ups, overlays, cookie notices, chat widgets.", false},
+	{"ublock-experimental", "uBlock filters – Experimental", "Ads", "https://ublockorigin.github.io/uAssets/filters/experimental.min.txt", "Filters on trial: they may break pages.", false},
+	{"adguard-mobile", "AdGuard Mobile Ads", "Ads", "https://filters.adtidy.org/extension/ublock/filters/11.txt", "Advertising seen on mobile sites.", false},
+	{"phishing", "Phishing URL blocklist", "Malware", "https://malware-filter.gitlab.io/phishing-filter/phishing-filter.txt", "Phishing sites.", false},
+	{"deu", "Germany: EasyList Germany", "Regions", "https://easylist.to/easylistgermany/easylistgermany.txt", "German-language advertising.", false},
+	{"fra", "France: AdGuard French", "Regions", "https://filters.adtidy.org/extension/ublock/filters/16.txt", "French-language advertising.", false},
+	{"spa", "Spain: EasyList Spanish", "Regions", "https://easylist-downloads.adblockplus.org/easylistspanish.txt", "Spanish-language advertising.", false},
+	{"ita", "Italy: EasyList Italy", "Regions", "https://easylist-downloads.adblockplus.org/easylistitaly.txt", "Italian-language advertising.", false},
+	{"nld", "Netherlands: AdGuard Dutch", "Regions", "https://filters.adtidy.org/extension/ublock/filters/8.txt", "Dutch-language advertising.", false},
+	{"rus", "Russia: RuAdList", "Regions", "https://raw.githubusercontent.com/easylist/ruadlist/master/RuAdList-uBO.txt", "Russian-language advertising.", false},
+	{"pol", "Poland: Polish filters", "Regions", "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt", "Polish-language advertising.", false},
+	{"jpn", "Japan: AdGuard Japanese", "Regions", "https://filters.adtidy.org/extension/ublock/filters/7.txt", "Japanese-language advertising.", false},
+	{"chn", "China: AdGuard Chinese", "Regions", "https://filters.adtidy.org/extension/ublock/filters/224.txt", "Chinese-language advertising.", false},
+	{"tur", "Turkey: AdGuard Turkish", "Regions", "https://filters.adtidy.org/extension/ublock/filters/13.txt", "Turkish-language advertising.", false},
+	{"ind", "India: IndianList", "Regions", "https://easylist-downloads.adblockplus.org/indianlist.txt", "Indian-language advertising.", false},
+	{"ukr", "Ukraine: AdGuard Ukrainian", "Regions", "https://filters.adtidy.org/extension/ublock/filters/23.txt", "Ukrainian-language advertising.", false},
+}
+
+make_dirs :: proc(path: string) { _ = os.make_directory_all_err(path) }
+
+@(private)
+entry_from_catalog :: proc(c: Catalog_Entry) -> List_Entry {
+	return List_Entry{id = strings.clone_or_empty(context.allocator, c.id), title = strings.clone_or_empty(context.allocator, c.title), group = strings.clone_or_empty(context.allocator, c.group), url = strings.clone_or_empty(context.allocator, c.url), description = strings.clone_or_empty(context.allocator, c.description), enabled = c.default_on}
+}
+
+@(private)
+list_entry_free :: proc(e: ^List_Entry) {
+	memory.allocator_free_string(context.allocator, e.id); memory.allocator_free_string(context.allocator, e.title); memory.allocator_free_string(context.allocator, e.group); memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.description)
+	memory.allocator_free_string(context.allocator, e.etag); memory.allocator_free_string(context.allocator, e.last_modified); memory.allocator_free_string(context.allocator, e.error)
+	e^ = {}
+}
+
+conf_destroy :: proc(c: ^Conf) {
+	for &l in collections.array_alloc_slice(&c.lists) { list_entry_free(&l) }
+	collections.array_alloc_destroy(&c.lists)
+	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
+	collections.map_alloc_destroy(&c.sites)
+	memory.allocator_free_string(context.allocator, c.my_filters)
+	c^ = {}
+}
+
+list_by_id :: proc(c: ^Conf, id: string) -> ^List_Entry {
+	for &l in collections.array_alloc_slice(&c.lists) { if l.id == id { return &l } }
+	return nil
+}
+
+// Adds the catalog's lists that the configuration does not know yet (new versions of the browser add lists).
+@(private)
+conf_defaults :: proc(c: ^Conf) {
+	if (c.sites.entries == nil) { c.sites = collections.map_alloc_make(context.allocator, string, Site_Flags, 0) }
+	for ce in CATALOG {
+		if list_by_id(c, ce.id) == nil { collections.array_alloc_append(&c.lists, entry_from_catalog(ce)) }
+	}
+}
+
+conf_path :: proc(b: ^Blocker) -> string {
+	return b.persist ? (strings.concatenate(context.temp_allocator, []string{b.dir, "/blocker.conf"}) or_else "") : ""
+}
+
+conf_load :: proc(b: ^Blocker) {
+	c := &b.conf
+	c.sites = collections.map_alloc_make(context.allocator, string, Site_Flags, 0)
+	conf_defaults(c)   // first: the file then updates the catalogue's entries
+	if p := conf_path(b); p != "" {
+		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, p); err == .None {
+			defer memory.allocator_free_slice(context.allocator, data)
+			conf_parse(b, string(data), false)
+		}
+	}
+	c.loaded = true
+}
+
+conf_save :: proc(b: ^Blocker) {
+	p := conf_path(b)
+	if p == "" { return }
+	text := conf_text(b, true)
+	defer memory.allocator_free_string(context.allocator, text)
+	host.profile_write(b.writer, p, text)
+}
+
+@(private)
+flags_text :: proc(f: Site_Flags) -> string {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	for fl in Site_Flag {
+		if fl in f {
+			if strings.builder_len(sb) > 0 { strings.allocator_builder_append_byte(&sb, ',') }
+			strings.allocator_builder_append_string(&sb, SITE_FLAG_NAMES[fl])
+		}
+	}
+	return strings.allocator_builder_to_string(&sb)
+}
+
+SITE_FLAG_NAMES := [Site_Flag]string{
+	.Off = "off", .No_Cosmetic = "no-cosmetic", .No_Scriptlets = "no-scriptlets", .Block_Fonts = "block-fonts", .Block_Media = "block-media",
+	.Hard = "hard", .Allow_Fonts = "allow-fonts", .Soft = "soft",
+}
+
+@(private)
+clean :: proc(s: string) -> string {
+	out, _ := strings.replace_all(context.temp_allocator, s, "\t", " ")
+	out, _ = strings.replace_all(context.temp_allocator, out, "\n", " ")
+	out, _ = strings.replace_all(context.temp_allocator, out, "\r", "")
+	return out
+}
+
+// The configuration as text. `with_state`: also what the updater learned (etags, dates, counts) and the totals; an
+// export for another machine leaves it out.
+conf_text :: proc(b: ^Blocker, with_state: bool) -> string {
+	c := &b.conf
+	sb := strings.allocator_builder_make(context.allocator)
+	strings.allocator_builder_append_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
+	strings.allocator_builder_append_string(&sb, "[lists]\n")
+	for l in collections.array_alloc_slice(&c.lists) {
+		fmt.printf_builder(&sb, "list\t%s\t%d\t%d\t%s\t%s", fmt.value(l.id), fmt.value(l.enabled ? 1 : 0), fmt.value(l.custom ? 1 : 0), fmt.value(clean(l.title)), fmt.value(clean(l.url)))
+		if with_state { fmt.printf_builder(&sb, "\t%s\t%s\t%d\t%d\t%d\t%d\t%d", fmt.value(clean(l.etag)), fmt.value(clean(l.last_modified)), fmt.value(l.updated), fmt.value(l.checked), fmt.value(l.rules), fmt.value(l.invalid), fmt.value(l.size)) }
+		strings.allocator_builder_append_byte(&sb, '\n')
+	}
+	strings.allocator_builder_append_string(&sb, "[sites]\n")
+	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value; if f != {} { fmt.printf_builder(&sb, "site\t%s\t%s\n", fmt.value(h), fmt.value(flags_text(f))) } }
+	strings.allocator_builder_append_string(&sb, "[rules]\n")
+	for r in dyn_sorted(&b.dyn) { fmt.printf_builder(&sb, "rule\t%s\t%s\t%s\t%s\n", fmt.value(r.src), fmt.value(r.dst), fmt.value(DYN_TYPE_NAMES[r.type]), fmt.value(r.action == .Block ? "block" : "allow")) }
+	if with_state {
+		strings.allocator_builder_append_string(&sb, "[state]\n")
+		fmt.printf_builder(&sb, "first_run\t%d\ntotals\t%d\t%d\t%d\t%d\t%d\t%d\n", fmt.value(c.first_run ? 1 : 0), fmt.value(b.totals.blocked), fmt.value(b.totals.allowed), fmt.value(b.totals.redirected), fmt.value(b.totals.rewritten), fmt.value(b.totals.pages), fmt.value(b.totals.since))
+	}
+	strings.allocator_builder_append_string(&sb, "[my-filters]\n")
+	strings.allocator_builder_append_string(&sb, c.my_filters)
+	if !strings.has_suffix(c.my_filters, "\n") && c.my_filters != "" { strings.allocator_builder_append_byte(&sb, '\n') }
+	return strings.allocator_builder_to_string(&sb)
+}
+
+// Reads configuration text. `replace`: what the text does not mention is reset (an import); else it is the file's load.
+// Returns the number of lines understood and ignored.
+conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ignored: int) {
+	c := &b.conf
+	section := ""
+	mine := strings.allocator_builder_make(context.temp_allocator)
+	seen_lists := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
+	if replace {
+		for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
+		collections.map_alloc_clear(&c.sites)
+		dyn_clear(&b.dyn)
+	}
+	rest := text
+	for len(rest) > 0 {
+		nl := strings.index_byte(rest, '\n')
+		line: string
+		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
+		line = strings.trim_right(line, "\r")
+		if section == "my-filters" { strings.allocator_builder_append_string(&mine, line); strings.allocator_builder_append_byte(&mine, '\n'); continue }
+		if line == "" || line[0] == '#' { continue }
+		if line[0] == '[' && strings.has_suffix(line, "]") { section = line[1:len(line) - 1]; continue }
+		f := strings.split_alloc(context.temp_allocator, line, "\t")
+		switch f[0] {
+		case "list":
+			if len(f) < 6 { ignored += 1; continue }
+			id := f[1]
+			l := list_by_id(c, id)
+			if l == nil {
+				if f[3] != "1" { ignored += 1; continue }   // a catalog list this version does not know
+				collections.array_alloc_append(&c.lists, List_Entry{id = strings.clone_or_empty(context.allocator, id), custom = true, group = strings.clone_or_empty(context.allocator, "Custom")})
+				l = &c.lists.data[c.lists.count - 1]
+			}
+			l.enabled = f[2] == "1"
+			if l.custom {
+				memory.allocator_free_string(context.allocator, l.title); l.title = strings.clone_or_empty(context.allocator, f[4])
+				memory.allocator_free_string(context.allocator, l.url); l.url = strings.clone_or_empty(context.allocator, f[5])
+			}
+			collections.map_alloc_set(&seen_lists, l.id, true)
+			if len(f) >= 13 {
+				memory.allocator_free_string(context.allocator, l.etag); l.etag = strings.clone_or_empty(context.allocator, f[6])
+				memory.allocator_free_string(context.allocator, l.last_modified); l.last_modified = strings.clone_or_empty(context.allocator, f[7])
+				l.updated, _ = strconv.parse_i64(f[8])
+				l.checked, _ = strconv.parse_i64(f[9])
+				l.rules, _ = strconv.parse_int(f[10])
+				l.invalid, _ = strconv.parse_int(f[11])
+				l.size, _ = strconv.parse_int(f[12])
+			}
+			understood += 1
+		case "site":
+			if len(f) < 3 { ignored += 1; continue }
+			flags := Site_Flags{}
+			for n in strings.split_alloc(context.temp_allocator, f[2], ",") {
+				for name, fl in SITE_FLAG_NAMES { if name == n { flags += {fl} } }
+			}
+			site_set_flags(b, f[1], flags)
+			understood += 1
+		case "rule":
+			if len(f) < 5 { ignored += 1; continue }
+			t, ok := dyn_type_from_name(f[3])
+			if !ok { ignored += 1; continue }
+			dyn_set(&b.dyn, f[1], f[2], t, f[4] == "block" ? .Block : .Allow)
+			understood += 1
+		case "first_run": c.first_run = len(f) > 1 && f[1] == "1"; understood += 1
+		case "totals":
+			if len(f) >= 7 {
+				v, _ := strconv.parse_u64(f[1]); b.totals.blocked = v
+				v, _ = strconv.parse_u64(f[2]); b.totals.allowed = v
+				v, _ = strconv.parse_u64(f[3]); b.totals.redirected = v
+				v, _ = strconv.parse_u64(f[4]); b.totals.rewritten = v
+				v, _ = strconv.parse_u64(f[5]); b.totals.pages = v
+				b.totals.since, _ = strconv.parse_i64(f[6])
+			}
+			understood += 1
+		case "version":
+		case: ignored += 1
+		}
+	}
+	if replace || strings.builder_len(mine) > 0 {
+		memory.allocator_free_string(context.allocator, c.my_filters)
+		c.my_filters = strings.clone_or_empty(context.allocator, strings.allocator_builder_to_string(&mine))
+	}
+	if replace {
+		// an import also decides which lists are on: the ones it names, and only those
+		for &l in collections.array_alloc_slice(&c.lists) { if !collections.map_alloc_get_or_zero(&seen_lists, l.id) && !l.custom { l.enabled = false } }
+	}
+	if b.totals.since == 0 { b.totals.since = unix_ms() / 1000 }
+	b.conf_ver += 1
+	return
+}
+
+site_set_flags :: proc(b: ^Blocker, host: string, flags: Site_Flags) {
+	c := &b.conf
+	h := base.ascii_lower(host)
+	if flags == {} {
+		if _, ok := collections.map_alloc_get(&c.sites, h); ok {
+			for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; if k == h { memory.allocator_free_string(context.allocator, k); break } }
+			collections.map_alloc_delete_key(&c.sites, h)
+		}
+	} else if _, ok := collections.map_alloc_get(&c.sites, h); ok {
+		collections.map_alloc_set(&c.sites, h, flags)
+	} else {
+		collections.map_alloc_set(&c.sites, strings.clone_or_empty(context.allocator, h), flags)
+	}
+	b.conf_ver += 1
+}
+
+// Switch one flag for a site (the panel's toggles).
+site_toggle :: proc(b: ^Blocker, host: string, flag: Site_Flag, on: bool) {
+	f := Site_Flags{}
+	if cur, ok := collections.map_alloc_get(&b.conf.sites, host); ok { f = cur }
+	if on { f += {flag} } else { f -= {flag} }
+	site_set_flags(b, host, f)
+	conf_save(b)
+	touch(b)
+}
+
+// The registrable domain a whitelist entry should use for a page (so that www.example.com and example.com share it).
+site_key :: proc(host: string) -> string { return adblock.registrable_domain(host) }
+
+// Custom list URL.
+list_add_custom :: proc(b: ^Blocker, title, url: string) -> ^List_Entry {
+	c := &b.conf
+	h := adblock.hash_str(url)
+	id := fmt.printf_alloc(context.allocator, "custom-%08x", fmt.value(h))
+	if l := list_by_id(c, id); l != nil { memory.allocator_free_string(context.allocator, id); l.enabled = true; return l }
+	collections.array_alloc_append(&c.lists, List_Entry{id = id, title = strings.clone_or_empty(context.allocator, title != "" ? title : url), group = strings.clone_or_empty(context.allocator, "Custom"), url = strings.clone_or_empty(context.allocator, url), enabled = true, custom = true})
+	return &c.lists.data[c.lists.count - 1]
+}
+
+list_remove :: proc(b: ^Blocker, id: string) {
+	c := &b.conf
+	for &l, i in collections.array_alloc_slice(&c.lists) {
+		if l.id == id && l.custom {
+			if b.persist { host.profile_remove(b.writer, list_path(b, l.id)) }
+			list_entry_free(&l)
+			collections.array_alloc_ordered_remove(&c.lists, i)
+			break
+		}
+	}
+}
+
+list_path :: proc(b: ^Blocker, id: string) -> string {
+	return (strings.concatenate(context.temp_allocator, []string{b.dir, "/lists/", id, ".txt"}) or_else "")
+}

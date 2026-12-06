@@ -1,0 +1,453 @@
+// `wrentool sweep`: real pages visited as a person does, each in a Wren of its own with a throwaway profile (headless, nothing takes the focus): loaded, scrolled, the developer tools
+// opened, a link followed, back, reload, opened again in a tab of its own and closed, loads cut short, then the browser closed. What it records is what a report needs: a crash and its report, a hang and
+// its stacks, an unclean end, what the standard error said, the time of each step. One visit at a time per site: `-Shard i -Shards n` splits the list between runs.
+#module capture
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+crash :: #import "trame:crash"
+#import "wb:remote/api"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/bench"
+#import "std:collections"
+fm_memory :: #import "std:memory"
+#import "std:threads"
+
+SWEEP_FLAGS :: "-Urls= -List= -OutDir= -Exe= -Shard= -Shards= -Pref= -CloseMs= -PingMs= -Keep -OneProcess -MemoryReports"
+SWEEP_OUT :: "build/sweep"
+SWEEP_SIZE :: [2]int{1280, 800}
+// A page may take this long to load; past it the visit goes on with what is there (slow is not a failure).
+SWEEP_LOAD_LIMIT :: 30 * time.Second
+// How long a loaded page may take to calm down, a link to take us somewhere, a step's frames to be drawn.
+SWEEP_SETTLE_LIMIT :: 4 * time.Second
+SWEEP_LINK_LIMIT :: 6 * time.Second
+// What a scrolled page gets to fetch what it shows late.
+SWEEP_DWELL_LIMIT :: 2 * time.Second
+SWEEP_FRAMES_LIMIT :: 10 * time.Second
+// The interface must answer within this, twice: else the process is hung.
+SWEEP_PING_MS :: 15_000
+// A load interrupted this long after it began: a tab closed, another navigation, reload and back on top of it.
+SWEEP_RACE_WAIT :: 300 * time.Millisecond
+SWEEP_SCROLLS :: 6
+SWEEP_NOTCHES :: 4.0
+SWEEP_FRAMES :: 3
+// What the standard error says when something went wrong.
+SWEEP_ALARMS :: []string{"memory: fatal", "panic", "assertion", "Assertion", "bounds", "leak", "bad free", "double free", "use-after", "AddressSanitizer", "ERROR: ", "fatal"}
+SWEEP_ALARM_LINES :: 6
+SWEEP_DEVTOOLS_PANELS :: []string{"console", "elements", "network"}
+SWEEP_LINE_MAX :: 200
+
+// A link a person may follow is on this site and on screen, signs no one in and starts no download. (Read through the channel, not by a script: the sites' Content-Security-Policy refuses eval.)
+SWEEP_LINKS_LOOKED_AT :: 300
+SWEEP_LINK_MIN_SIDE :: 4
+SWEEP_CHROME_HEIGHT :: 110
+SWEEP_LINK_SKIP :: []string{"login", "log-in", "logout", "signin", "sign-in", "signup", "sign-up", "register", "cart", "checkout", "subscri", "download", "account", ".zip", ".exe", ".pdf", ".dmg", ".msi"}
+
+Sweep_Step :: enum u8 { Start, Load, Settle, Scroll, Devtools, Link, Back, Reload, Tab, Race, Close }
+Sweep_Verdict :: enum u8 { Passed, Crash, Hang, Unclean, No_Start }
+
+SWEEP_STEP_NAMES := [Sweep_Step]string{.Start = "start", .Load = "load", .Settle = "settle", .Scroll = "scroll", .Devtools = "devtools", .Link = "link", .Back = "back", .Reload = "reload", .Tab = "tab", .Race = "race", .Close = "close"}
+SWEEP_VERDICT_NAMES := [Sweep_Verdict]string{.Passed = "passed", .Crash = "CRASH", .Hang = "HANG", .Unclean = "UNCLEAN", .No_Start = "NO-START"}
+
+// One page's visit: the step it is at, what each took, how it ended.
+Sweep_Visit :: struct {
+	url, slug:  string,
+	step:       Sweep_Step,
+	verdict:    Sweep_Verdict,
+	ms:         [Sweep_Step]int,
+	slow:       bit_set[Sweep_Step],   // ran out of its limit
+	link:       string,                // where the link went
+	note:       string,                // the first thing worth a look
+	js_errors:  int,
+	nodes:      int,
+	memory_mb:  int,
+	exit_code:  int,
+}
+
+// A run: what stays from page to page.
+Sweep_Run :: struct {
+	exe, out:  string,
+	prefs:     []string,
+	keep:      bool,   // the profile stays when a page passed too
+	memory_reports: bool,   // the biggest allocations after each page: <slug>.vmmap.txt
+	memory:    ^os.File,    // memory_<shard>.tsv
+	one:       bool,   // one Wren for every page, until it dies: what a long session does
+	close_ms:  int,    // how long a close may take (0: what api.finish gives; a sanitizer build needs more)
+	ping_ms:   int,    // how long the interface may take to answer, twice
+	wren:      bench.Wren,
+	running:   bool,
+	profile, stderr: string,
+}
+
+run_sweep :: proc(args: []string) -> int {
+	f, ok := tooling.parse_flags(args, SWEEP_FLAGS)
+	if !ok { return EXIT_USAGE }
+	urls := collections.array_alloc_make(context.allocator, string, 0)
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.array_alloc_append(&urls, strings.clone_or_empty(context.allocator, u)) } }
+	for list in tooling.flag_list(f, "-List") {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, list)
+		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(list))); return EXIT_USAGE }
+		for raw in strings.split_lines_alloc(context.allocator, string(data)) {
+			line := strings.trim_space(raw)
+			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&urls, sweep_address(line)) }
+		}
+	}
+	if urls.count == 0 { _ = os.write_standard_error("wrentool sweep -Urls a,b | -List file[,file] [-OutDir dir] [-Exe path] [-Shard i -Shards n] [-Pref a=b] [-Keep] [-OneProcess]\n"); return EXIT_USAGE }
+	r := Sweep_Run{exe = strings.clone_or_empty(context.allocator, tooling.flag(f, "-Exe", bench.WREN_EXE)), keep = tooling.flag_has(f, "-Keep"), memory_reports = tooling.flag_has(f, "-MemoryReports"), one = tooling.flag_has(f, "-OneProcess"), close_ms = tooling.flag_int(f, "-CloseMs", 0), ping_ms = tooling.flag_int(f, "-PingMs", SWEEP_PING_MS)}
+	if !os.path_exists(r.exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat)\n", fmt.value(r.exe))); return 1 }
+	out := tooling.flag(f, "-OutDir", SWEEP_OUT)
+	_ = os.make_directory_all_err(out)   // (before abs: on Linux it asks the system, for what exists)
+	r.out, _ = os.path_abs(context.allocator, out)
+	prefs := collections.array_alloc_make(context.allocator, string, 0)
+	collections.array_alloc_append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.array_alloc_append(&prefs, strings.clone_or_empty(context.allocator, p)) } }
+	r.prefs = collections.array_alloc_slice(&prefs)
+	shard, shards := tooling.flag_int(f, "-Shard", 0), max(tooling.flag_int(f, "-Shards", 1), 1)
+
+	summary, err := os.open(fmt.printf_alloc(context.temp_allocator, "%s/summary_%d.tsv", fmt.value(r.out), fmt.value(shard)), {.Write, .Create, .Trunc})
+	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write in %s\n", fmt.value(r.out))); return 1 }
+	defer os.close(summary)
+	_, _ = os.file_write_handle(summary, transmute([]u8)string("verdict\turl\tstep"))
+	for name in SWEEP_STEP_NAMES { _, _ = os.file_write_handle(summary, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%s_ms", fmt.value(name))) }
+	_, _ = os.file_write_handle(summary, transmute([]u8)string("\tslow\tjs_errors\tnodes\tmemory_mb\texit\tlink\tnote\n"))
+	memory, merr := os.open(fmt.printf_alloc(context.temp_allocator, "%s/memory_%d.tsv", fmt.value(r.out), fmt.value(shard)), {.Write, .Create, .Trunc})
+	if merr != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write in %s\n", fmt.value(r.out))); return 1 }
+	defer os.close(memory)
+	_, _ = os.file_write_handle(memory, transmute([]u8)string("url\tprivate\tworking_set\theap_used\theap_committed\tvm_rw\tvm_exec\twasm_modules\twasm_code\tinstances\tjs_cache\timages\timage_mb\tfonts\thttp_resident\tgpu_images\tgpu_glyphs\tgpu_targets\tgpu_outlines\tpictures\tpages\tkept_pages\tkept\tthreads\n"))
+	r.memory = memory
+
+	failed, pages := 0, 0
+	for url, i in collections.array_alloc_slice(&urls) {
+		if i % shards != shard { continue }
+		v := Sweep_Visit{url = url, slug = compare_slug(url)}
+		sweep_visit(&r, &v)
+		pages += 1
+		if v.verdict != .Passed { failed += 1 }
+		sweep_write(summary, &v)
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-9s %-60s %-8s load %6d ms  %s\n", fmt.value(SWEEP_VERDICT_NAMES[v.verdict]), fmt.value(url), fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(v.ms[.Load]), fmt.value(v.note)))
+		fm_memory.allocator_free_all(context.temp_allocator)
+	}
+	if r.running {
+		v := Sweep_Visit{url = "(the end of the session)", slug = "session_end"}
+		sweep_close(&r, &v)
+		sweep_write(summary, &v)
+		if v.verdict != .Passed { failed += 1 }
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d pages, %d with a failure: %s/summary_%d.tsv\n", fmt.value(pages), fmt.value(failed), fmt.value(r.out), fmt.value(shard)))
+	return failed > 0 ? 1 : 0
+}
+
+// A line of a list: an address, or a file of this repository (tools/sweep_local.txt: no network).
+@(private = "file")
+sweep_address :: proc(line: string) -> string {
+	if strings.contains(line, "://") { return line }
+	path, _ := os.path_abs(context.allocator, line)
+	path, _ = strings.replace_all(context.allocator, path, "\\", "/")
+	return (strings.concatenate(context.allocator, []string{"file://", strings.has_prefix(path, "/") ? "" : "/", path}) or_else "")
+}
+
+@(private = "file")
+sweep_write :: proc(out: ^os.File, v: ^Sweep_Visit) {
+	_, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s\t%s\t%s", fmt.value(SWEEP_VERDICT_NAMES[v.verdict]), fmt.value(v.url), fmt.value(SWEEP_STEP_NAMES[v.step])))
+	for ms in v.ms { _, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%d", fmt.value(ms))) }
+	_, _ = os.file_write_handle(out, transmute([]u8)string("\t"))
+	for s in Sweep_Step { if s in v.slow { _, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s ", fmt.value(SWEEP_STEP_NAMES[s]))) } }
+	_, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%d\t%d\t%d\t%d\t%s\t%s\n", fmt.value(v.js_errors), fmt.value(v.nodes), fmt.value(v.memory_mb), fmt.value(v.exit_code), fmt.value(v.link), fmt.value(v.note)))
+}
+
+// Every step of a page, one after the other, as long as the browser lives and answers.
+@(private = "file")
+sweep_visit :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	if !sweep_start(r, v) { return }
+	for step in Sweep_Step.Load ..= Sweep_Step.Race {
+		v.step = step
+		at := os.tick_now()
+		sweep_do(r, v, step)
+		v.ms[step] = int(time.duration_milliseconds(os.tick_since(at)))
+		if !sweep_alive(r, v) { return }
+	}
+	sweep_measure(r, v)
+	if !r.one { sweep_close(r, v) }
+}
+
+@(private = "file")
+sweep_start :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) -> bool {
+	if r.running { return true }
+	v.step = .Start
+	at := os.tick_now()
+	r.profile = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/profile_%s", fmt.value(r.out), fmt.value(v.slug)))
+	r.stderr = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s.stderr.txt", fmt.value(r.out), fmt.value(v.slug)))
+	base.remove_tree(r.profile)
+	r.wren = {}
+	if !bench.start(&r.wren, {exe = r.exe, profile = r.profile, window = .Headless, size = SWEEP_SIZE, prefs = r.prefs, stderr = r.stderr, no_url = false}) {
+		v.verdict, v.note = .No_Start, "it did not start"
+		return false
+	}
+	r.running = true
+	v.ms[.Start] = int(time.duration_milliseconds(os.tick_since(at)))
+	return true
+}
+
+@(private = "file")
+sweep_do :: proc(r: ^Sweep_Run, v: ^Sweep_Visit, step: Sweep_Step) {
+	s := &r.wren.session
+	#partial switch step {
+	case .Load:   sweep_limit(v, step, api.navigate(s, v.url, .Load, SWEEP_LOAD_LIMIT))
+	case .Settle: _ = api.wait_quiet(s, deadline = SWEEP_SETTLE_LIMIT)   // (at the least browser.remote.quiet_ms; a page with a timer takes the limit: it is no part of its load)
+	case .Scroll:
+		for _ in 0 ..< SWEEP_SCROLLS {
+			if api.scroll(s, SWEEP_NOTCHES) != .None { break }
+			_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+		}
+		_ = api.wait_quiet(s, deadline = SWEEP_DWELL_LIMIT)
+		_ = api.key(s, "End")
+		_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+		_ = api.key(s, "Home")
+		_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+	case .Devtools:
+		for panel in SWEEP_DEVTOOLS_PANELS {
+			_ = api.open_devtools(s, panel)
+			_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+		}
+		_ = api.run_command(s, "view.devtools")
+		_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+	case .Link:   sweep_follow_link(r, v)
+	case .Back:   sweep_limit(v, step, api.go_back(s, .Load, SWEEP_LOAD_LIMIT))
+	case .Reload: sweep_limit(v, step, api.reload(s, .Load, deadline = SWEEP_LOAD_LIMIT))
+	case .Tab:
+		id, e := api.new_tab(s, v.url, .Load, deadline = SWEEP_LOAD_LIMIT)
+		sweep_limit(v, step, e)
+		if id != 0 {
+			_ = api.scroll(s, SWEEP_NOTCHES)
+			_ = api.close_tab(s, id)
+		}
+	case .Race:
+		if id, e := api.new_tab(s, v.url, .None); e == .None {
+			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			_ = api.close_tab(s, id)
+		}
+		if id, e := api.new_tab(s, v.url, .None); e == .None {
+			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			_ = api.navigate(s, "about:blank", .None)
+			_ = api.go_back(s, .None)
+			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			_ = api.reload(s, .None)
+			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			_ = api.close_tab(s, id)
+		}
+	}
+}
+
+@(private = "file")
+sweep_limit :: proc(v: ^Sweep_Visit, step: Sweep_Step, e: api.Error) {
+	if e == .Timeout { v.slow += {step} }
+}
+
+// The address of the tab shown.
+@(private = "file")
+sweep_location :: proc(s: ^api.Session) -> string {
+	list, e := api.targets(s)
+	if e != .None { return "" }
+	for tab in list.tabs { if tab.active { return tab.url } }
+	return ""
+}
+
+// The first link of the page, as sweep's comment above says: where to click it, its address.
+@(private = "file")
+sweep_pick_link :: proc(s: ^api.Session, here: string) -> (at: api.Point, address: string, ok: bool) {
+	scheme := strings.index_string(here, "://")
+	if scheme < 0 { return }
+	path := strings.index_byte(here[scheme + 3:], '/')
+	origin := path < 0 ? here : here[:scheme + 3 + path]
+	links, e := api.query_all(s, "a[href]", SWEEP_LINKS_LOOKED_AT)
+	if e != .None { return }
+	next_link: for n in links.nodes {
+		b := n.box
+		if !n.has_box || b.w < SWEEP_LINK_MIN_SIDE || b.h < SWEEP_LINK_MIN_SIDE || b.x < 0 || b.y < 0 || b.x + b.w / 2 >= f64(SWEEP_SIZE.x) || b.y + b.h / 2 >= f64(SWEEP_SIZE.y - SWEEP_CHROME_HEIGHT) { continue }
+		at_href := strings.index_string(n.outer_html, `href="`)
+		if at_href < 0 { continue }
+		rest := n.outer_html[at_href + len(`href="`):]
+		end := strings.index_byte(rest, '"')
+		if end <= 0 { continue }
+		href := rest[:end]
+		for word in SWEEP_LINK_SKIP { if strings.contains(strings.to_lower_alloc(context.temp_allocator, href), word) { continue next_link } }
+		switch {
+		case strings.has_prefix(href, origin): address = href
+		case strings.has_prefix(href, "/") && !strings.has_prefix(href, "//"): address = (strings.concatenate(context.temp_allocator, []string{origin, href}) or_else "")
+		case !strings.contains(href, ":") && !strings.has_prefix(href, "#") && !strings.has_prefix(href, "//"): address = (strings.concatenate(context.temp_allocator, []string{origin, "/", href}) or_else "")
+		case: continue
+		}
+		if strings.has_prefix(address, here) { continue }   // (this page, or a fragment of it)
+		return {b.x + b.w / 2, b.y + b.h / 2}, address, true
+	}
+	return
+}
+
+// A click on a link of the page; when that goes nowhere (something covers it, a script takes it), the address.
+@(private = "file")
+sweep_follow_link :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	s := &r.wren.session
+	before := sweep_location(s)
+	at, address, ok := sweep_pick_link(s, before)
+	if !ok { return }
+	v.link = strings.clone_or_empty(context.allocator, address)
+	_ = api.click_at(s, at)
+	moved := api.wait_until(s, before, proc(s: ^api.Session, before: string) -> bool { now := sweep_location(s); return now != "" && now != before }, "the link", SWEEP_LINK_LIMIT)
+	if !moved { sweep_limit(v, .Link, api.navigate(s, address, .Load, SWEEP_LOAD_LIMIT)); return }
+	sweep_limit(v, .Link, api.wait_load(s, SWEEP_LOAD_LIMIT))
+	_ = api.wait_quiet(s, deadline = SWEEP_DWELL_LIMIT)
+}
+
+// Whether the process goes on and its interface answers. When not, the visit says why and what it left.
+@(private = "file")
+sweep_alive :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) -> bool {
+	s := &r.wren.session
+	l := &r.wren.launched
+	if !api.process_alive(&l.process) {
+		sweep_died(r, v)
+		return false
+	}
+	limit := s.timeout_ms
+	defer s.timeout_ms = limit
+	s.timeout_ms = r.ping_ms
+	_, e := api.ping(s)
+	if e == .Timeout { _, e = api.ping(s) }
+	if e == .None { return true }
+	// (a channel that closes is a process that ends: its crash report is being written)
+	if e == .Closed { api.process_wait(&l.process, r.ping_ms) }
+	if !api.process_alive(&l.process) {
+		sweep_died(r, v)
+		return false
+	}
+	v.verdict, v.note = .Hang, strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "no answer after %s (%d)", fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(int(e))))
+	if text, ok := api.process_stacks(l.pid); ok { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.stacks.txt", fmt.value(r.out), fmt.value(v.slug)), transmute([]byte)text) }
+	v.exit_code, _ = api.finish(s, l, false)
+	r.running = false
+	sweep_leftovers(r, v)
+	return false
+}
+
+@(private = "file")
+sweep_died :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	v.verdict = .Crash
+	v.exit_code, _ = api.finish(&r.wren.session, &r.wren.launched, false)
+	r.running = false
+	v.note = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "it ended during %s (exit %d)", fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(v.exit_code)))
+	sweep_leftovers(r, v)
+}
+
+// What the last moments of a page say about it: read before the browser goes.
+@(private = "file")
+sweep_measure :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	s := &r.wren.session
+	if lines, e := api.console(s); e == .None {
+		said := strings.allocator_builder_make(context.temp_allocator)
+		for l in lines {
+			if l.level != "error" { continue }
+			v.js_errors += 1
+			fmt.printf_builder(&said, "%v\n", fmt.value(l.text))
+		}
+		if v.js_errors > 0 { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.errors.txt", fmt.value(r.out), fmt.value(v.slug)), transmute([]byte)strings.allocator_builder_to_string(&said)) }
+	}
+	if st, e := api.stats(s); e == .None {
+		v.nodes, v.memory_mb = st.nodes, st.private_bytes >> 20
+		sweep_memory_row(r, v.url, st)
+	}
+	if !r.memory_reports { return }
+	_ = api.memory_report(s, fmt.printf_alloc(context.temp_allocator, "%s/%s.vmmap.txt", fmt.value(r.out), fmt.value(v.slug)))
+	_ = api.memory_trim(s)
+	_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
+	if st, e := api.stats(s); e == .None { sweep_memory_row(r, fmt.printf_alloc(context.temp_allocator, "%s (trimmed)", fmt.value(v.url)), st) }
+	_ = api.memory_report(s, fmt.printf_alloc(context.temp_allocator, "%s/%s.trimmed.vmmap.txt", fmt.value(r.out), fmt.value(v.slug)))
+}
+
+// Where the private bytes are after each page: memory_<shard>.tsv beside the summary.
+@(private = "file")
+sweep_memory_row :: proc(r: ^Sweep_Run, url: string, st: api.Stats) {
+	m := st.memory
+	_, _ = os.file_write_handle(r.memory, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", fmt.value(url), fmt.value(st.private_bytes >> 20), fmt.value(st.working_set_bytes >> 20), fmt.value(m.heap_allocated >> 20), fmt.value(m.heap_committed >> 20), fmt.value(m.vm_rw >> 20), fmt.value(m.vm_exec >> 20), fmt.value(m.wasm_modules), fmt.value(m.wasm_code_bytes >> 20), fmt.value(m.wasm_instances), fmt.value(m.js_cache_bytes >> 20), fmt.value(m.image_entries), fmt.value(m.image_bytes >> 20), fmt.value(m.font_bytes >> 20), fmt.value(m.http_resident_bytes >> 20), fmt.value(m.gpu_images >> 20), fmt.value(m.gpu_glyphs >> 20), fmt.value(m.gpu_targets >> 20), fmt.value(m.gpu_outlines >> 20), fmt.value(m.pictures_bytes >> 20), fmt.value(m.pages_bytes >> 20), fmt.value(m.bfcache_bytes >> 20), fmt.value(st.bfcache.cached), fmt.value(st.threads)))
+}
+
+@(private = "file")
+sweep_close :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	v.step = .Close
+	at := os.tick_now()
+	forced: bool
+	if r.close_ms > 0 && api.browser_close(&r.wren.session) == .None { api.process_wait(&r.wren.launched.process, r.close_ms) }
+	v.exit_code, forced = api.finish(&r.wren.session, &r.wren.launched, true)
+	v.ms[.Close] = int(time.duration_milliseconds(os.tick_since(at)))
+	r.running = false
+	session_left := crash_session_left(fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(r.profile)))
+	switch {
+	case forced:           v.verdict, v.note = .Hang, "it had to be killed at the close"
+	case v.exit_code != 0: v.verdict, v.note = .Crash, strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "exit %d at the close", fmt.value(v.exit_code)))
+	case session_left:     v.verdict, v.note = .Unclean, "a session left behind (a watchdog's exit)"
+	}
+	sweep_leftovers(r, v)
+}
+
+// The crash report, the shutdown log and the alarming lines of the standard error are kept beside the summary; a profile with nothing to say goes.
+@(private = "file")
+sweep_leftovers :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
+	if infos, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(r.profile))); err == .None {
+		for fi in infos {
+			if !crash_report_name(fi.name) { continue }   // (a session that runs and clean-end.txt are no report)
+			if v.verdict == .Passed { v.verdict = .Crash }
+			if data, re := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fi.fullpath); re == .None { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.%s", fmt.value(r.out), fmt.value(v.slug), fmt.value(fi.name)), data) }
+		}
+	}
+	if data, re := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/shutdown.log", fmt.value(r.profile))); re == .None {
+		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.shutdown.log", fmt.value(r.out), fmt.value(v.slug)), data)
+		if v.note == "" { v.note = "slow close: see its shutdown.log" }
+	}
+	alarms := sweep_alarms(r.stderr)
+	if alarms != "" {
+		if v.note == "" { v.note = strings.clone_or_empty(context.allocator, alarms) }
+		if v.verdict == .Passed { v.verdict = .Unclean }
+	}
+	if v.verdict == .Passed && !r.keep { _ = os.remove(r.stderr) }
+	if !r.keep { base.remove_tree(r.profile) }
+}
+
+// The first lines of a standard error that sound the alarm, on one line.
+@(private = "file")
+sweep_alarms :: proc(path: string) -> string {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	if err != .None { return "" }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	count := 0
+	for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		for word in SWEEP_ALARMS {
+			if !strings.contains(line, word) { continue }
+			strings.allocator_builder_append_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
+			strings.allocator_builder_append_string(&b, " | ")
+			count += 1
+			break
+		}
+		if count == SWEEP_ALARM_LINES { break }
+	}
+	return strings.allocator_builder_to_string(&b)
+}
+
+// A file of the crash folder that a visit keeps: every text but the toolkit's own bookkeeping, a session that runs
+// (session-<pid>.txt) and the time of the last clean end (clean-end.txt).
+@(private = "file")
+crash_report_name :: proc(name: string) -> bool {
+	if !strings.has_suffix(name, crash.REPORT_EXTENSION) || name == crash.CLEAN_END_FILE { return false }
+	return !strings.has_prefix(name, crash.SESSION_PREFIX)
+}
+
+// A session file left in the crash folder: the process ended without its end_session (a watchdog's exit).
+@(private = "file")
+crash_session_left :: proc(dir: string) -> bool {
+	infos, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	if err != .None { return false }
+	for fi in infos {
+		if strings.has_prefix(fi.name, crash.SESSION_PREFIX) && strings.has_suffix(fi.name, crash.REPORT_EXTENSION) { return true }
+	}
+	return false
+}

@@ -1,0 +1,84 @@
+#module fetch
+
+#import "std:strings"
+#import "wb:base"
+#import "wb:url"
+#import "std:os"
+
+// Parses a Referrer-Policy header / meta value: a comma separated list; the last recognised token wins.
+parse_referrer_policy :: proc(value: string) -> Referrer_Policy {
+	result := Referrer_Policy.Default
+	for tok in strings.split_alloc(context.temp_allocator, value, ",") {
+		t := strings.trim_space(tok)
+		switch {
+		case base.ascii_equal_fold(t, "no-referrer"):                       result = .No_Referrer
+		case base.ascii_equal_fold(t, "no-referrer-when-downgrade"):        result = .No_Referrer_When_Downgrade
+		case base.ascii_equal_fold(t, "same-origin"):                       result = .Same_Origin
+		case base.ascii_equal_fold(t, "origin"):                            result = .Origin
+		case base.ascii_equal_fold(t, "strict-origin"):                     result = .Strict_Origin
+		case base.ascii_equal_fold(t, "origin-when-cross-origin"):          result = .Origin_When_Cross_Origin
+		case base.ascii_equal_fold(t, "strict-origin-when-cross-origin"):   result = .Strict_Origin_When_Cross_Origin
+		case base.ascii_equal_fold(t, "unsafe-url"):                        result = .Unsafe_Url
+		}
+	}
+	return result
+}
+
+// The value of the Referer header for a request from `source` (the document URL) to `target`, or ok = false for none.
+// Referrer Policy §8.3, "determine request's referrer".
+determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max_length: int, allocator: Allocator = context.allocator) -> (value: string, ok: bool) {
+	if source.scheme != "http" && source.scheme != "https" { return "", false }   // file:, about:, data:, opaque origins
+	if source.host_kind == .None { return "", false }
+
+	// the referrer URL: no credentials, no fragment
+	stripped := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&stripped, source.scheme)
+	strings.allocator_builder_append_string(&stripped, "://")
+	strings.allocator_builder_append_string(&stripped, source.host)
+	if source.port >= 0 { strings.allocator_builder_append_byte(&stripped, ':'); strings.allocator_builder_append_int(&stripped, i64(source.port)) }
+	strings.allocator_builder_append_string(&stripped, source.path)
+	if source.has_query { strings.allocator_builder_append_byte(&stripped, '?'); strings.allocator_builder_append_string(&stripped, source.query) }
+	full := strings.allocator_builder_to_string(&stripped)
+
+	origin_only := (strings.concatenate(context.temp_allocator, []string{source.scheme, "://", source.host, source.port >= 0 ? ":" : "",
+		source.port >= 0 ? port_to_string(source.port) : "", "/"}) or_else "")
+	if len(full) > max_length { full = origin_only }
+
+	src_origin := url.origin_of(source, context.temp_allocator)
+	dst_origin := url.origin_of(target, context.temp_allocator)
+	same := url.same_origin(src_origin, dst_origin)
+	downgrade := url.is_potentially_trustworthy(source) && !url.is_potentially_trustworthy(target)
+
+	pick :: proc(s: string, allocator: Allocator = context.allocator) -> (string, bool) { return strings.clone_or_empty(allocator, s), true }
+
+	eff := policy
+	if eff == .Default { eff = .Strict_Origin_When_Cross_Origin }
+	switch eff {
+	case .No_Referrer, .Default: return "", false
+	case .Unsafe_Url:            return pick(full, allocator)
+	case .Origin:                return pick(origin_only, allocator)
+	case .No_Referrer_When_Downgrade:
+		if downgrade { return "", false }
+		return pick(full, allocator)
+	case .Same_Origin:
+		if !same { return "", false }
+		return pick(full, allocator)
+	case .Strict_Origin:
+		if downgrade { return "", false }
+		return pick(origin_only, allocator)
+	case .Origin_When_Cross_Origin:
+		return pick(same ? full : origin_only, allocator)
+	case .Strict_Origin_When_Cross_Origin:
+		if same { return pick(full, allocator) }
+		if downgrade { return "", false }
+		return pick(origin_only, allocator)
+	}
+	return "", false
+}
+
+@(private)
+port_to_string :: proc(p: int) -> string {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_int(&sb, i64(p))
+	return strings.allocator_builder_to_string(&sb)
+}

@@ -1,0 +1,1222 @@
+#module browser
+
+// The artistic new tab: when browser.newtab.art.enabled is on, a new tab shows a public-domain / freely licensed
+// painting, filling the window behind the address bar and the start page's shortcuts, with a discreet caption (title,
+// artist, date, museum, a link to the record) and two small buttons (another painting, open the record). It follows
+// Google Arts & Culture's "art new tab" idea, but every piece runs natively here: the engine renders the page, the
+// shell downloads and caches the images.
+//
+// Nothing reaches the network while the option is off, or while the loader is held offline. With it on, the first listing is asked
+// for a moment after the start (ART_WARMUP_MS), so that the first new tab already has a painting; the task stops after
+// browser.newtab.art.idle_minutes with no art new tab. From then on a background task keeps a sliding window of about
+// browser.newtab.art.window images ready in a dedicated folder of the profile's temporary area, each with a JSON file of
+// its metadata. A shown image is replaced by a fresh one, so the window always holds that many unseen paintings; the
+// last browser.newtab.art.window picks are remembered so the same painting does not come back at once. The downloader is
+// courteous: one request at a time per host, an honest User-Agent (Wren/<version>), exponential backoff on 429 / 403 /
+// network error, and it validates every answer (image MIME, a size cap, a decode with the shared decoder, a sane aspect
+// ratio and a minimum width for full-screen use) before keeping it. What it keeps is sized for a screen, not for print: the
+// decoder reduces the painting to browser.newtab.art.short_side_px and a worker encodes it as JPEG, so showing one costs a
+// small read and a decode at its size, in the page's own loader (newtab_art_page.odin); the 8 MB a museum serves cost that
+// once, in the background. The disk holds what was not seen yet: a shown painting goes, and the first scan of a session
+// (art_scan) takes the rest back, so a first new tab has one at once, and removes everything else in the folder. The task
+// stops after a spell with no art new tab open (inactivity) and resumes on the next one.
+//
+// "Smart": it prefers an image whose orientation suits the window (a tall portrait is avoided on a wide screen, or shown
+// over a blurred fill of itself), it pre-fetches the next while the current one is on screen, and it downloads nothing
+// on a limited / offline connection.
+//
+// Sources (browser.newtab.art.sources, a comma list, replaceable): "cleveland" (Cleveland Museum of Art Open Access, CC0
+// paintings) and "commons" (Wikimedia Commons, Google Art Project works and featured paintings; only freely licensed
+// files, with attribution shown). Google Arts & Culture itself has no public API and is not used. See docs/newtab-art.md.
+//
+// Privacy: the only requests made are the source's listing API and the image files themselves; nothing about the user is
+// sent, no identifier, no referrer to a third party. The images and their metadata live in the profile's temporary
+// folder and are cleared with "Clear browsing data".
+
+#import "base:runtime"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+rand :: #import "std:random"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+config :: #import "trame:config"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:images"
+#import "wb:url"
+#import "std:collections"
+#import "std:memory"
+
+// What a kept painting's JSON says it is: a file of another format (the print-sized originals of before) goes at the scan.
+ART_CACHE_FORMAT :: 1
+// A painting that needed no reduction and is at most this large is kept as it came: encoding it again would lose more than it saves.
+ART_KEEP_AS_IS_BYTES :: 1 << 20
+// Behind every image of a page: this work has no one waiting.
+ART_DECODE_PRIORITY :: -1
+
+////////////////////////////////
+// Preferences
+
+ART_PREFS := [14]config.Def{
+	{name = "browser.newtab.art.enabled", kind = .Bool, default = {b = false},
+		description = "Show a random public-domain painting on a new tab (the start page's shortcuts and the address bar stay over it). Off by default. No network request is ever made for it until the first art new tab is opened, and none at all while it is off. The images come from the sources named by browser.newtab.art.sources and are kept only in this profile's temporary folder; nothing about you is sent."},
+	{name = "browser.newtab.art.sources", kind = .String, default = {s = "cleveland,commons"},
+		description = "Where the paintings come from, a comma list tried in turn: cleveland (Cleveland Museum of Art Open Access, CC0 paintings), commons (Wikimedia Commons: Google Art Project works and featured paintings, only freely licensed files, with attribution shown). Google Arts & Culture has no public API and is not used."},
+	{name = "browser.newtab.art.window", kind = .Int, default = {i = 20}, bounded = true, min = 1, max = 200,
+		description = "How many paintings are kept downloaded and ready ahead of time (a sliding window: a shown one is replaced by a fresh one). Larger means more variety at once and more data downloaded and cached."},
+	{name = "browser.newtab.art.max_cache_mb", kind = .Int, default = {i = 128}, bounded = true, min = 8, max = 8192, value_kind = .Size, unit = .Mebibyte,
+		description = "Most disk the cached paintings and their metadata take in the profile's temporary folder. The oldest files are purged first past this."},
+	{name = "browser.newtab.art.refresh_hours", kind = .Float, default = {f = 12}, bounded = true, min = 0, max = 720, value_kind = .Duration, unit = .Hour,
+		description = "A kept painting older than this is refreshed (fetched again from its source listing) so the window does not go stale. 0: never refresh on age alone."},
+	{name = "browser.newtab.art.show_caption", kind = .Bool, default = {b = true},
+		description = "Show the discreet caption at the bottom of the art new tab: the painting's title, artist, date, museum and a link to its record."},
+	{name = "browser.newtab.art.offline_fallback", kind = .Bool, default = {b = true},
+		description = "When no painting could be downloaded yet (offline, or the sources did not answer), show an elegant gradient with the caption instead of the plain start page, so the art new tab never looks broken."},
+	{name = "browser.newtab.art.min_width_px", kind = .Int, default = {i = 1280}, bounded = true, min = 320, max = 16384, value_kind = .Length,
+		description = "Smallest width (in image pixels) a painting may have to be kept: below it looks soft filling a screen. Images narrower than this are refused."},
+	{name = "browser.newtab.art.max_image_bytes", kind = .Int, default = {i = 8 << 20}, bounded = true, min = 64 << 10, max = 128 << 20, value_kind = .Size,
+		description = "Largest image file downloaded for one painting. A larger answer is refused."},
+	{name = "browser.newtab.art.short_side_px", kind = .Int, default = {i = 1600}, bounded = true, min = 320, max = 16384, value_kind = .Length,
+		description = "A painting is kept with its shorter side at most this long, enough to fill a 2560 x 1440 window: a larger one is reduced and encoded as JPEG when it arrives, so that a new tab reads and decodes little. Raise it for a larger screen."},
+	{name = "browser.newtab.art.jpeg_quality", kind = .Float, default = {f = 0.82}, bounded = true, min = 0.1, max = 1,
+		description = "Quality of the JPEG a painting is kept as when it is reduced, from 0.1 to 1: higher is finer and takes more disk."},
+	{name = "browser.newtab.art.idle_minutes", kind = .Float, default = {f = 30}, bounded = true, min = 0, max = 1440, value_kind = .Duration, unit = .Minute,
+		description = "The background task stops after this long with no art new tab shown, and resumes at the next one, so an idle window downloads nothing. 0: never stop on its own."},
+	{name = "browser.newtab.art.backoff_base_ms", kind = .Int, default = {i = 2000}, bounded = true, min = 100, max = 600_000, value_kind = .Duration,
+		description = "First wait after a source or image request fails (429 / 403 / network): it doubles on each further failure up to browser.newtab.art.backoff_max_ms, so a server under load is not hammered."},
+	{name = "browser.newtab.art.backoff_max_ms", kind = .Int, default = {i = 300_000}, bounded = true, min = 1000, max = 3_600_000, value_kind = .Duration,
+		description = "Longest wait between retries after repeated failures (browser.newtab.art.backoff_base_ms doubles up to here)."},
+}
+
+register_newtab_art_prefs :: proc(p: ^config.Prefs) { config.register(p, ART_PREFS[:]) }
+
+Art_Settings :: struct {
+	enabled:         bool,
+	sources:         string,   // owned: the comma list
+	window:          int,
+	max_cache_bytes: i64,
+	refresh_ms:      f64,      // 0 = never on age
+	show_caption:    bool,
+	offline_fallback: bool,
+	min_width_px:    int,
+	max_image_bytes: int,
+	short_side_px:   int,
+	jpeg_quality:    f32,
+	idle_ms:         f64,      // 0 = never stop
+	backoff_base_ms: i64,
+	backoff_max_ms:  i64,
+}
+
+art_settings_from_prefs :: proc(p: ^config.Prefs) -> Art_Settings {
+	return Art_Settings{
+		enabled = config.bool_of(p, "browser.newtab.art.enabled"),
+		sources = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.newtab.art.sources")),
+		window = int(config.int_of(p, "browser.newtab.art.window")),
+		max_cache_bytes = config.int_of(p, "browser.newtab.art.max_cache_mb") * (1 << 20),
+		refresh_ms = config.float_of(p, "browser.newtab.art.refresh_hours") * 3_600_000,
+		show_caption = config.bool_of(p, "browser.newtab.art.show_caption"),
+		offline_fallback = config.bool_of(p, "browser.newtab.art.offline_fallback"),
+		min_width_px = int(config.int_of(p, "browser.newtab.art.min_width_px")),
+		max_image_bytes = int(config.int_of(p, "browser.newtab.art.max_image_bytes")),
+		short_side_px = int(config.int_of(p, "browser.newtab.art.short_side_px")),
+		jpeg_quality = f32(config.float_of(p, "browser.newtab.art.jpeg_quality")),
+		idle_ms = config.float_of(p, "browser.newtab.art.idle_minutes") * MS_PER_MINUTE,
+		backoff_base_ms = config.int_of(p, "browser.newtab.art.backoff_base_ms"),
+		backoff_max_ms = config.int_of(p, "browser.newtab.art.backoff_max_ms"),
+	}
+}
+
+art_settings_destroy :: proc(s: ^Art_Settings) {
+	memory.allocator_free_string(context.allocator, s.sources)
+	s^ = {}
+}
+
+////////////////////////////////
+// A cached painting
+
+// One painting ready to show: the bytes on disk and the facts the caption needs. Every string is owned. Its JSON file is this
+// structure, with the image's name for `file`.
+Art_Item :: struct {
+	format:    int,      // ART_CACHE_FORMAT
+	id:        string,   // stable, source-prefixed ("cleveland:123", "commons:File:x.jpg"): the cache file's stem, dedup key
+	file:      string,   // absolute path of the image file in the cache folder
+	source:    string,   // "cleveland" / "commons"
+	title:     string,
+	artist:    string,
+	date:      string,   // the work's date ("1889", "c. 1510"), free text
+	museum:    string,
+	record:    string,   // the web page of the painting's record (opened by "open the record")
+	license:   string,   // "CC0", "Public domain", "CC BY-SA 4.0", ...
+	width:     int,       // image pixels of the file
+	height:    int,
+	bytes:     i64,       // size of the file
+	fetched:   i64,       // unix seconds when written
+}
+
+art_item_destroy :: proc(it: ^Art_Item) {
+	memory.allocator_free_string(context.allocator, it.id); memory.allocator_free_string(context.allocator, it.file); memory.allocator_free_string(context.allocator, it.source); memory.allocator_free_string(context.allocator, it.title); memory.allocator_free_string(context.allocator, it.artist)
+	memory.allocator_free_string(context.allocator, it.date); memory.allocator_free_string(context.allocator, it.museum); memory.allocator_free_string(context.allocator, it.record); memory.allocator_free_string(context.allocator, it.license)
+	it^ = {}
+}
+
+////////////////////////////////
+// State
+
+Art_Phase :: enum u8 {
+	Idle,        // not started, or stopped after inactivity
+	Listing,     // fetching a source's listing
+	Downloading, // fetching one image
+	Validating,  // decoding an image on the decoder threads
+	Encoding,    // a worker encodes and writes it (art_encode_work)
+	Waiting,     // backing off, or window full: a timer will wake it
+}
+
+// The first look at the folder, once a session (art_scan): nothing is written there until it has ended.
+Art_Scan :: enum u8 { Not_Yet, Running, Done }
+
+Art :: struct {
+	app:        ^App,
+	cfg:        Art_Settings,
+	dir:        string,         // the cache folder (owned); "" until art_ensure_dir
+
+	started:    bool,           // the background task is running (started on the first art new tab)
+	phase:      Art_Phase,
+	last_shown_ms: f64,         // loop clock when an art new tab was last shown (inactivity)
+	warm_timer: base.Handle,    // the first fetch after the start, when the option is on (ART_WARMUP_MS)
+	stop_timer: base.Handle,    // the inactivity deadline
+
+	ready:      collections.Array(^Art_Item),   // paintings downloaded and validated, newest last
+	recent:     collections.Array(string),      // ids shown lately, oldest first (at most `window`): no immediate repeat
+	current:    ^Art_Item,            // what the last art new tab chose (shown): replaced once consumed
+	retired:    ^Art_Item,            // the one before it: its page may still be reading the file, which goes at the next pick
+	scan:       Art_Scan,
+	jobs:       int,                  // on the workers: art_destroy waits for them
+	gen:        u32,                  // what a worker was given under another one is dropped when it comes back (art_cancel_io)
+
+	// the listing in hand: candidate image descriptors not yet downloaded
+	candidates: collections.Array(Art_Candidate),
+	cand_src:   int,            // which source index the candidates came from (round-robins the sources)
+
+	// the download in flight
+	task:       base.Handle,
+	dl:         Art_Candidate,  // the candidate being downloaded (owned copy)
+	dl_active:  bool,
+
+	// validation
+	port:       images.Port_Id,
+	job:        images.Job_Id,
+	blob:       ^images.Blob,
+
+	// courtesy
+	fails:      int,            // consecutive failures (backoff)
+	wait_timer: base.Handle,
+}
+
+// A painting the listing named but that is not downloaded yet.
+Art_Candidate :: struct {
+	id:       string,   // owned, source-prefixed
+	image_url: string,  // owned
+	source:   string,   // owned
+	title:    string,
+	artist:   string,
+	date:     string,
+	museum:   string,
+	record:   string,
+	license:  string,
+	size:     i64,      // the file's size when the listing says (0: unknown)
+}
+
+art_candidate_destroy :: proc(c: ^Art_Candidate) {
+	memory.allocator_free_string(context.allocator, c.id); memory.allocator_free_string(context.allocator, c.image_url); memory.allocator_free_string(context.allocator, c.source); memory.allocator_free_string(context.allocator, c.title); memory.allocator_free_string(context.allocator, c.artist)
+	memory.allocator_free_string(context.allocator, c.date); memory.allocator_free_string(context.allocator, c.museum); memory.allocator_free_string(context.allocator, c.record); memory.allocator_free_string(context.allocator, c.license)
+	c^ = {}
+}
+
+art_candidate_clone :: proc(c: Art_Candidate) -> Art_Candidate {
+	return Art_Candidate{
+		id = strings.clone_or_empty(context.allocator, c.id), image_url = strings.clone_or_empty(context.allocator, c.image_url), source = strings.clone_or_empty(context.allocator, c.source),
+		title = strings.clone_or_empty(context.allocator, c.title), artist = strings.clone_or_empty(context.allocator, c.artist), date = strings.clone_or_empty(context.allocator, c.date),
+		museum = strings.clone_or_empty(context.allocator, c.museum), record = strings.clone_or_empty(context.allocator, c.record), license = strings.clone_or_empty(context.allocator, c.license), size = c.size,
+	}
+}
+
+
+////////////////////////////////
+// Lifecycle (the shell starts and ends it, main.odin)
+
+art_init :: proc(app: ^App) {
+	app.art.app = app
+	app.art.ready = collections.array_alloc_make(base.process_allocator(), ^Art_Item, 0)
+	app.art.recent = collections.array_alloc_make(base.process_allocator(), string, 0)
+	app.art.candidates = collections.array_alloc_make(base.process_allocator(), Art_Candidate, 0)
+	config.bind(&app.prefs, "browser.newtab.art.", &app.art.cfg, art_settings_from_prefs, destroy = art_settings_destroy, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
+		a := (^App)(user)
+		// turning the option off while it ran stops it at once and lets the next new tab be the plain start page again
+		if !a.art.cfg.enabled && a.art.started { art_stop() }
+		if a.art.started { art_pump() }
+		// the option was just turned on: the first painting is fetched now, not at the next new tab
+		if a.art.cfg.enabled && !a.art.started && a.art.warm_timer == base.NIL_HANDLE { art_warm_up(a) }
+	}, user = app)
+	// The person turned the art new tab on: the first painting is fetched a moment after the start (the window is up first), so that
+	// the first new tab already has one instead of a gradient that waits for a listing and a download. Off: no request, as always.
+	if app.art.cfg.enabled { art_warm_up(app) }
+}
+
+// How long after the start (or after the option is turned on) the first listing is asked for.
+ART_WARMUP_MS :: 2500
+
+@(private = "file")
+art_warm_up :: proc(app: ^App) {
+	art_scan(app)
+	app.art.warm_timer = host.set_timer(&app.loop, ART_WARMUP_MS, 0, proc(data: rawptr) {
+		app := (^App)(data)
+		app.art.warm_timer = base.NIL_HANDLE
+		if app.art.cfg.enabled && !app.art.started { art_seen_new_tab(app) }   // (starts the background task; the idle timer stops it if no art tab comes)
+	}, app)
+}
+
+art_destroy :: proc(app: ^App) {
+	art_cancel_io()
+	app.art.started = false   // (what comes back from a worker starts nothing)
+	for app.art.jobs > 0 { host.blocking_settle(&app.blocking) }
+	if app.art.stop_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.stop_timer) }
+	if app.art.warm_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.warm_timer) }
+	if app.art.wait_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.wait_timer) }
+	if app.art.port != 0 { images.port_close(app.art.port) }
+	// `current`, if it was consumed, is no longer in `ready`: it was shown, so it leaves the disk too. If it is still in `ready` it is freed with it.
+	if app.art.current != nil && !art_in_ready(app.art.current) { art_drop(app.art.current) }
+	if app.art.retired != nil { art_drop(app.art.retired) }
+	for it in collections.array_alloc_slice(&app.art.ready) { art_item_destroy(it); memory.allocator_free_ptr(context.allocator, it) }
+	collections.array_alloc_destroy(&app.art.ready)
+	for s in collections.array_alloc_slice(&app.art.recent) { memory.allocator_free_string(context.allocator, s) }
+	collections.array_alloc_destroy(&app.art.recent)
+	for &c in collections.array_alloc_slice(&app.art.candidates) { art_candidate_destroy(&c) }
+	collections.array_alloc_destroy(&app.art.candidates)
+	art_candidate_destroy(&app.art.dl)
+	art_settings_destroy(&app.art.cfg)
+	memory.allocator_free_string(context.allocator, app.art.dir)
+	app.art = {}
+}
+
+@(private = "file")
+art_cancel_io :: proc() {
+	the_app.art.gen += 1
+	if the_app.art.task != base.NIL_HANDLE { fetch.cancel(&the_app.art.app.loader, the_app.art.task); the_app.art.task = base.NIL_HANDLE }
+	the_app.art.dl_active = false
+	if the_app.art.job != 0 { images.job_cancel(the_app.art.job); the_app.art.job = 0 }
+	if the_app.art.blob != nil { images.blob_release(the_app.art.blob); the_app.art.blob = nil }
+}
+
+////////////////////////////////
+// The trigger: the first art new tab of the session (newtab_art_page.odin calls this)
+
+// Called when an art new tab is shown. Starts the background task on the very first one, and marks activity so an idle
+// window keeps running. Never touches the network itself: art_pump does, and only when the option is on and the loader
+// is not held offline.
+art_seen_new_tab :: proc(app: ^App) {
+	if !app.art.cfg.enabled { return }
+	app.art.last_shown_ms = f64(host.now_ns(&app.loop)) / 1e6
+	if !app.art.started {
+		app.art.started = true
+		app.art.phase = .Idle
+	}
+	art_schedule_stop()
+	art_pump()
+}
+
+@(private = "file")
+art_schedule_stop :: proc() {
+	app := the_app.art.app
+	if app.art.stop_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.stop_timer); app.art.stop_timer = base.NIL_HANDLE }
+	if app.art.cfg.idle_ms <= 0 { return }
+	app.art.stop_timer = host.set_timer(&app.loop, app.art.cfg.idle_ms, 0, proc(data: rawptr) {
+		the_app.art.stop_timer = base.NIL_HANDLE
+		art_stop()   // inactivity: nothing downloads until the next art new tab
+	}, app)
+}
+
+@(private = "file")
+art_stop :: proc() {
+	art_cancel_io()
+	if the_app.art.wait_timer != base.NIL_HANDLE { host.clear_timer(&the_app.art.app.loop, the_app.art.wait_timer); the_app.art.wait_timer = base.NIL_HANDLE }
+	the_app.art.started = false
+	the_app.art.phase = .Idle
+}
+
+////////////////////////////////
+// The pump: one step of the state machine, re-entered after every async result
+
+// Does one thing and returns: start a listing, download the next candidate, or wait. The network is only ever touched
+// here, guarded by the option and the loader's offline hold.
+
+@(private = "file")
+art_pump :: proc() {
+	app := the_app.art.app
+	if !app.art.started || !app.art.cfg.enabled { return }
+	if app.art.scan == .Running { return }   // (art_scan_done pumps)
+	if app.art.phase == .Listing || app.art.phase == .Downloading || app.art.phase == .Validating || app.art.phase == .Encoding { return }   // a request is in flight
+	if app.loader.hold { art_wait(app.art.cfg.backoff_base_ms); return }   // held offline: try again shortly, make no request
+
+	art_purge_over_cap()
+
+	// the window is full: nothing to do until a painting is consumed (a shown new tab calls art_consume, which pumps again)
+	if app.art.ready.count >= app.art.cfg.window {
+		app.art.phase = .Idle
+		return
+	}
+
+	// a candidate in hand: download it. With nothing ready yet the smallest file goes first: the first painting shows
+	// as soon as it can, the others follow behind it
+	if app.art.candidates.count > 0 {
+		if app.art.ready.count == 0 {
+			best := app.art.candidates.count - 1
+			for c, i in collections.array_alloc_slice(&app.art.candidates) { if c.size > 0 && (app.art.candidates.data[best].size <= 0 || c.size < app.art.candidates.data[best].size) { best = i } }
+			c := app.art.candidates.data[best]
+			collections.array_alloc_ordered_remove(&app.art.candidates, best)
+			if art_have_id(c.id) { art_candidate_destroy(&c); art_pump(); return }
+			art_download(c)
+			return
+		}
+		c := collections.array_alloc_pop_or_zero(&app.art.candidates)
+		if art_have_id(c.id) { art_candidate_destroy(&c); art_pump(); return }   // already cached: skip, no request
+		art_download(c)
+		return
+	}
+
+	// no candidates: fetch a listing from the next source
+	art_list_next_source()
+}
+
+// Continues the state machine from an answer (a listing, a decode): the request that just ended is no longer in flight.
+@(private = "file")
+art_continue :: proc() {
+	the_app.art.phase = .Idle
+	art_pump()
+}
+
+@(private = "file")
+art_wait :: proc(ms: i64) {
+	app := the_app.art.app
+	app.art.phase = .Waiting
+	if app.art.wait_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.wait_timer) }
+	app.art.wait_timer = host.set_timer(&app.loop, f64(ms), 0, proc(data: rawptr) {
+		the_app.art.wait_timer = base.NIL_HANDLE
+		art_pump()
+	}, app)
+}
+
+@(private = "file")
+art_backoff_ms :: proc() -> i64 {
+	ms := the_app.art.cfg.backoff_base_ms
+	for _ in 0 ..< the_app.art.fails { ms *= 2; if ms >= the_app.art.cfg.backoff_max_ms { return the_app.art.cfg.backoff_max_ms } }
+	return ms
+}
+
+@(private = "file")
+art_fail :: proc() {
+	the_app.art.fails += 1
+	art_wait(art_backoff_ms())
+	if the_app.art.fails == 1 { art_empty_failed(the_app.art.app) }   // (once: the page of a tab waiting for its first painting says it is trying again)
+}
+
+@(private = "file")
+art_ok :: proc() { the_app.art.fails = 0 }
+
+////////////////////////////////
+// Listing: ask a source for paintings
+
+@(private = "file")
+art_sources_list :: proc() -> []string {
+	s := the_app.art.cfg.sources
+	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for part in strings.split_alloc(context.temp_allocator, s, ",") {
+		t := strings.trim_space(part)
+		if t == "cleveland" || t == "commons" { collections.array_alloc_append(&out, t) }
+	}
+	if out.count == 0 { collections.array_alloc_append(&out, "cleveland") }
+	return collections.array_alloc_slice(&out)
+}
+
+@(private = "file")
+art_list_next_source :: proc() {
+	srcs := art_sources_list()
+	if len(srcs) == 0 { art_wait(the_app.art.cfg.backoff_max_ms); return }
+	the_app.art.cand_src = (the_app.art.cand_src + 1) % len(srcs)
+	src := srcs[the_app.art.cand_src]
+	switch src {
+	case "cleveland": art_cleveland_list()
+	case "commons":   art_commons_list()
+	case:             art_wait(the_app.art.cfg.backoff_base_ms)
+	}
+}
+
+// The listing request shares one shape: a GET with the browser UI as initiator (no page, no cookies, an honest
+// User-Agent set by the net layer), its body collected, bounded, on the process scope.
+@(private = "file")
+art_get :: proc(url: string, max_body: int, on_event: fetch.Event_Proc) {
+	the_app.art.task = fetch.start(&the_app.art.app.loader, {
+		request = {
+			url = url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty,   // the browser's own request: no page, so no CORS
+			headers = {{"Accept", "application/json"}}, max_body = max_body,
+		},
+		on_event = on_event, scope = the_app.art.app.process, collect = true,
+	})
+}
+
+////////////////////////////////
+// Cleveland Museum of Art Open Access (CC0 paintings; no key). The listing is JSON; images.web.url is ~900 px, images.print
+// larger when present. We ask for a random page of a few works and keep the ones that pass.
+
+@(private = "file") CLEVELAND_API :: "https://openaccess-api.clevelandart.org/api/artworks/"
+
+@(private = "file")
+art_cleveland_list :: proc() {
+	the_app.art.phase = .Listing
+	// a random slice of the ~3900 CC0 paintings so the window is varied; the fields we need only
+	skip := int(rand.next_bounded_u64(&_odin2fm_default_rng, u64(3800)))
+	url := fmt.printf_alloc(context.temp_allocator, "%s?cc0=1&type=Painting&has_image=1&limit=%d&skip=%d&fields=id,title,creators,creation_date,images,url,department", fmt.value(CLEVELAND_API), fmt.value(max(the_app.art.cfg.window, 8)), fmt.value(skip))
+	art_get(url, 4 << 20, art_cleveland_event)
+}
+
+@(private = "file")
+art_cleveland_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil { return }
+	the_app.art.task = base.NIL_HANDLE
+	#partial switch ev.kind {
+	case .Done:
+		n := art_cleveland_parse(ev.data)
+		if n == 0 { art_fail(); return }
+		art_ok()
+		art_continue()
+	case .Failed:
+		art_fail()
+	}
+}
+
+// Appends candidates from a Cleveland listing. Returns how many were added.
+@(private = "file")
+art_cleveland_parse :: proc(body: []byte) -> int {
+	v, err := json.parse_value(context.temp_allocator, body)
+	if err.kind != .None { return 0 }
+	obj, is_obj := v.(json.Object)
+	if !is_obj { return 0 }
+	data, has := (json.object_get(&obj, "data") or_else nil).(json.Array)
+	if !has { return 0 }
+	added := 0
+	for e in json.array_slice(&data) {
+		o, ok := e.(json.Object)
+		if !ok { continue }
+		img, size := art_cleveland_image(o)
+		if img == "" || (size > 0 && size > i64(the_app.art.cfg.max_image_bytes)) { continue }   // (too big: it would only fail, and back off)
+		id := 0
+		if n, h := (json.object_get(&o, "id") or_else nil).(json.Float); h { id = int(n) }
+		c := Art_Candidate{
+			id = fmt.printf_alloc(context.allocator, "cleveland:%d", fmt.value(id)),
+			image_url = strings.clone_or_empty(context.allocator, img),
+			source = strings.clone_or_empty(context.allocator, "cleveland"),
+			title = art_json_str(o, "title"),
+			artist = art_cleveland_creator(o),
+			date = art_json_str(o, "creation_date"),
+			museum = strings.clone_or_empty(context.allocator, "Cleveland Museum of Art"),
+			record = art_json_str(o, "url"),
+			license = strings.clone_or_empty(context.allocator, "CC0"),
+			size = size,
+		}
+		collections.array_alloc_append(&the_app.art.candidates, c)
+		added += 1
+	}
+	return added
+}
+
+@(private = "file")
+art_cleveland_image :: proc(o: json.Object) -> (url: string, size: i64) {
+	images_o, has := (json.object_get(&o, "images") or_else nil).(json.Object)
+	if !has { return }
+	// prefer the larger "print" rendition, fall back to "web" (~900 px); both are JPEG
+	for key in ([]string{"print", "web"}) {
+		if r, h := (json.object_get(&images_o, key) or_else nil).(json.Object); h {
+			if u, hu := (json.object_get(&r, "url") or_else nil).(json.String); hu && u != "" && art_http_url(string(u)) {
+				if n, hn := (json.object_get(&r, "filesize") or_else nil).(json.Float); hn { size = i64(n) }
+				return string(u), size
+			}
+		}
+	}
+	return
+}
+
+@(private = "file")
+art_cleveland_creator :: proc(o: json.Object) -> string {
+	arr, has := (json.object_get(&o, "creators") or_else nil).(json.Array)
+	if !has || arr.count == 0 { return strings.clone_or_empty(context.allocator, "") }
+	first, ok := arr.data[0].(json.Object)
+	if !ok { return strings.clone_or_empty(context.allocator, "") }
+	// "description" is "Artist (role)"; "Vincent van Gogh (Dutch, 1853–1890)". The name before the first parenthesis reads best.
+	if d, h := (json.object_get(&first, "description") or_else nil).(json.String); h && d != "" {
+		s := string(d)
+		if i := strings.index_byte(s, '('); i > 0 { s = strings.trim_space(s[:i]) }
+		return strings.clone_or_empty(context.allocator, s)
+	}
+	return art_json_str(first, "name")
+}
+
+////////////////////////////////
+// Wikimedia Commons (Google Art Project works and featured paintings). The generator lists files of a category; imageinfo
+// gives a scaled URL (iiurlwidth) and extmetadata gives artist, title and licence. Only freely licensed files are kept
+// (public domain, CC0, CC-BY(-SA)); the attribution is shown in the caption.
+
+@(private = "file") COMMONS_API :: "https://commons.wikimedia.org/w/api.php"
+@(private = "file")
+ART_COMMONS_CATEGORIES := [2]string{
+	"Category:Google Art Project works by artist",
+	"Category:Featured pictures of paintings",
+}
+
+@(private = "file")
+art_commons_list :: proc() {
+	the_app.art.phase = .Listing
+	cat := ART_COMMONS_CATEGORIES[int(rand.next_bounded_u64(&_odin2fm_default_rng, u64(len(ART_COMMONS_CATEGORIES))))]
+	width := max(1920, the_app.art.cfg.min_width_px)
+	// categorymembers as a generator, imageinfo for each: url at a bounded width, the mime, the size, the licence metadata
+	url := fmt.printf_alloc(context.temp_allocator, "%s?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=%d&gcmtitle=%s&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=%d", fmt.value(COMMONS_API), fmt.value(max(the_app.art.cfg.window, 8)), fmt.value(url.percent_encoded(cat, url.UNRESERVED)), fmt.value(width))
+	art_get(url, 6 << 20, art_commons_event)
+}
+
+@(private = "file")
+art_commons_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil { return }
+	the_app.art.task = base.NIL_HANDLE
+	#partial switch ev.kind {
+	case .Done:
+		n := art_commons_parse(ev.data)
+		if n == 0 { art_fail(); return }
+		art_ok()
+		art_continue()
+	case .Failed:
+		art_fail()
+	}
+}
+
+@(private = "file")
+art_commons_parse :: proc(body: []byte) -> int {
+	v, err := json.parse_value(context.temp_allocator, body)
+	if err.kind != .None { return 0 }
+	obj, is_obj := v.(json.Object)
+	if !is_obj { return 0 }
+	query, has := (json.object_get(&obj, "query") or_else nil).(json.Object)
+	if !has { return 0 }
+	pages, hp := (json.object_get(&query, "pages") or_else nil).(json.Array)
+	if !hp { return 0 }
+	added := 0
+	for e in json.array_slice(&pages) {
+		o, ok := e.(json.Object)
+		if !ok { continue }
+		title := art_json_str_borrow(o, "title")
+		ii, hii := (json.object_get(&o, "imageinfo") or_else nil).(json.Array)
+		if !hii || ii.count == 0 { continue }
+		info, iok := ii.data[0].(json.Object)
+		if !iok { continue }
+		mime := art_json_str_borrow(info, "mime")
+		if !strings.has_prefix(mime, "image/") { continue }
+		img := art_json_str_borrow(info, "thumburl")
+		if img == "" { img = art_json_str_borrow(info, "url") }
+		if img == "" || !art_http_url(img) { continue }
+		meta, hmeta := (json.object_get(&info, "extmetadata") or_else nil).(json.Object)
+		license := hmeta ? art_commons_meta(meta, "LicenseShortName") : ""
+		if !art_license_free(license, hmeta ? art_commons_meta(meta, "License") : "") { continue }   // only freely licensed files
+		artist := hmeta ? art_commons_strip_html(art_commons_meta(meta, "Artist")) : ""
+		date := hmeta ? art_commons_meta(meta, "DateTimeOriginal") : ""
+		obj_title := hmeta ? art_commons_strip_html(art_commons_meta(meta, "ObjectName")) : ""
+		if obj_title == "" { obj_title = art_commons_file_title(title) }
+		c := Art_Candidate{
+			id = (strings.concatenate(context.allocator, []string{"commons:", title}) or_else ""),
+			image_url = strings.clone_or_empty(context.allocator, img),
+			source = strings.clone_or_empty(context.allocator, "commons"),
+			title = strings.clone_or_empty(context.allocator, obj_title),
+			artist = strings.clone_or_empty(context.allocator, artist),
+			date = strings.clone_or_empty(context.allocator, date),
+			museum = strings.clone_or_empty(context.allocator, "Wikimedia Commons"),
+			record = (strings.concatenate(context.allocator, []string{"https://commons.wikimedia.org/wiki/", url.percent_encoded(title, url.UNRESERVED)}) or_else ""),
+			license = strings.clone_or_empty(context.allocator, license == "" ? "Public domain" : license),
+		}
+		collections.array_alloc_append(&the_app.art.candidates, c)
+		added += 1
+	}
+	return added
+}
+
+@(private = "file")
+art_commons_meta :: proc(meta: json.Object, key: string) -> string {
+	if e, h := (json.object_get(&meta, key) or_else nil).(json.Object); h {
+		if v, hv := (json.object_get(&e, "value") or_else nil).(json.String); hv { return string(v) }
+	}
+	return ""
+}
+
+// A Commons licence is kept only when it is unambiguously free: public domain, CC0, or a CC-BY / CC-BY-SA. Anything
+// non-commercial, no-derivatives, fair-use or unknown is refused.
+@(private = "file")
+art_license_free :: proc(short, code: string) -> bool {
+	s := base.ascii_lower((strings.concatenate(context.temp_allocator, []string{short, " ", code}) or_else ""))
+	if strings.contains(s, "non-commercial") || strings.contains(s, "noncommercial") || strings.contains(s, "-nc") { return false }
+	if strings.contains(s, "no derivative") || strings.contains(s, "-nd") || strings.contains(s, "fair use") { return false }
+	if strings.contains(s, "public domain") || strings.contains(s, "pd-") || strings.contains(s, "cc0") { return true }
+	if strings.contains(s, "cc-by") || strings.contains(s, "cc by") { return true }
+	return false
+}
+
+// extmetadata values may carry HTML (links, <span>); the caption shows plain text, so tags are dropped.
+@(private = "file")
+art_commons_strip_html :: proc(s: string) -> string {
+	if strings.index_byte(s, '<') < 0 { return s }
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	in_tag := false
+	for c in s {
+		switch c {
+		case '<': in_tag = true
+		case '>': in_tag = false
+		case: if !in_tag { strings.allocator_builder_append_rune(&sb, u32(c)) }
+		}
+	}
+	return strings.trim_space(strings.allocator_builder_to_string(&sb))
+}
+
+// "File:Vincent van Gogh - Wheatfield.jpg" -> "Wheatfield" (a readable fallback when ObjectName is missing).
+@(private = "file")
+art_commons_file_title :: proc(title: string) -> string {
+	s := strings.trim_prefix(title, "File:")
+	if i := strings.last_index_byte(s, '.'); i > 0 { s = s[:i] }
+	if i := strings.last_index_string(s, " - "); i >= 0 { s = s[i + 3:] }
+	return s
+}
+
+////////////////////////////////
+// Downloading one image
+
+art_download :: proc(c: Art_Candidate) {
+	the_app.art.phase = .Downloading
+	art_candidate_destroy(&the_app.art.dl)
+	the_app.art.dl = c   // we own it now
+	the_app.art.dl_active = true
+	the_app.art.task = fetch.start(&the_app.art.app.loader, {
+		request = {
+			url = c.image_url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty,   // the browser's own request (a no-cors answer is opaque: its bytes are not ours to read)
+			max_body = the_app.art.cfg.max_image_bytes,
+		},
+		on_event = art_download_event, scope = the_app.art.app.process, collect = true,
+	})
+}
+
+@(private = "file")
+art_download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil || !the_app.art.dl_active { return }
+	#partial switch ev.kind {
+	case .Response:
+		// refuse early what is not an image (the max_body cap enforces size on the body side)
+		if ev.response != nil && ev.response.has_mime && ev.response.mime.type != "" && ev.response.mime.type != "image" {
+			the_app.art.task = base.NIL_HANDLE; the_app.art.dl_active = false; art_fail(); return
+		}
+	case .Done:
+		the_app.art.task = base.NIL_HANDLE
+		the_app.art.dl_active = false
+		if len(ev.data) == 0 || i64(len(ev.data)) > i64(the_app.art.cfg.max_image_bytes) { art_fail(); return }
+		if images.sniff(ev.data) == .Unknown { art_fail(); return }   // not a decodable image signature
+		art_ok()
+		art_validate(ev.data)
+	case .Failed:
+		the_app.art.task = base.NIL_HANDLE
+		the_app.art.dl_active = false
+		art_fail()
+	}
+}
+
+////////////////////////////////
+// Validation: decode on the decoder threads, at the size it will be kept at (dimensions, ratio, that it decodes)
+
+@(private = "file")
+art_validate :: proc(data: []byte) {
+	app := the_app.art.app
+	if !images.decoder_running() {
+		s := &app.page_settings.images
+		n := s.decode_threads
+		if n < 0 { n = clamp(host.processor_count() / 2, 1, 4) }
+		images.decoder_start(n, s.decode_stack_bytes > 0 ? s.decode_stack_bytes : images.DECODER_STACK_DEFAULT, s.decode_idle_ms)
+	}
+	if app.art.port == 0 { app.art.port = images.port_open(&app.loop, art_validated, nil) }
+	if app.art.port == 0 { art_continue(); return }
+	bytes := memory.allocator_make_slice(context.allocator, byte, len(data))
+	copy(bytes, data)
+	app.art.blob = images.blob_make(bytes)
+	lim := app.page_settings.images.limits
+	lim.max_encoded_bytes = min(lim.max_encoded_bytes, app.art.cfg.max_image_bytes)
+	app.art.phase = .Validating
+	app.art.job = images.submit(app.art.port, images.job_make(.Decode, app.art.blob, art_decode_options(lim, app.art.cfg.short_side_px), ART_DECODE_PRIORITY))
+	if app.art.job == 0 { images.blob_release(app.art.blob); app.art.blob = nil; art_continue() }
+}
+
+// The size is the shorter side's: images.reduced_size keeps the larger of the two scales, as a painting that covers a window needs.
+art_decode_options :: proc(limits: images.Limits, short_side_px: int) -> images.Decode_Options {
+	return {limits = limits, target_w = short_side_px, target_h = short_side_px, downscale_below = 1, first_frame_only = true}
+}
+
+@(private = "file")
+art_validated :: proc(user: rawptr, j: ^images.Job) {
+	defer images.job_free(j)
+	the_app.art.job = 0
+	blob := the_app.art.blob
+	the_app.art.blob = nil
+	if j.err != .None || j.image == nil || !art_dimensions_ok(j.info.width, j.info.height) {
+		if blob != nil { images.blob_release(blob) }
+		art_candidate_destroy(&the_app.art.dl)   // drop this one, do not keep the file
+		art_continue()
+		return
+	}
+	img := j.image
+	j.image = nil   // the worker's now
+	art_encode(blob, img, j.info.width, j.info.height)
+}
+
+// A painting is kept only if it is large enough and not an extreme sliver: a minimum width for full screen, and a ratio
+// between 1:3 and 3:1 so neither orientation is a letterbox.
+@(private = "file")
+art_dimensions_ok :: proc(w, h: int) -> bool {
+	if w < the_app.art.cfg.min_width_px || h <= 0 { return false }
+	r := f64(w) / f64(h)
+	return r >= 0.33 && r <= 3.0
+}
+
+////////////////////////////////
+// Keeping: on a worker, the painting encoded at the size it was decoded at, then the file and its metadata; the loop adds it to the window
+
+// Handed to the worker whole and back at art_encode_done: nothing is shared with the loop meanwhile.
+@(private = "file")
+Art_Encode_Job :: struct {
+	alloc:   Allocator,   // the loop's: what the item owns is freed there
+	writer:  ^host.File_Writer,
+	gen:     u32,
+	dir:     string,
+	quality: f32,
+	c:       Art_Candidate,
+	blob:    ^images.Blob,        // the bytes as they came
+	image:   ^images.Image,
+	item:    Art_Item,            // the worker's answer
+	ok:      bool,
+}
+
+@(private = "file")
+art_encode :: proc(blob: ^images.Blob, img: ^images.Image, w, h: int) {
+	app := the_app.art.app
+	if !art_ensure_dir() { images.blob_release(blob); images.image_destroy(img); art_candidate_destroy(&app.art.dl); art_continue(); return }
+	j := memory.allocator_new(context.allocator, Art_Encode_Job)
+	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, quality = app.art.cfg.jpeg_quality, c = app.art.dl, blob = blob, image = img}
+	j.item.width, j.item.height = w, h
+	app.art.dl = {}   // ownership moved into the job
+	app.art.phase = .Encoding
+	app.art.jobs += 1
+	host.run_blocking(&app.blocking, art_encode_work, art_encode_done, j)
+}
+
+// The JPEG to keep instead of `source`, nil when `source` is better kept as it is: it needed no reducing and is small, or the JPEG
+// would not be smaller. The result is allocated with `allocator`.
+art_reencoded :: proc(source: []byte, img: ^images.Image, quality: f32, allocator: Allocator = context.allocator) -> []byte {
+	if len(img.frames) == 0 || img.stride != img.width * 4 { return nil }
+	if !img.reduced && len(source) <= ART_KEEP_AS_IS_BYTES { return nil }
+	out, ok := images.encode_rgba(img.frames[0].pixels, img.width, img.height, .Jpeg, quality, false, allocator)
+	if !ok { return nil }
+	if len(out) >= len(source) { memory.allocator_free_slice(allocator, out); return nil }
+	return out
+}
+
+@(private = "file")
+art_encode_work :: proc(data: rawptr) {
+	j := (^Art_Encode_Job)(data)
+	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
+	if !art_dir_make(j.dir) { return }   // (not ok: art_encode_done drops the candidate)
+	kept := j.blob.bytes
+	ext := art_ext(j.c.image_url)
+	w, h := j.item.width, j.item.height
+	if out := art_reencoded(kept, j.image, j.quality, context.temp_allocator); out != nil {
+		kept, ext, w, h = out, ".jpg", j.image.width, j.image.height
+	}
+	images.image_destroy(j.image)
+	j.image = nil
+	c := j.c
+	j.c = {}   // what it owns goes to the item, but for what the item has no use for
+	defer { memory.allocator_free_string(context.allocator, c.image_url) }
+	name := (strings.concatenate(context.temp_allocator, []string{art_safe_stem(c.id), ext}) or_else "")
+	j.item = Art_Item{
+		format = ART_CACHE_FORMAT, id = c.id, file = name, source = c.source, title = c.title, artist = c.artist, date = c.date, museum = c.museum, record = c.record,
+		license = c.license, width = w, height = h, bytes = i64(len(kept)), fetched = i64(time.time_unix_seconds(time.now())),
+	}
+	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.allocator_builder_make(_a); _q :: proc(_bb: ^strings.Allocator_Builder, _aa: Allocator, _s: string) { strings.allocator_builder_append_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.allocator_builder_append_string(_bb, "\\\""); case '\\': strings.allocator_builder_append_string(_bb, "\\\\"); case '\n': strings.allocator_builder_append_string(_bb, "\\n"); case '\r': strings.allocator_builder_append_string(_bb, "\\r"); case '\t': strings.allocator_builder_append_string(_bb, "\\t"); case: if _c < 0x20 { strings.allocator_builder_append_string(_bb, fmt.printf_alloc(_aa, "\\u%04x", fmt.value(int(_c)))) } else { strings.allocator_builder_append_byte(_bb, _c) } } }; strings.allocator_builder_append_byte(_bb, '"') }; strings.allocator_builder_append_byte(&_b, '{'); _q(&_b, _a, "format"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.format)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "id"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.id); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "file"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.file); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "source"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.source); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "title"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.title); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "artist"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.artist); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "date"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.date); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "museum"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.museum); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "record"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.record); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "license"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.license); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "width"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.width)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "height"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.height)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "bytes"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.bytes)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "fetched"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.fetched)); strings.allocator_builder_append_byte(&_b, '}'); return transmute([]u8)strings.allocator_builder_to_string(&_b), json.Parse_Error{} })(j.item, context.temp_allocator)   // (the image's name, not its path: the folder may move with the profile)
+	j.item.file = (strings.concatenate(context.allocator, []string{j.dir, "/", name}) or_else "")
+	if merr.kind != .None { return }
+	if !host.file_put(j.writer, j.item.file, kept) { return }
+	j.ok = host.file_put(j.writer, art_meta_path(j.item.file), meta)
+}
+
+@(private = "file")
+art_encode_done :: proc(data: rawptr) {
+	j := (^Art_Encode_Job)(data)
+	defer memory.allocator_free_ptr(context.allocator, j)
+	app := the_app.art.app
+	app.art.jobs -= 1
+	images.blob_release(j.blob)
+	if j.gen != app.art.gen || !j.ok {   // cleared, stopped or not written: nothing of it stays
+		art_delete_files(&j.item)
+		art_item_destroy(&j.item)
+		if j.gen == app.art.gen { art_continue() }
+		return
+	}
+	it := memory.allocator_new(context.allocator, Art_Item)
+	it^ = j.item
+	collections.array_alloc_append(&app.art.ready, it)
+	art_fill_waiting(app)   // an art new tab that showed no painting yet shows this one
+	request_frames(app, 1)
+	art_continue()
+}
+
+////////////////////////////////
+// The scan: what an earlier session left, once, on a worker. The folder then holds what the window shows next and nothing else
+
+@(private = "file")
+Art_Scan_Job :: struct {
+	alloc:     Allocator,
+	writer:    ^host.File_Writer,
+	gen:       u32,
+	dir:       string,
+	window:    int,
+	max_bytes: i64,
+	items:     collections.Array(^Art_Item),   // the worker's answer
+}
+
+@(private = "file")
+art_scan :: proc(app: ^App) {
+	if app.art.scan != .Not_Yet || !art_ensure_dir() { return }
+	j := memory.allocator_new(context.allocator, Art_Scan_Job)
+	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, window = app.art.cfg.window, max_bytes = app.art.cfg.max_cache_bytes}
+	app.art.scan = .Running
+	app.art.jobs += 1
+	host.run_blocking(&app.blocking, art_scan_work, art_scan_done, j)
+}
+
+@(private = "file")
+art_scan_work :: proc(data: rawptr) {
+	j := (^Art_Scan_Job)(data)
+	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
+	if !art_dir_make(j.dir) { return }
+	entries, err := os.read_directory_entries_err(context.temp_allocator, j.dir)
+	if err != .None { return }
+	found := collections.array_alloc_make(context.temp_allocator, ^Art_Item, 0)
+	for e in entries {
+		if e.type == .Directory || !strings.has_suffix(e.name, ".json") { continue }
+		if it := art_item_read(j.dir, e.fullpath); it != nil { collections.array_alloc_append(&found, it) }
+	}
+	slice.sort_by(collections.array_alloc_slice(&found), proc(a, b: ^Art_Item) -> bool { return a.fetched > b.fetched })   // the newest stay
+	total: i64 = 0
+	for it in collections.array_alloc_slice(&found) {
+		if j.items.count < j.window && total + it.bytes <= j.max_bytes {
+			total += it.bytes
+			collections.array_alloc_append(&j.items, it)
+		} else {
+			art_item_destroy(it)
+			memory.allocator_free_ptr(context.allocator, it)
+		}
+	}
+	for e in entries { if e.type != .Directory && !art_names_file(collections.array_alloc_slice(&j.items), e.name) { _ = host.file_drop(j.writer, e.fullpath) } }
+}
+
+// The painting a JSON file describes, nil when it is of another format or its image is not there.
+@(private = "file")
+art_item_read :: proc(dir, path: string) -> ^Art_Item {
+	text, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	if err != .None { return nil }
+	it := memory.allocator_new(context.allocator, Art_Item)
+	val, perr := json.parse_value(context.temp_allocator, text)
+	obj, is_obj := val.(json.Object)
+	if perr.kind == .None && is_obj {
+		get_s :: proc(o: ^json.Object, k: string) -> string {
+			v, ok := json.object_get(o, k)
+			if !ok { return "" }
+			s, is_s := v.(json.String)
+			return is_s ? strings.clone_or_empty(context.allocator, string(s)) : ""
+		}
+		get_i :: proc(o: ^json.Object, k: string) -> i64 {
+			v, ok := json.object_get(o, k)
+			if !ok { return 0 }
+			if n, is_i := v.(json.Integer); is_i { return i64(n) }
+			if f, is_f := v.(json.Float); is_f { return i64(f) }
+			return 0
+		}
+		it.format  = int(get_i(&obj, "format"))
+		it.id      = get_s(&obj, "id")
+		it.file    = get_s(&obj, "file")
+		it.source  = get_s(&obj, "source")
+		it.title   = get_s(&obj, "title")
+		it.artist  = get_s(&obj, "artist")
+		it.date    = get_s(&obj, "date")
+		it.museum  = get_s(&obj, "museum")
+		it.record  = get_s(&obj, "record")
+		it.license = get_s(&obj, "license")
+		it.width   = int(get_i(&obj, "width"))
+		it.height  = int(get_i(&obj, "height"))
+		it.bytes   = get_i(&obj, "bytes")
+		it.fetched = get_i(&obj, "fetched")
+		if it.format == ART_CACHE_FORMAT && it.id != "" && it.file != "" && strings.index_any(it.file, "/\\") < 0 {
+			full := (strings.concatenate(context.allocator, []string{dir, "/", it.file}) or_else "")
+			memory.allocator_free_string(context.allocator, it.file)
+			it.file = full
+			if info, serr := os.stat(full, context.temp_allocator); serr == .None && info.size > 0 {
+				it.bytes = info.size
+				return it
+			}
+		}
+	}
+	art_item_destroy(it)
+	memory.allocator_free_ptr(context.allocator, it)
+	return nil
+}
+
+// Whether `name` (of a file of the folder) is one of the items' image or JSON file.
+@(private = "file")
+art_names_file :: proc(items: []^Art_Item, name: string) -> bool {
+	stem := art_stem(name)
+	for it in items {
+		file := it.file[strings.last_index_byte(it.file, '/') + 1:]
+		if art_stem(file) == stem { return true }
+	}
+	return false
+}
+
+@(private = "file")
+art_scan_done :: proc(data: rawptr) {
+	j := (^Art_Scan_Job)(data)
+	defer memory.allocator_free_ptr(context.allocator, j)
+	app := the_app.art.app
+	app.art.jobs -= 1
+	app.art.scan = .Done
+	for it in collections.array_alloc_slice(&j.items) {
+		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.allocator_free_ptr(context.allocator, it) } else { collections.array_alloc_append(&app.art.ready, it) }
+	}
+	has_items := j.items.count > 0 && j.gen == app.art.gen
+	collections.array_alloc_destroy(&j.items)
+	if has_items {
+		art_fill_waiting(app)
+		request_frames(app, 1)
+	}
+	art_pump()
+}
+
+////////////////////////////////
+// The cache folder and its upkeep
+
+// <profile>/tmp/newtab-art: a stable, dedicated subfolder of the profile's temporary area. Only its name here: the jobs
+// that write or read it make it (art_dir_make, on the blocking pool).
+@(private = "file")
+art_ensure_dir :: proc() -> bool {
+	if the_app.art.dir == "" { the_app.art.dir = (strings.concatenate(context.allocator, []string{the_app.art.app.profile_dir, "/tmp/newtab-art"}) or_else "") }
+	return true
+}
+
+@(private = "file")
+art_dir_make :: proc(dir: string) -> bool { return os.make_directory_all_err(dir) == .None || os.is_dir(dir) }
+
+@(private = "file")
+art_purge_over_cap :: proc() {
+	if the_app.art.dir == "" { return }
+	total: i64 = 0
+	for it in collections.array_alloc_slice(&the_app.art.ready) { total += it.bytes }
+	// oldest ready items go first until under the cap (never the current pick: it may still be on screen)
+	for total > the_app.art.cfg.max_cache_bytes && the_app.art.ready.count > 1 {
+		oldest := -1
+		for it, i in collections.array_alloc_slice(&the_app.art.ready) {
+			if the_app.art.current != nil && it.id == the_app.art.current.id { continue }
+			if oldest < 0 || the_app.art.ready.data[i].fetched < the_app.art.ready.data[oldest].fetched { oldest = i }
+		}
+		if oldest < 0 { break }
+		it := the_app.art.ready.data[oldest]
+		total -= it.bytes
+		art_delete_files(it)
+		art_item_destroy(it)
+		memory.allocator_free_ptr(context.allocator, it)
+		collections.array_alloc_ordered_remove(&the_app.art.ready, oldest)
+	}
+}
+
+@(private = "file")
+art_delete_files :: proc(it: ^Art_Item) {
+	if it.file == "" { return }
+	host.profile_remove(&the_app.writer, it.file)
+	host.profile_remove(&the_app.writer, art_meta_path(it.file))
+}
+
+// The name without its extension.
+@(private = "file")
+art_stem :: proc(name: string) -> string {
+	i := strings.last_index_byte(name, '.')
+	return i >= 0 ? name[:i] : name
+}
+
+@(private = "file")
+art_meta_path :: proc(file: string) -> string { return (strings.concatenate(context.temp_allocator, []string{art_stem(file), ".json"}) or_else "") }
+
+// The painting and everything of it.
+@(private = "file")
+art_drop :: proc(it: ^Art_Item) {
+	art_delete_files(it)
+	art_item_destroy(it)
+	memory.allocator_free_ptr(context.allocator, it)
+}
+
+// Cleared with "Clear browsing data" (site_data_ui.odin's cache kind): every cached painting and its metadata go, and the
+// window starts over. The task, if running, fills it again.
+art_clear_cache :: proc() {
+	art_cancel_io()
+	if the_app.art.phase == .Encoding { the_app.art.phase = .Idle }   // (it comes back to nothing: art_encode_done)
+	if the_app.art.current != nil && !art_in_ready(the_app.art.current) { art_drop(the_app.art.current) }
+	the_app.art.current = nil
+	if the_app.art.retired != nil { art_drop(the_app.art.retired) }
+	the_app.art.retired = nil
+	for it in collections.array_alloc_slice(&the_app.art.ready) { art_drop(it) }
+	collections.array_alloc_clear(&the_app.art.ready)
+	for s in collections.array_alloc_slice(&the_app.art.recent) { memory.allocator_free_string(context.allocator, s) }
+	collections.array_alloc_clear(&the_app.art.recent)
+	if the_app.art.dir != "" {
+		// remove any stray files the folder still holds (a crash between the image and its metadata): listed by the blocking
+		// pool, removed through the profile's writer
+		Art_Sweep :: struct { dir: string, files: collections.Array(string) }
+		j := memory.allocator_new(context.allocator, Art_Sweep)
+		j.dir = strings.clone_or_empty(context.allocator, the_app.art.dir)
+		drop :: proc(data: rawptr) { j := (^Art_Sweep)(data); for f in collections.array_alloc_slice(&j.files) { memory.allocator_free_string(context.allocator, f) }; collections.array_alloc_destroy(&j.files); memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_ptr(context.allocator, j) }
+		host.run_blocking(&the_app.blocking, proc(data: rawptr) {
+			j := (^Art_Sweep)(data)
+			if entries, rerr := os.read_directory_entries_err(context.temp_allocator, j.dir); rerr == .None {
+				for e in entries { if e.type != .Directory { collections.array_alloc_append(&j.files, strings.clone_or_empty(context.allocator, e.fullpath)) } }
+			}
+			memory.allocator_free_all(context.temp_allocator)
+		}, proc(data: rawptr) {
+			j := (^Art_Sweep)(data)
+			defer drop(j)
+			for f in collections.array_alloc_slice(&j.files) { host.profile_remove(&the_app.writer, f) }
+		}, j, drop)
+	}
+	if the_app.art.started { art_pump() }
+}
+
+////////////////////////////////
+// What the page asks for: a painting to show now
+
+// Returns a painting for a new tab, or nil when none is ready. "Smart": it prefers one whose orientation suits the
+// window (landscape for a wide window, portrait for a tall one), and it avoids the last `window` picks. The chosen one
+// becomes the current pick; art_consume replaces it once the tab has drawn.
+art_pick :: proc(landscape: bool) -> ^Art_Item {
+	if the_app.art.ready.count == 0 { return nil }
+	best: ^Art_Item
+	best_score := min(int)
+	for it in collections.array_alloc_slice(&the_app.art.ready) {
+		if art_recently_shown(it.id) { continue }
+		score := 0
+		it_landscape := it.width >= it.height
+		if it_landscape == landscape { score += 2 }   // matches the window's orientation
+		if best == nil || score > best_score { best, best_score = it, score }
+	}
+	if best == nil {   // every ready one was shown lately: take the oldest by fetch time anyway
+		for it in collections.array_alloc_slice(&the_app.art.ready) { if best == nil || it.fetched < best.fetched { best = it } }
+	}
+	// remember the pick so it does not repeat at once; cap the ring at the window size
+	collections.array_alloc_append(&the_app.art.recent, strings.clone_or_empty(context.allocator, best.id))
+	for the_app.art.recent.count > max(the_app.art.cfg.window, 1) { memory.allocator_free_string(context.allocator, the_app.art.recent.data[0]); collections.array_alloc_ordered_remove(&the_app.art.recent, 0) }
+	// the previous current, if it was consumed (removed from `ready`), was seen: it leaves the disk, one pick later, for a page that has not read it yet
+	if the_app.art.current != nil && the_app.art.current != best && !art_in_ready(the_app.art.current) {
+		if the_app.art.retired != nil { art_drop(the_app.art.retired) }
+		the_app.art.retired = the_app.art.current
+	}
+	the_app.art.current = best
+	return best
+}
+
+@(private = "file")
+art_recently_shown :: proc(id: string) -> bool {
+	for s in collections.array_alloc_slice(&the_app.art.recent) { if s == id { return true } }
+	return false
+}
+
+// Called once an art new tab has shown the current painting: it leaves the ready window (it was consumed) and the task
+// fetches a replacement so the window stays full of unseen paintings. Its file stays through the next two picks (art_pick), long
+// enough for the tab to read it; a new new tab gets a different one.
+art_consume :: proc() {
+	if the_app.art.current == nil { return }
+	// drop the current from `ready` so the window refills with a fresh painting; keep the Art_Item alive as `current`
+	for it, i in collections.array_alloc_slice(&the_app.art.ready) {
+		if it == the_app.art.current { collections.array_alloc_ordered_remove(&the_app.art.ready, i); break }
+	}
+	if the_app.art.started { art_pump() }
+}
+
+// True when at least one painting is ready to show (newtab_art_page.odin decides between the art page and the plain start page).
+art_ready :: proc() -> bool { return the_app.art.ready.count > 0 || the_app.art.current != nil }
+
+////////////////////////////////
+// Small helpers
+
+@(private = "file")
+art_have_id :: proc(id: string) -> bool {
+	for it in collections.array_alloc_slice(&the_app.art.ready) { if it.id == id { return true } }
+	if the_app.art.current != nil && the_app.art.current.id == id { return true }
+	return false
+}
+
+@(private = "file")
+art_in_ready :: proc(it: ^Art_Item) -> bool {
+	for r in collections.array_alloc_slice(&the_app.art.ready) { if r == it { return true } }
+	return false
+}
+
+@(private = "file")
+art_json_str :: proc(o: json.Object, key: string) -> string {
+	if v, h := (json.object_get(&o, key) or_else nil).(json.String); h { return strings.clone_or_empty(context.allocator, string(v)) }
+	return strings.clone_or_empty(context.allocator, "")
+}
+
+@(private = "file")
+art_json_str_borrow :: proc(o: json.Object, key: string) -> string {
+	if v, h := (json.object_get(&o, key) or_else nil).(json.String); h { return string(v) }
+	return ""
+}
+
+@(private = "file")
+art_http_url :: proc(u: string) -> bool {
+	return (strings.has_prefix(u, "https://") || strings.has_prefix(u, "http://")) && len(u) <= 4096
+}
+
+// The extension of an image URL (".jpg" by default): the cache file keeps a plausible one so an external viewer opens it.
+@(private = "file")
+art_ext :: proc(u: string) -> string {
+	s := u
+	if i := strings.index_byte(s, '?'); i >= 0 { s = s[:i] }
+	if i := strings.last_index_byte(s, '.'); i >= 0 {
+		ext := base.ascii_lower(s[i:])
+		switch ext {
+		case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp": return strings.clone_or_empty(context.temp_allocator, ext)
+		}
+	}
+	return ".jpg"
+}
+
+// A filesystem-safe stem from a source-prefixed id (no \ / : * ? " < > | and bounded).
+@(private = "file")
+art_safe_stem :: proc(id: string) -> string {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	for c in id {
+		switch c {
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '-', '_', '.': strings.allocator_builder_append_rune(&sb, u32(c))
+		case: strings.allocator_builder_append_byte(&sb, '_')
+		}
+		if strings.builder_len(sb) >= 120 { break }
+	}
+	return strings.allocator_builder_to_string(&sb)
+}
+
+@(private = "file") _odin2fm_default_rng: rand.Generator

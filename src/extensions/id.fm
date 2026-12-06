@@ -1,0 +1,48 @@
+#module extensions
+
+// Extension ids, as Chrome makes them: the first 16 bytes of a SHA-256, each nibble written as a letter 'a' to 'p'. The
+// hashed bytes are the DER public key (the manifest's "key", or a CRX3 header's) or, for an unpacked extension without a
+// key, its absolute directory path: moving the folder changes the id (and its storage), as in Chrome.
+
+sha2 :: #import "std:crypto"
+base64 :: #import "std:encoding/base"
+#import "std:strings"
+#import "std:memory"
+#import "std:os"
+
+ID_LEN :: 32
+
+// The id of `data` (allocator: the caller's).
+id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) -> string {
+	c: sha2.Sha256_State
+	c = sha2.sha256_init()
+	sha2.sha256_update(&c, data)
+	digest: [sha2.SHA256_DIGEST_SIZE]byte
+	_digest_0 := sha2.sha256_final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
+	out := memory.allocator_make_slice(allocator, byte, int(ID_LEN))
+	for i in 0 ..< ID_LEN / 2 {
+		out[2 * i] = 'a' + (digest[i] >> 4)
+		out[2 * i + 1] = 'a' + (digest[i] & 0x0F)
+	}
+	return string(out)
+}
+
+// The id of a manifest "key" (base64 of the DER key). False when it is not base64.
+id_from_key :: proc(key: string, allocator: Allocator = context.allocator) -> (string, bool) {
+	trimmed := strings.trim_space(key)
+	der, err := (proc(allocator: Allocator, text: string) -> ([]u8, base64.Encoding_Error) { n, n_err := base64.base64_decoded_len(transmute([]u8)text); if n_err != .None do return nil, n_err; buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return nil, .Buffer_Too_Small; return base64.base64_decode(buf, text) })(context.temp_allocator, trimmed)
+	if err != .None || len(der) == 0 { return "", false }
+	return id_from_bytes(der, allocator), true
+}
+
+// The id of an unpacked extension without a key: the hash of its absolute path.
+id_from_path :: proc(abs_path: string, allocator: Allocator = context.allocator) -> string {
+	return id_from_bytes(transmute([]byte)abs_path, allocator)
+}
+
+// Whether `s` has the form of an id (32 letters 'a' to 'p'): a URL host is checked against this before any lookup.
+id_valid :: proc(s: string) -> bool {
+	if len(s) != ID_LEN { return false }
+	for c in transmute([]byte)s { if c < 'a' || c > 'p' { return false } }
+	return true
+}

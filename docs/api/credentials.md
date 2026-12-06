@@ -32,10 +32,10 @@ CredentialMediationRequirement.
 
 | member | value | |
 |---|---:|---|
-| `Optional` | 0 |  |%!(EXTRA false)
-| `Silent` | 1 |  |%!(EXTRA false)
-| `Required` | 2 |  |%!(EXTRA false)
-| `Conditional` | 3 |  |%!(EXTRA false)
+| `Optional` | 0 |  |
+| `Silent` | 1 |  |
+| `Required` | 2 |  |
+| `Conditional` | 3 |  |
 
 ### enum `CredentialBytes` : i32
 
@@ -43,13 +43,13 @@ The binary members of a credential and its response.
 
 | member | value | |
 |---|---:|---|
-| `Raw_Id` | 0 | rawId |%!(EXTRA false)
-| `Client_Data_JSON` | 1 | response.clientDataJSON |%!(EXTRA false)
-| `Attestation_Object` | 2 | response.attestationObject (create only) |%!(EXTRA false)
-| `Authenticator_Data` | 3 | response.authenticatorData (get), response.getAuthenticatorData() (create) |%!(EXTRA false)
-| `Signature` | 4 | response.signature (get only) |%!(EXTRA false)
-| `User_Handle` | 5 | response.userHandle (get only, when the authenticator returned one) |%!(EXTRA false)
-| `Public_Key` | 6 | response.getPublicKey(): DER SubjectPublicKeyInfo (create only, for ES256 / ES384 / ES512 / RS* / PS* / EdDSA) |%!(EXTRA false)
+| `Raw_Id` | 0 | rawId |
+| `Client_Data_JSON` | 1 | response.clientDataJSON |
+| `Attestation_Object` | 2 | response.attestationObject (create only) |
+| `Authenticator_Data` | 3 | response.authenticatorData (get), response.getAuthenticatorData() (create) |
+| `Signature` | 4 | response.signature (get only) |
+| `User_Handle` | 5 | response.userHandle (get only, when the authenticator returned one) |
+| `Public_Key` | 6 | response.getPublicKey(): DER SubjectPublicKeyInfo (create only, for ES256 / ES384 / ES512 / RS* / PS* / EdDSA) |
 
 ## Functions
 

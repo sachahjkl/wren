@@ -1,0 +1,1064 @@
+#module browser
+
+#import "base:target"
+#import "std:collections"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+#import "trame:draw"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+#import "wb:dom"
+#import "wb:html"
+#import "wb:remote"
+#import "wb:style"
+#import "wb:wasm"
+config :: #import "trame:config"
+fmt :: #import "std:format"
+lay :: #import "wb:layout"
+licence :: #import "trame:licence"
+time :: #import "std:temporal"
+
+// ======== about_wren_test.fm ========
+////////////////////////////////
+// The third-party list
+
+@(test)
+third_party_table_is_parsed :: proc(t: ^testing.T) {
+	test_app(t)
+	md := "# x\n\n| Component | Version | License | Where |\n|---|---|---|---|\n" +
+		"| [Foo](https://foo.example) | 1.2.3 (`vendor/foo`) | MIT; parts: a (MIT) | the foo `thing` |\n" +
+		"| Bar and [Baz](https://baz.example) text | commit `0123456789abcdef` | Apache-2.0 | b |\n" +
+		"| Qux | submodule `ext/qux` | MPL-2.0 | c |\n\nafter the table\n| not | a | table row |\n"
+	list := third_party_list(md)
+	testing.expect_value(t, len(list), 3)
+	if len(list) != 3 { return }
+	testing.expect_value(t, list[0].name, "Foo")
+	testing.expect_value(t, list[0].url, "https://foo.example")
+	testing.expect_value(t, list[0].version, "1.2.3")
+	testing.expect_value(t, list[0].license, "MIT")
+	testing.expect_value(t, list[0].where_, "the foo thing")
+	testing.expect_value(t, list[1].version, "01234567")
+	testing.expect_value(t, list[1].url, "")
+	testing.expect_value(t, list[2].version, "")
+}
+
+@(test)
+third_party_list_of_the_repository :: proc(t: ^testing.T) {
+	test_app(t)
+	list := third_party_list()
+	testing.expect(t, len(list) >= 15, "THIRD_PARTY.md's table is parsed")
+	seen := collections.map_alloc_make(context.temp_allocator, string, Third_Party, 0)
+	for tp in list {
+		testing.expectf(t, tp.name != "" && tp.license != "", "a row without a name or a license: %v", fmt.value("<Third_Party>"))
+		collections.map_alloc_set(&seen, tp.name, tp)
+	}
+	for name in ([]string{"gui_toolkit", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc"}) {
+		testing.expectf(t, collections.map_alloc_has(&seen, name), "%s is in THIRD_PARTY.md", fmt.value(name))
+	}
+	testing.expect_value(t, collections.map_alloc_get_or_zero(&seen, "gui_toolkit").version, ui.VERSION)
+	testing.expect_value(t, collections.map_alloc_get_or_zero(&seen, "Wasmtime").version, wasm.WASMTIME_VERSION)
+	testing.expect(t, strings.has_prefix(collections.map_alloc_get_or_zero(&seen, "Slug").license, "MIT"), "Slug is MIT: its credit is required")
+	testing.expect(t, collections.map_alloc_get_or_zero(&seen, "Slug").url != "", "Slug links to its repository")
+}
+
+@(test)
+pinned_versions_match_the_scripts :: proc(t: ^testing.T) {
+	test_app(t)
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "src/tools/tooling/js_engine.fm")
+	testing.expect_value(t, err, .None)
+	testing.expectf(t, strings.contains(string(data), "QJS_VERSION :: \"" + QUICKJS_VERSION + "\""), "QUICKJS_VERSION (%s) is the version src\\tools\\tooling\\js_engine.fm pins", fmt.value(QUICKJS_VERSION))
+	data, err = (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "src/tools/wrentool/deps/fetch.fm")
+	testing.expect_value(t, err, .None)
+	testing.expectf(t, strings.contains(string(data), "WASMTIME_VERSION :: \"" + wasm.WASMTIME_VERSION + "\""), "WASMTIME_VERSION (%s) is the version src\\tools\\wrentool\\deps\\fetch.fm pins", fmt.value(wasm.WASMTIME_VERSION))
+}
+
+// A license text added to native\js\licenses is shown by about:licenses (and shipped in licenses\ by wrentool package).
+@(test)
+every_shipped_license_text_is_shown :: proc(t: ^testing.T) {
+	test_app(t)
+	shipped := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	list, _ := os.read_directory_entries_err(context.temp_allocator, "native/js/licenses")
+	testing.expect(t, len(list) >= 3, "native/js/licenses is found")
+	for fi in list {
+		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{"native/js/licenses/", fi.name}) or_else ""))
+		found := false
+		for lt in license_texts() { if lt.text == string(data) { found = true } }
+		testing.expectf(t, found, "native/js/licenses/%s is not in LICENSE_TEXTS (third_party.odin)", fmt.value(fi.name))
+		collections.map_alloc_set(&shipped, fi.name, true)
+	}
+	ids := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	for lt in license_texts() {
+		testing.expectf(t, !collections.map_alloc_has(&ids, lt.id) && strings.trim_space(lt.text) != "", "license text %q: empty, or its id is used twice", fmt.value(lt.id))
+		collections.map_alloc_set(&ids, lt.id, true)
+	}
+	testing.expect(t, collections.map_alloc_has(&ids, "slug") && collections.map_alloc_has(&ids, "wren") && collections.map_alloc_has(&ids, "wasmtime"), "Slug (credit required), Wren and Wasmtime texts are shown")
+}
+
+////////////////////////////////
+// The page
+
+@(private = "file")
+test_page :: proc(theme: string, state: licence.Status = {}) -> Wren_Page {
+	pal := ui.palette_of(strings.trim_suffix(theme, " light"), strings.has_suffix(theme, " light"))
+	return {palette = pal, state = state, support_url = SUPPORT_URL, profile_dir = `C:\Users\x\AppData\Roaming\Wren`}
+}
+
+@(test)
+about_page_without_a_license :: proc(t: ^testing.T) {
+	test_app(t)
+	for theme in ([]string{"graphite", "midnight light"}) {
+		html := wren_page_html(test_page(theme))
+		for want in ([]string{
+			"Unregistered", "free during the beta", "Support Wren", SUPPORT_URL,
+			"Wren is a beta under development.", "Every version is free; a license only supports development.",
+			"Froment Software", FROMENT_URL, "data:image/png;base64,", "Version " + APP_VERSION,
+			"Manage the license", `href="` + SETTINGS_LICENCE_URL + `"`,
+			`href="` + SETTINGS_WHATS_NEW_URL + `"`, `href="` + SETTINGS_INSTALL_URL + `"`,
+			"gui_toolkit", "Slug", "Wasmtime", "QuickJS-ng", "Odin", "about:licenses",
+		}) {
+			testing.expectf(t, strings.contains(html, want), "about:wren (%s) lacks %q", fmt.value(theme), fmt.value(want))
+		}
+		testing.expect(t, !strings.contains(html, "Registered to"), "an unregistered Wren does not claim a registration")
+		testing.expect(t, !strings.contains(html, "UNREGISTERED"), "no shouting")
+		pal := ui.palette_of(strings.trim_suffix(theme, " light"), strings.has_suffix(theme, " light"))
+		testing.expectf(t, strings.contains(html, pal.dark ? "color-scheme: dark" : "color-scheme: light"), "%s's color scheme", fmt.value(theme))
+		testing.expect(t, !strings.contains(html, "$"), "every theme token was replaced")
+		testing.expect(t, !strings.contains(html, "<script") && !strings.contains(html, "<textarea"), "no script and no key field: the licence is the settings'")
+		testing.expect(t, !strings.contains(html, "<form"), "no form: the updates are the settings'")
+		testing.expect_value(t, strings.contains(html, `href="` + SETTINGS_UPDATES_URL + `"`), UPDATES_SELF)
+		// the maker's signature is part of the header, under the tagline; the logo keeps its proportions in a narrow row
+		sig := strings.index_string(html, `class="sig"`)
+		testing.expect(t, sig > strings.index_string(html, "<h1>") && sig < strings.index_string(html, "beta under development"), "by Froment Software ends the header")
+		testing.expect(t, strings.contains(html, "flex: none; object-fit: contain"), "the logo is neither squashed nor stretched")
+	}
+	// the two themes differ
+	testing.expect(t, wren_page_html(test_page("graphite")) != wren_page_html(test_page("daylight")))
+}
+
+// A registered Wren says who it is registered to and which edition, once; the rest of the licence (its card, the date,
+// the order, the e-mail) is the settings' Licence page's.
+@(test)
+about_page_with_a_license :: proc(t: ^testing.T) {
+	test_app(t)
+	lic := licence.Licence{product = "wren", edition = "patron", name = "Zoé <b>Martin</b> & Co", email = "z@example.org", date = "2026-10-22", order = "WREN-0042"}
+	state := licence.Status{licence = lic, registered = true, stored = true, covered = true}
+	html := wren_page_html(test_page("graphite", state))
+	for want in ([]string{"Registered to Zoé &lt;b&gt;Martin&lt;/b&gt; &amp; Co", "Patron license", "Manage the license", "Wren is a beta under development."}) {
+		testing.expectf(t, strings.contains(html, want), "about:wren with a license lacks %q", fmt.value(want))
+	}
+	testing.expect(t, !strings.contains(html, "Unregistered"), "a registered Wren is not unregistered")
+	testing.expect(t, !strings.contains(html, "<b>Martin</b>"), "the name is escaped")
+	for unwanted in ([]string{"WREN-0042", "z@example.org", "<script", "Remove the license"}) {
+		testing.expectf(t, !strings.contains(html, unwanted), "about:wren says %q: the settings' Licence page says it", fmt.value(unwanted))
+	}
+}
+
+@(test)
+about_page_while_the_license_is_read :: proc(t: ^testing.T) {
+	test_app(t)
+	d := test_page("daylight")
+	d.checking = true
+	html := wren_page_html(d)
+	testing.expect(t, strings.contains(html, "Reading the license"))
+	testing.expect(t, !strings.contains(html, "Unregistered") && !strings.contains(html, "Registered to"), "nothing is claimed before the store answers")
+	testing.expect(t, strings.contains(html, "Manage the license"))
+}
+
+@(test)
+thanks_section_links_every_entry :: proc(t: ^testing.T) {
+	test_app(t)
+	html := wren_page_html(test_page("daylight"))
+	heading :: "<h2>Thanks</h2>"
+	start := strings.index_string(html, heading)
+	testing.expect(t, start >= 0, "the thanks section is there")
+	if start < 0 { return }
+	section := html[start + len(heading):]
+	if end := strings.index_string(section, "<h2>"); end >= 0 { section = section[:end] }
+	testing.expect(t, strings.count(section, `<tr><td class="k">`) >= 11, "ten people or projects and the libraries")
+	for want in ([]string{
+		"https://caseymuratori.com", "https://x.com/Jonathan_Blow", "https://usgraphics.com", "https://x.com/ThePrimeagen",
+		"https://gingerbill.org", "https://opencode.ai", "https://ladybird.org", "https://rfleury.com", "https://bellard.org",
+		"https://lexbor.com", "https://github.com/EricLengyel/Slug", "https://github.com/bytecodealliance/wasmtime",
+		"https://github.com/quickjs-ng/quickjs", "https://github.com/linebender/resvg",
+	}) {
+		testing.expectf(t, strings.contains(section, (strings.concatenate(context.temp_allocator, []string{`href="`, want, `"`}) or_else "")), "the thanks section lacks a link to %s", fmt.value(want))
+	}
+	rest := section
+	links := 0
+	for {
+		i := strings.index_string(rest, `href="`)
+		if i < 0 { break }
+		rest = rest[i + len(`href="`):]
+		j := strings.index_byte(rest, '"')
+		if j < 0 { break }
+		href := rest[:j]
+		links += 1
+		testing.expectf(t, strings.has_prefix(href, "https://") || href == LICENSES_URL, "a link of the thanks section is not https: %q", fmt.value(href))
+		rest = rest[j:]
+	}
+	testing.expect(t, links >= 15, "every entry links")
+}
+
+@(test)
+licenses_page_has_every_text :: proc(t: ^testing.T) {
+	test_app(t)
+	html := licenses_page_html(test_page("graphite"))
+	for lt in license_texts() {
+		testing.expectf(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`id="`, lt.id, `"`}) or_else "")), "licenses page lacks the anchor of %s", fmt.value(lt.id))
+	}
+	testing.expect(t, strings.contains(html, "Eric Lengyel") || strings.contains(html, "Slug"), "Slug is credited")
+	testing.expect(t, strings.contains(html, "Permission is hereby granted"), "the MIT text is there")
+	testing.expect(t, strings.contains(html, "about:wren"), "a way back")
+}
+
+@(test)
+addresses_of_the_about_pages :: proc(t: ^testing.T) {
+	test_app(t)
+	for a in ([]string{"about:wren", "about:wren?action=check_update", "about:wren#x", "about:licenses", "about:licenses#slug"}) {
+		testing.expectf(t, is_wren_address(a) && is_builtin_address(a), "%s is a page of the browser", fmt.value(a))
+	}
+	for a in ([]string{"about:wrenx", "about:blank", "https://about:wren", "about:licensesx", "about:config"}) {
+		testing.expectf(t, !is_wren_address(a), "%s is not", fmt.value(a))
+	}
+	// the settings opened on their Licence page: the link of about:wren, and where a licence file leads
+	testing.expect(t, is_settings_address(SETTINGS_LICENCE_URL) && is_builtin_address(SETTINGS_LICENCE_URL))
+	testing.expect(t, is_settings_address(SETTINGS_URL) && !is_settings_address("about:settingsx") && !is_settings_address("about:settings?x"))
+	testing.expect(t, is_license_file_address("file:///C:/Users/x/jeanne.wrenlicense"))
+	testing.expect(t, is_license_file_address("file:///C:/Users/x/JEANNE.WRENLICENSE"))
+	testing.expect(t, is_license_file_address("file:///C:/x/a%20b.wrenlicense"))
+	testing.expect(t, !is_license_file_address("file:///C:/x/a.html"))
+	testing.expect(t, !is_license_file_address("https://example.org/a.wrenlicense"), "only files of this computer")
+	testing.expect(t, !is_license_file_address("file:///C:/x/a.wrenlicense.txt"))
+	testing.expect(t, is_builtin_href("about:wren") && !is_builtin_href("about:blank") && !is_builtin_href("https://example.org/about:wren"), "about:wren is a built-in page; about:blank is not")
+	r: Command_Registry
+	commands_build(&r)
+	defer commands_destroy(&r)
+	i, found := collections.map_alloc_get(&r.index, "browser.about")
+	testing.expect(t, found && r.list.data[i].label == "About Wren", "the command opens the About modal")
+	_, found = collections.map_alloc_get(&r.index, "browser.about_licenses")
+	testing.expect(t, found)
+}
+
+@(test)
+about_modal_shows_version_diagnostics_and_whats_new :: proc(t: ^testing.T) {
+	test_app(t)
+	app := app_make()
+	defer app_free(app)
+	assert(app_prefs_init(app) == "")
+
+	info := about_modal_info(app)
+	ver := ui.about_version_text(info)
+	diag := ui.about_diagnostics_text(info)
+	testing.expectf(t, strings.contains(ver, APP_NAME) && strings.contains(ver, APP_VERSION_SHOWN) && strings.contains(ver, ui.VERSION), "version text carries Wren, version and gui_toolkit: %q", fmt.value(ver))
+	testing.expectf(t, strings.contains(diag, "Wasmtime:") && strings.contains(diag, "Channel:"), "diagnostics include Wren build details: %q", fmt.value(diag))
+	testing.expect(t, info.on_whats_new != nil && info.on_link != nil, "built-in What's new and in-browser links are wired")
+	testing.expect_value(t, info.website_url, WREN_WEBSITE_URL)
+	testing.expect_value(t, info.releases_url, WREN_RELEASES_URL)
+
+	testing.expect(t, !window_own(app).about_open, "closed by default")
+	about_modal_open(app)
+	testing.expect(t, window_own(app).about_open, "about_modal_open opens the modal on the active window")
+}
+
+@(test)
+support_link_is_a_web_page :: proc(t: ^testing.T) {
+	test_app(t)
+	app := app_make()
+	defer app_free(app)
+	assert(app_prefs_init(app) == "")
+	testing.expect_value(t, license_support_url(app), SUPPORT_URL)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.license.support_url", "https://example.org/help", .User), config.Set_Error.None)
+	testing.expect_value(t, license_support_url(app), "https://example.org/help")
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.license.support_url", "javascript:alert(1)", .User), config.Set_Error.None)
+	testing.expect_value(t, license_support_url(app), SUPPORT_URL)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.license.support_url", "file:///C:/x", .User), config.Set_Error.None)
+	testing.expect_value(t, license_support_url(app), SUPPORT_URL)
+}
+
+// ======== address_bar_test.fm ========
+// The address bar in the middle of its row, at most its width; pushed aside by what is next to it when they leave it no
+// room to be in the middle; narrower in a narrow row; never under nothing.
+@(test)
+address_bar_centred :: proc(t: ^testing.T) {
+	expect_span :: proc(t: ^testing.T, row_w, lead, trail, max_w, before, width: f32, loc := #caller_location) {
+		b, w := address_bar_span(row_w, lead, trail, max_w)
+		testing.expect_value(t, b, before, loc = loc)
+		testing.expect_value(t, w, width, loc = loc)
+	}
+	expect_span(t, 1000, 100, 150, 500, 150, 500)   // in the middle: 250 .. 750
+	expect_span(t, 800, 100, 250, 400, 50, 400)     // the middle (200) would overlap what follows: as near as it lets it
+	expect_span(t, 700, 100, 150, 500, 0, 450)      // narrow: all the room there is
+	expect_span(t, 200, 100, 150, 500, 0, 0)        // narrower than its neighbours
+	expect_span(t, 1000, 100, 150, 1e6, 0, 750)     // no limit: the whole room (as at full width)
+}
+
+// The toolbar in the title bar with a centred field: the field keeps its largest width, the gaps on either side take the
+// rest (they drag the window), the field is in the middle of the window when its neighbours let it.
+@(test)
+titlebar_field_centred :: proc(t: ^testing.T) {
+	test_app(t)
+	want := [Titlebar_Part]f32{
+		.Lead = 32, .Back = 29, .Forward = 29, .Reload = 29, .Gap_Before = 6, .Field = 140, .Chips = 0, .Gap_After = 6,
+		.Tools = 35, .Menu = 32, .Drag = 42, .Buttons = 138,
+	}
+	l := titlebar_layout(1280, want, 42, field_max = 500)
+	testing.expect_value(t, l.w[.Field], 500)
+	testing.expect_value(t, l.x[.Field], 390)                  // (1280 - 500) / 2
+	testing.expect_value(t, l.w[.Gap_Before], 271)
+	testing.expect_value(t, l.w[.Gap_After], 6 + 1280 - 378 - 500 - 265)
+	testing.expect_value(t, l.w[.Drag], 42)
+	testing.expect_value(t, l.x[.Buttons] + l.w[.Buttons], 1280)
+	// a wide field whose middle would be under the buttons on its left: as near the middle as they let it
+	l = titlebar_layout(1280, want, 42, field_max = 880)
+	testing.expect_value(t, l.w[.Gap_Before], 28)
+	testing.expect_value(t, l.w[.Gap_After], 6)
+	// narrow: as without a largest width, and the drag strip keeps its width (the tools go first)
+	l = titlebar_layout(500, want, 42, field_max = 500)
+	testing.expect_value(t, l.w[.Field], 140 + 35 - 18)
+	testing.expect_value(t, l.w[.Drag], 42)
+	testing.expect(t, .Tools not_in l.shown)
+}
+
+// ======== app_test.fm ========
+// The App of a test with no App of its own: made by the browser's own stages (app_make.odin) up to its loop, the thread's (the_app,
+// its Pages bound), freed with the test. What the code reaches without an App (the painting, the hooks) is this one.
+test_app :: proc(t: ^testing.T) -> ^App {
+	app := app_make()
+	app_loop_init(app)   // (the timers the painting sets)
+	// what the painting reads, at the preferences' defaults (app_start reads them from the profile's)
+	prefs := config.prefs_make()
+	defer config.prefs_destroy(&prefs)
+	register_all_prefs(&prefs)
+	app.compositor_settings = compositor_settings_from_prefs(&prefs)
+	app.effects_settings = effects_settings_from_prefs(&prefs)
+	app.fx_settings = fx_settings_from_prefs(&prefs)
+	app.plane_settings = plane_settings_from_prefs(&prefs)
+	app.gradient_dither = render_settings_from_prefs(&prefs).dither
+	testing.cleanup(t, proc(p: rawptr) { app_free((^App)(p)) }, app)
+	return app
+}
+
+// ======== bench_text_test.fm ========
+// Layout of a large page with the real text stack, timed: full passes (word cache warm after the first) and the first
+// pass (cold cache). Runs only with -define:BENCH_TEXT=true, on build/perf/p50k.html (wrentool bench perf makes it).
+//   odin test src/browser -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -o:speed -define:BENCH_TEXT=true -define:ODIN_TEST_NAMES=browser.bench_text_layout
+
+@(private = "file") BENCH_TEXT :: #config(BENCH_TEXT, false)
+@(private = "file") BENCH_FAKE_WIDTH :: #config(BENCH_FAKE_WIDTH, false)
+@(private = "file") BENCH_FAKE_ALL :: #config(BENCH_FAKE_ALL, false)
+
+@(test)
+bench_text_layout :: proc(t: ^testing.T) {
+	test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	#if !BENCH_TEXT { return }
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, "build/perf/p50k.html")
+	if err != .None { return }
+	defer memory.allocator_free_slice(context.allocator, data)
+	fs := memory.allocator_new(context.allocator, font.State)
+	defer memory.allocator_free_ptr(context.allocator, fs)
+	font.init(fs)
+	defer font.destroy(fs)
+	ui, _ := font.load_system(fs, "Segoe UI")
+	pf: Page_Fonts   // not page_render's: tests run in parallel
+	page_fonts_init(&pf, fs, ui)
+	defer page_fonts_destroy(&pf)
+	lset := lay.settings_default()
+	doc := dom.document_create(nil)
+	defer dom.document_destroy(doc)
+	html.parse_into(doc, doc.root, data, 50_000_000)
+	ss := style.settings_default()
+	defer style.settings_destroy(&ss)
+	eng := style.engine_make(ss)
+	defer style.engine_destroy(eng)
+	style.sync_document_sheets(eng, doc, "about:test")
+	st := style.compute_styles(eng, doc, {})
+	defer style.styled_destroy(st)
+	m: Measure
+	ROUNDS :: 10
+	times: [ROUNDS]f64
+	for r in 0 ..< ROUNDS {
+		l: Layout
+		api := page_text_api(&pf, &m, &ss)
+		#if BENCH_FAKE_ALL { api = lay.Text_Api{font = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return 1 }, metrics = proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} }, width = proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) }} }
+		#if BENCH_FAKE_WIDTH { api.width = proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) } }
+		t0 := os.tick_now()
+		lay.run(&l, lay.Input{doc = doc, styled = st, settings = &lset,
+			text = api, viewport = {1500, 900}, scale = 1.5, band_h = 256})
+		times[r] = time.duration_milliseconds(os.tick_since(t0))
+		lay.destroy(&l)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	best := times[1]
+	for x in times[1:] { best = min(best, x) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "text layout p50k: first %.2f ms, best warm %.2f ms\n", fmt.value(times[0]), fmt.value(best)))
+	testing.expect(t, best > 0)
+}
+
+// ======== blocker_shield_test.fm ========
+// The toolbar button heights the shield is drawn at (from small to large interface zooms and scales), in pixels.
+@(private = "file") BUTTON_HEIGHT_MIN :: 16
+@(private = "file") BUTTON_HEIGHT_MAX :: 96
+
+// The inner edge of the outlined shield (amber while loading, grey when off for a site) never crosses itself: where it did, at the
+// shoulders, the even-odd fill showed a dark notch inside the outline. Same sizes as shield_draw.
+@(test)
+the_inner_edge_of_the_shield_never_crosses_itself :: proc(t: ^testing.T) {
+	for bh in BUTTON_HEIGHT_MIN ..= BUTTON_HEIGHT_MAX {
+		sh := f32(bh) * 0.60
+		pts: [SHIELD_MAX]draw.Vec2
+		n := shield_points(&pts, {50, 50}, sh * 0.86, sh)
+		inner: [SHIELD_MAX]draw.Vec2
+		m := shield_inset(inner[:], pts[:n], max(2, f32(bh) * 0.075))
+		crossings := 0
+		for i in 0 ..< m {
+			for j in i + 2 ..< m {
+				if i == 0 && j == m - 1 { continue }   // (the closing segment shares its point with the first)
+				if _, ok := segments_cross(inner[i], inner[(i + 1) % m], inner[j], inner[(j + 1) % m]); ok { crossings += 1 }
+			}
+		}
+		testing.expectf(t, m >= 3 && crossings == 0, "at a button %d px high: %d points, %d crossings", fmt.value(bh), fmt.value(m), fmt.value(crossings))
+	}
+}
+
+// ======== bookmarks_bar_test.fm ========
+// A short bookmark (48 px) dragged right over a long one (160 px), at 16 px to the em (hysteresis 3.2 px), from 8 px, 2 px
+// apart: it takes the long one's place once its right edge is half into it (pos 256), long before its middle passes the
+// long one's middle (pos 277, the rule of before); once moved, it does not come back until it goes as far back the other way.
+@(test)
+bookmarks_bar_drag_threshold :: proc(t: ^testing.T) {
+	before := []f32{160, 48, 160}
+	testing.expect_value(t, bar_drag_slot(255, 8, 16, before, 1), 1)
+	testing.expect_value(t, bar_drag_slot(256, 8, 16, before, 1), 2)
+	after := []f32{160, 160, 48}
+	testing.expect_value(t, bar_drag_slot(250, 8, 16, after, 2), 2)   // (no swap back on the next pixel)
+	testing.expect_value(t, bar_drag_slot(247, 8, 16, after, 2), 2)
+	testing.expect_value(t, bar_drag_slot(246, 8, 16, after, 2), 1)
+	// to the left: half into the long one on its left
+	testing.expect_value(t, bar_drag_slot(85, 8, 16, before, 1), 1)
+	testing.expect_value(t, bar_drag_slot(84, 8, 16, before, 1), 0)
+}
+
+// ======== cdp_test.fm ========
+// Encodes a masked client-to-server WebSocket frame (RFC 6455 §5.1) for unit tests.
+@(private = "file")
+cdp_test_client_frame :: proc(fin: bool, opcode: remote.Ws_Opcode, payload: []byte, allocator: Allocator = context.temp_allocator) -> []byte {
+	n := len(payload)
+	head := 2
+	switch {
+	case n > 0xFFFF: head += 8
+	case n > 125:    head += 2
+	}
+	out := memory.allocator_make_slice(allocator, byte, int(head + 4 + n))
+	out[0] = (fin ? u8(0x80) : u8(0)) | u8(opcode)
+	switch {
+	case n > 0xFFFF:
+		out[1] = 0x80 | 127
+		v := u64(n)
+		for i in 0 ..< 8 { out[2 + i] = u8(v >> uint((7 - i) * 8)) }
+	case n > 125:
+		out[1] = 0x80 | 126
+		out[2] = u8(n >> 8); out[3] = u8(n)
+	case:
+		out[1] = 0x80 | u8(n)
+	}
+	mask := [4]byte{0x37, 0xFA, 0x21, 0x3D}
+	copy(out[head:head + 4], mask[:])
+	for i in 0 ..< n { out[head + 4 + i] = payload[i] ~ mask[i & 3] }
+	return out
+}
+
+// Loopback Host/Origin guard: allows IPv4, localhost, and bracketed/bare IPv6 loopback, and blocks DNS rebinding on both
+// WebSocket upgrades and /json HTTP routes.
+@(test)
+cdp_origin_guard_allows_loopback_ipv4_ipv6_and_blocks_rebinding :: proc(t: ^testing.T) {
+	good := [9][2]string{
+		{"127.0.0.1:9222", ""},
+		{"127.0.0.1", "http://127.0.0.1:9222"},
+		{"localhost:9222", "http://localhost:3000"},
+		{"LOCALHOST:9222", "http://LOCALHOST"},
+		{"[::1]", ""},
+		{"[::1]:9222", ""},
+		{"[::1]:9222", "http://[::1]:9222"},
+		{"[::1]", "https://[::1]/page"},
+		{"::1", ""},
+	}
+	for c in good {
+		testing.expectf(t, cdp_origin_ok(c[0], c[1]), "expected allowed host=%q origin=%q", fmt.value(c[0]), fmt.value(c[1]))
+	}
+
+	bad := [13][2]string{
+		{"evil.com:9222", ""},
+		{"127.0.0.1:9222", "http://evil.com"},
+		{"127.0.0.1:9222", "null"},
+		{"127.0.0.1.evil.com:9222", ""},
+		{"http://127.0.0.1@evil.com", ""},
+		{"[::1]@evil.com", ""},
+		{"[::1]extra", ""},
+		{"[::1]:abc", ""},
+		{"[::1]:", ""},
+		{"[::1", ""},
+		{"[::2]:9222", ""},
+		{"127.0.0.1:", ""},
+		{"127.0.0.1:9222:extra", ""},
+	}
+	for c in bad {
+		testing.expectf(t, !cdp_origin_ok(c[0], c[1]), "expected rejected host=%q origin=%q", fmt.value(c[0]), fmt.value(c[1]))
+	}
+
+	// Plain HTTP /json routes must be rejected before touching app state when Host or Origin is non-loopback.
+	for req in ([]string{
+		"GET /json HTTP/1.1\r\nHost: evil.com:9222\r\n\r\n",
+		"GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nOrigin: http://evil.com\r\n\r\n",
+		"GET /json/new?https://evil.com HTTP/1.1\r\nHost: evil.com:9222\r\n\r\n",
+		"GET /json/close/1 HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nOrigin: https://attacker.example\r\n\r\n",
+		"GET /json/activate/1 HTTP/1.1\r\nHost: evil.com:9222\r\n\r\n",
+	}) {
+		cl := Cdp_Client{tcp_id = 1}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		defer collections.array_alloc_destroy(&cl.frag_buf)
+		collections.array_alloc_append_slice(&cl.inbuf, transmute([]byte)req)
+		cdp_try_handshake(nil, &cl)
+		testing.expect(t, !cl.upgraded, "rejected HTTP route must not upgrade")
+		testing.expect_value(t, cl.inbuf.count, 0)
+	}
+}
+
+// Buffer cap prevents unbounded growth; fragmented WebSocket text frames reassemble cleanly while protocol violations close with 1002.
+@(test)
+cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
+	// Cap check: appending past CDP_MAX_INBUF fails and clears inbuf.
+	{
+		cl := Cdp_Client{}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		chunk := memory.allocator_make_slice(context.temp_allocator, byte, int(CDP_MAX_INBUF))
+		testing.expect(t, cdp_append_inbuf(&cl, chunk), "exact cap fits")
+		testing.expect_value(t, cl.inbuf.count, CDP_MAX_INBUF)
+		extra := [1]byte{'x'}
+		testing.expect(t, !cdp_append_inbuf(&cl, extra[:]), "one byte past cap is rejected")
+		testing.expect_value(t, cl.inbuf.count, 0)
+	}
+
+	// Unsolicited Continuation frame is a protocol error (1002).
+	; {
+		cl := Cdp_Client{upgraded = true}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		defer collections.array_alloc_destroy(&cl.frag_buf)
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte)string("stray")))
+		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
+		testing.expect_value(t, cl.inbuf.count, 0)
+	}
+
+	// Starting a new Text frame before a fragmented message ends is a protocol error (1002).
+	; {
+		cl := Cdp_Client{upgraded = true}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		defer collections.array_alloc_destroy(&cl.frag_buf)
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte)string(`{"id":1,`)))
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(true, .Text, transmute([]byte)string(`{}`)))
+		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
+		testing.expect(t, !cl.frag_active)
+	}
+
+	// Fragmented control frame is a protocol error (1002).
+	; {
+		cl := Cdp_Client{upgraded = true}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		defer collections.array_alloc_destroy(&cl.frag_buf)
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(false, .Ping, transmute([]byte)string("hi")))
+		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
+	}
+
+	// Valid fragmented Text message with an interleaved Pong reassembles and dispatches Target.setAutoAttach.
+	; {
+		cl := Cdp_Client{upgraded = true}
+		defer collections.array_alloc_destroy(&cl.inbuf)
+		defer collections.array_alloc_destroy(&cl.frag_buf)
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte)string(`{"id":1,"method":"Target.`)))
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(true, .Pong, nil))
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(false, .Continuation, transmute([]byte)string(`setAutoAttach",`)))
+		collections.array_alloc_append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte)string(`"params":{"autoAttach":true}}`)))
+		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(0))
+		testing.expect(t, cl.auto_attach, "reassembled fragmented CDP message was dispatched")
+		testing.expect(t, !cl.frag_active)
+		testing.expect_value(t, cl.inbuf.count, 0)
+		testing.expect_value(t, cl.frag_buf.count, 0)
+	}
+}
+
+// DevTools Network media preview sanitizes untrusted URL extensions and never touches disk off Windows.
+@(test)
+net_media_extension_is_sanitized :: proc(t: ^testing.T) {
+	testing.expect_value(t, net_media_safe_ext("audio/mpeg", "http://a/x.foo"), ".mp3")
+	testing.expect_value(t, net_media_safe_ext("audio/wav; charset=utf-8", "http://a/x"), ".wav")
+	testing.expect_value(t, net_media_safe_ext("", "http://a/sound.aac?v=1"), ".aac")
+	testing.expect_value(t, net_media_safe_ext("", "http://a/sound.MP3#t=2"), ".MP3")
+	for bad_url in ([]string{
+		`http://evil.example/x." alias evil; play "`,
+		`http://evil.example/x.mp3\..\evil`,
+		`http://evil.example/x.a\b`,
+		"http://evil.example/x.123456789",
+		"http://evil.example/x.",
+		"http://evil.example/x.a b",
+		"http://evil.example/x.a\nb",
+		"http://evil.example/noext",
+	}) {
+		testing.expectf(t, net_media_safe_ext("", bad_url) == ".bin", "expected .bin for %q, got %q", fmt.value(bad_url), fmt.value(net_media_safe_ext("", bad_url)))
+	}
+
+	#if target.OS != .Windows {
+		app := app_make()
+		defer {
+			net_media_release(app)
+			app_free(app)
+		}
+		entry := Net_Entry{id = 42, mime = "audio/mpeg", url = "http://evil.example/a.mp3"}
+		collections.array_alloc_append_slice(&entry.body, transmute([]byte)string("not mp4 or webm"))
+		defer collections.array_alloc_destroy(&entry.body)
+		net_media_open(app, &entry)
+		testing.expect_value(t, app.net_media.mode, Media_Mode.None)
+		testing.expect_value(t, app.net_media.path, "")
+		testing.expect(t, !app.net_media.loading)
+		testing.expect(t, app.net_media.err != "")
+	}
+}
+
+// ======== chrome_style_test.fm ========
+@(private = "file")
+metrics :: proc(w: f32 = 200) -> Tab_Metrics {
+	return {w = w, h = 36, slope = 22, r_top = 8, r_foot = 8, edge = 1}
+}
+
+@(private = "file")
+near :: proc(t: ^testing.T, got, want, eps: f32, what: string, loc := #caller_location) {
+	testing.expectf(t, abs(got - want) <= eps, "%s: %v, wanted %v", fmt.value(what), fmt.value(got), fmt.value(want), loc = loc)
+}
+
+@(private = "file")
+luma :: proc(c: draw.Color) -> f32 {
+	return 0.2126 * render.linear_to_srgb(c.r) + 0.7152 * render.linear_to_srgb(c.g) + 0.0722 * render.linear_to_srgb(c.b)
+}
+
+// A tab leans by its slope: the top is 2 * run narrower than the foot, and the box keeps room for the foot's flare.
+@(test)
+tab_dims_follow_the_slope :: proc(t: ^testing.T) {
+	test_app(t)
+	m := metrics()
+	d := tab_dims(m)
+	near(t, d.run, 36 * math.tan(f32(22) * 3.14159265358979323846 / 180), 0.001, "run")
+	near(t, d.box_w, m.w + 2 * d.ext, 0.001, "box width")
+	testing.expect(t, d.ext >= d.tangent, "the flare fits in the box")
+	steeper := tab_dims({w = 200, h = 36, slope = 35, r_top = 8, r_foot = 8, edge = 1})
+	testing.expect(t, steeper.run > d.run, "a greater slope leans more")
+	// the curve of a foot is tangent to the bar's line `tangent` before the corner: a rounder foot flares further
+	round := tab_dims({w = 200, h = 36, slope = 22, r_top = 8, r_foot = 16, edge = 1})
+	testing.expect(t, round.tangent > d.tangent && round.ext > d.ext)
+}
+
+// Rounding the corner of a right angle: a quarter circle, tangent to both sides, at `r` from its center.
+@(test)
+fillet_of_a_right_angle :: proc(t: ^testing.T) {
+	test_app(t)
+	out := collections.array_alloc_make(context.temp_allocator, [2]f32, 0)
+	pts := [3][2]f32{{0, 100}, {100, 100}, {100, 0}}
+	radii := [3]f32{0, 20, 0}
+	fillet_polyline(pts[:], radii[:], &out)
+	testing.expect(t, out.count >= 6)
+	testing.expect_value(t, out.data[0], [2]f32{0, 100})
+	testing.expect_value(t, out.data[out.count - 1], [2]f32{100, 0})
+	near(t, out.data[1].x, 80, 0.01, "the arc starts 20 before the corner")
+	near(t, out.data[1].y, 100, 0.01, "... on the first side")
+	near(t, out.data[out.count - 2].x, 100, 0.01, "and ends on the second")
+	near(t, out.data[out.count - 2].y, 80, 0.01, "... 20 after it")
+	for p in collections.array_alloc_slice(&out)[1:out.count - 1] {
+		d := math.sqrt((p.x - 80) * (p.x - 80) + (p.y - 80) * (p.y - 80))
+		near(t, d, 20, 0.01, "on the circle")
+	}
+	// a radius too large for the sides is cut down to what they allow
+	short := [3][2]f32{{0, 10}, {10, 10}, {10, 0}}
+	collections.array_alloc_clear(&out)
+	r2 := [3]f32{0, 50, 0}
+	fillet_polyline(short[:], r2[:], &out)
+	near(t, out.data[1].x, 0, 0.01, "the arc reaches the end of a segment that ends the line")
+}
+
+// The outline of a tab, in its box: along the bar, up the left side, over the top, down, along the bar.
+@(test)
+tab_shape_geometry :: proc(t: ^testing.T) {
+	test_app(t)
+	m := metrics()
+	shape: Tab_Shape
+	defer tab_shape_destroy(&shape)
+	tab_shape_build(&shape, m)
+	d := shape.d
+	line := collections.array_alloc_slice(&shape.line)
+	testing.expect(t, len(line) > 20)
+	// it starts and ends where each foot's curve meets the bar's line (a strip out to the box's edge would end in a cut)
+	near(t, line[0].x, d.ext - d.tangent, 0.01, "starts at the left foot's tangent point")
+	near(t, line[0].y, m.h, 0.01, "starts on the bar's line")
+	near(t, line[len(line) - 1].x, d.box_w - d.ext + d.tangent, 0.01, "ends at the right foot's tangent point")
+	near(t, line[len(line) - 1].y, m.h, 0.01, "ends on the bar's line")
+	top: f32 = 1e9
+	for p in line {
+		top = min(top, p.y)
+		testing.expectf(t, p.x >= -1e-4 && p.x <= d.box_w + 1e-4 && p.y >= -1e-4 && p.y <= m.h + 1e-4, "inside the box: %v (box_w=%v, h=%v)", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value(d.box_w), fmt.value(m.h))
+	}
+	near(t, top, 0, 0.01, "the shoulders' flat top is the box's top")
+	// symmetric about the middle
+	for p in line {
+		found := false
+		for q in line { if abs(q.x - (d.box_w - p.x)) < 0.01 && abs(q.y - p.y) < 0.01 { found = true; break } }
+		testing.expectf(t, found, "no mirror of %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+	}
+	// halfway up the side the outline has leaned half way (the curves have ended before: their radius is small)
+	for i in 1 ..< len(line) {
+		a, b := line[i - 1], line[i]
+		if (a.y - m.h * 0.5) * (b.y - m.h * 0.5) <= 0 && a.x < d.box_w * 0.5 {
+			x := a.x + (b.x - a.x) * (m.h * 0.5 - a.y) / (b.y - a.y)
+			near(t, x, d.ext + d.run * 0.5, 0.5, "the left side at mid-height")
+			break
+		}
+	}
+	// the feet are concave: the outline leaves the bar's line at `tangent` before the foot's corner
+	for i in 1 ..< len(line) {
+		if line[i].y < m.h - 0.01 {
+			near(t, line[i - 1].x, d.ext - d.tangent, 0.01, "where the left foot leaves the bar's line")
+			break
+		}
+	}
+	// the three polygons are the region moved by a hairline each way: dark line out, light line, body in
+	near(t, shape.outer.data[0].y, m.h - m.edge, 0.01, "outer, along the bar")
+	near(t, shape.mid.data[0].y, m.h, 0.01, "mid, along the bar")
+	near(t, shape.body.data[0].y, m.h + m.edge, 0.01, "body, along the bar")
+	testing.expect_value(t, shape.outer.count, shape.line.count + 2)
+}
+
+// The cache hands the same shape back for the same size (a frame that draws again builds none) and one shape per size.
+@(test)
+tab_shapes_are_cached :: proc(t: ^testing.T) {
+	test_app(t)
+	cache: Shape_Cache
+	defer tab_shapes_destroy(&cache)
+	a := tab_shape_get(&cache, metrics(200))
+	built := cache.built
+	b := tab_shape_get(&cache, metrics(200))
+	testing.expect(t, a == b)
+	testing.expect_value(t, cache.built, built)
+	c := tab_shape_get(&cache, metrics(120))
+	testing.expect(t, c != a)
+	testing.expect_value(t, cache.built, built + 1)
+	testing.expect(t, tab_shape_get(&cache, metrics(200)) == a, "the first size is still there")
+	testing.expect_value(t, cache.built, built + 1)
+}
+
+// Neighbours overlap: the next tab's foot covers this one's, their tops stay apart by the gap.
+@(test)
+tabs_overlap_but_their_tops_stay_apart :: proc(t: ^testing.T) {
+	test_app(t)
+	g := classic_geom(15, 1, 39, 22)
+	testing.expect(t, g.overlap > 0, "the tabs overlap")
+	testing.expect_value(t, g.margin, f32(3))
+	testing.expect_value(t, g.h, f32(36))
+	w: f32 = 150   // the pitch
+	m := g.m
+	m.w = w + g.overlap
+	d := tab_dims(m)
+	right_top_0 := d.box_w - d.ext - d.run             // tab 0's top ends here
+	left_top_1 := w + d.ext + d.run                    // tab 1's top starts here
+	near(t, left_top_1 - right_top_0, 3, 0.01, "the gap between two tops (0.2 em)")
+	// their feet overlap by `overlap`
+	near(t, (d.box_w - d.ext) - (w + d.ext), g.overlap, 0.01, "the feet overlap")
+	// a flatter tab overlaps less
+	flat := classic_geom(15, 1, 39, 12)
+	testing.expect(t, flat.overlap < g.overlap)
+}
+
+// The hit shape is the trapezoid; where two tabs overlap, the one drawn above (built later) gets the click, and the
+// current tab is built after the others.
+@(test)
+the_tab_on_top_gets_the_click :: proc(t: ^testing.T) {
+	test_app(t)
+	g := classic_geom(15, 1, 39, 22)
+	w: f32 = 150
+	m := g.m
+	m.w = w + g.overlap
+	d := tab_dims(m)
+	slant := tab_slant(d)
+	region :: proc(i: int, w: f32, d: Tab_Dims, h: f32, s: platform.Slant) -> platform.Slanted_Region {
+		return {{f32(i) * w, 0}, {f32(i) * w + d.box_w, h}, s}
+	}
+	// the middle of a tab, its top corner's outside, the flare outside
+	r0 := region(0, w, d, g.h, slant)
+	testing.expect(t, platform.slanted_contains(r0, {d.box_w * 0.5, g.h * 0.5}))
+	testing.expect(t, !platform.slanted_contains(r0, {d.ext + 1, 1}), "left of the top's corner")
+	testing.expect(t, platform.slanted_contains(r0, {d.ext + 2, g.h - 1}), "the foot's corner is in")
+	testing.expect(t, !platform.slanted_contains(r0, {d.ext - 2, g.h - 1}), "the flare is not the tab's")
+	// a point of both feet (tab 0's right one, tab 1's left one)
+	p := [2]f32{w + d.ext + 3, g.h - 2}
+	r1 := region(1, w, d, g.h, slant)
+	testing.expect(t, platform.slanted_contains(r0, p) && platform.slanted_contains(r1, p))
+	boxes := [2]platform.Slanted_Region{r0, r1}
+	top_at :: proc(order: []int, boxes: []platform.Slanted_Region, p: [2]f32) -> int {
+		for k := len(order) - 1; k >= 0; k -= 1 { if platform.slanted_contains(boxes[order[k]], p) { return order[k] } }
+		return -1
+	}
+	order := collections.array_alloc_make(context.temp_allocator, int, 0)
+	tab_stack_order(2, 1, -1, &order)   // tab 1 is current: it is on top
+	testing.expect_value(t, top_at(collections.array_alloc_slice(&order), boxes[:], p), 1)
+	collections.array_alloc_clear(&order)
+	tab_stack_order(2, 0, -1, &order)   // tab 0 is current: it covers tab 1's foot
+	testing.expect_value(t, top_at(collections.array_alloc_slice(&order), boxes[:], p), 0)
+	// the tops are apart: a point at tab 1's top belongs to tab 1 alone
+	testing.expect_value(t, top_at(collections.array_alloc_slice(&order), boxes[:], {w + d.ext + d.run + 5, 2}), 1)
+}
+
+@(test)
+stack_order_puts_current_then_dragged_last :: proc(t: ^testing.T) {
+	test_app(t)
+	order := collections.array_alloc_make(context.temp_allocator, int, 0)
+	tab_stack_order(5, 2, -1, &order)
+	testing.expect_value(t, order.count, 5)
+	testing.expect_value(t, order.data[0], 0)
+	testing.expect_value(t, order.data[3], 4)
+	testing.expect_value(t, order.data[4], 2)
+	collections.array_alloc_clear(&order)
+	tab_stack_order(5, 2, 3, &order)
+	testing.expect_value(t, order.count, 5)
+	testing.expect_value(t, order.data[3], 2)
+	testing.expect_value(t, order.data[4], 3)
+	collections.array_alloc_clear(&order)
+	tab_stack_order(5, 3, 3, &order)   // the current tab is the one dragged: once
+	testing.expect_value(t, order.count, 5)
+	testing.expect_value(t, order.data[4], 3)
+	collections.array_alloc_clear(&order)
+	tab_stack_order(0, 0, -1, &order)
+	testing.expect_value(t, order.count, 0)
+}
+
+// The classic colors follow any palette: the current tab is the lightest, then the other tabs, then the tab bar, in light
+// and in dark palettes; the toolbar goes on from the current tab; a flat setting has no steps.
+@(test)
+classic_colors_compose_with_palettes :: proc(t: ^testing.T) {
+	test_app(t)
+	for np in ui.theme_palettes(ui.THEMES[:]) {
+		base, border := draw.hex(np.palette.bg | 0xff), draw.hex(np.palette.border)
+		c := classic_colors(base, border, 1, 1)
+		testing.expectf(t, c.dark == np.palette.dark || np.name == "Aero" || np.name == "Bootstrap", "%s: dark = %v", fmt.value(np.name), fmt.value(c.dark))
+		testing.expectf(t, luma(c.lit_top) > luma(c.idle_top), "%s: the current tab is lighter than the others", fmt.value(np.name))
+		testing.expectf(t, luma(c.idle_top) > luma(c.strip_top), "%s: the others are lighter than the bar", fmt.value(np.name))
+		testing.expectf(t, luma(c.idle_bot) > luma(c.strip_bot), "%s: ... at the bottom as well", fmt.value(np.name))
+		testing.expectf(t, luma(c.lit_top) >= luma(c.lit_mid) && luma(c.lit_mid) >= luma(c.lit_bot) - 0.001, "%s: the current tab's gradient is monotonous into the toolbar", fmt.value(np.name))
+		testing.expectf(t, luma(c.strip_top) >= luma(c.strip_bot), "%s: the bar is a little lighter at the top", fmt.value(np.name))
+		testing.expectf(t, luma(c.hot_top) > luma(c.idle_top) && luma(c.hot_top) < luma(c.lit_top), "%s: hover is between", fmt.value(np.name))
+		testing.expectf(t, abs(luma(c.field) - luma(c.lit_bot)) > 0.05, "%s: the address field stands out of the toolbar", fmt.value(np.name))
+		flat := classic_colors(base, border, 0, 1)
+		testing.expectf(t, flat.lit_top == flat.idle_top && flat.idle_top == flat.strip_top, "%s: gloss 0 is flat", fmt.value(np.name))
+	}
+	// white-ish field on a light palette, darker than the toolbar on a dark one
+	light := classic_colors(draw.hex(ui.palette_of("Midnight", true).bg | 0xff), draw.hex(ui.palette_of("Midnight", true).border), 1, 1)
+	testing.expect(t, luma(light.field) > 0.95, "white field")
+	dark := classic_colors(draw.hex(ui.palette_of("Graphite").bg | 0xff), draw.hex(ui.palette_of("Graphite").border), 1, 1)
+	testing.expect(t, luma(dark.field) < luma(dark.lit_bot), "sunken field")
+}
+
+// The classic look is the style chosen, wherever the tabs are (top, left, right); the modern one likewise.
+@(test)
+classic_on_follows_the_style_at_every_position :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	saved_pos := app.favs.cfg.position
+	defer app.favs.cfg.position = saved_pos
+	for style in Chrome_Style {
+		for pos in Tabs_Position {
+			app.chrome_cfg.style, app.favs.cfg.position = style, pos
+			testing.expectf(t, classic_on(app) == (style == .Classic), "%v at %v", fmt.value((proc "contextless" (_v: Chrome_Style) -> string { #partial switch _v { case .Modern: return "Modern"; case .Classic: return "Classic"; }; return "" })(style)), fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)))
+		}
+	}
+}
+
+// The sidebar's current tab is a classic tab with upright sides lying across its row: its rounded shoulders on the outer
+// side (left for a left sidebar, right for a right one), its outline open on the inner edge (it flows into the page there),
+// its feet flaring `tangent` above and below the row along that edge, and nothing past the row's outer side.
+@(test)
+side_tab_lies_across_its_row :: proc(t: ^testing.T) {
+	test_app(t)
+	row := draw.Rect{{10, 100}, {210, 136}}
+	across := row.max.x - row.min.x
+	m := side_tab_metrics(15, 1, row.max.y - row.min.y, across)
+	testing.expect_value(t, m.slope, f32(0))
+	shape: Tab_Shape
+	defer tab_shape_destroy(&shape)
+	tab_shape_build(&shape, m)
+	d := shape.d
+	near(t, d.run, 0, 0.001, "upright sides")
+	near(t, d.box_w, row.max.y - row.min.y + 2 * d.ext, 0.001, "the row and its feet's flare")
+	origin := side_tab_origin(row, d)
+	for pos in ([2]Tabs_Position{.Left, .Right}) {
+		line := side_polygon(collections.array_alloc_slice(&shape.line), pos, origin, across)
+		outer := pos == .Left ? row.min.x : row.max.x
+		inner := pos == .Left ? row.max.x : row.min.x
+		// open on the inner edge, at the feet's tangents above and below the row
+		near(t, line[0].x, inner, 0.01, "starts on the inner edge")
+		near(t, line[len(line) - 1].x, inner, 0.01, "ends on the inner edge")
+		near(t, line[0].y, row.min.y - d.tangent, 0.01, "the upper foot's flare")
+		near(t, line[len(line) - 1].y, row.max.y + d.tangent, 0.01, "the lower foot's flare")
+		reach := pos == .Left ? f32(1e9) : -1e9
+		for p in line {
+			testing.expectf(t, p.x >= row.min.x - 0.01 && p.x <= row.max.x + 0.01, "%v: %v inside the row's width", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+			testing.expectf(t, p.y >= row.min.y - d.tangent - 0.01 && p.y <= row.max.y + d.tangent + 0.01, "%v: %v within the flare", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+			reach = pos == .Left ? min(reach, p.x) : max(reach, p.x)
+			// the shoulders are rounded: on the outer side only between the corners' arcs
+			if abs(p.x - outer) < 0.01 {
+				testing.expectf(t, p.y >= row.min.y + m.r_top - 0.01 && p.y <= row.max.y - m.r_top + 0.01, "%v: %v is a rounded corner", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+			}
+		}
+		near(t, reach, outer, 0.01, "reaches the outer side")
+		// the body covers the inner edge's line between the feet (it interrupts it), and goes on past the edge
+		body := side_polygon(collections.array_alloc_slice(&shape.body), pos, origin, across)
+		past := false
+		for p in body { if pos == .Left ? p.x > inner : p.x < inner { past = true } }
+		testing.expectf(t, past, "%v: the body goes on past the inner edge (the panel's clip ends it)", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)))
+	}
+	// left and right are mirrors of each other about the row's middle
+	l := side_polygon(collections.array_alloc_slice(&shape.line), .Left, origin, across)
+	r := side_polygon(collections.array_alloc_slice(&shape.line), .Right, origin, across)
+	mid := (row.min.x + row.max.x) * 0.5
+	for p, i in l {
+		near(t, r[i].x, 2 * mid - p.x, 0.01, "mirrored")
+		near(t, r[i].y, p.y, 0.01, "at the same height")
+	}
+}
+
+// The sidebar's colors follow any palette: the current tab is lighter than a tab under the pointer, which is lighter
+// than the bar; the inner edge's line is darker than the bar; the titles stand out of the bar.
+@(test)
+side_colors_compose_with_palettes :: proc(t: ^testing.T) {
+	test_app(t)
+	for np in ui.theme_palettes(ui.THEMES[:]) {
+		base, border := draw.hex(np.palette.bg | 0xff), draw.hex(np.palette.border)
+		c := classic_colors(base, border, 1, 1)
+		top, bot := side_hover_colors(c)
+		testing.expectf(t, luma(c.lit_top) > luma(top) && luma(c.lit_mid) > luma(bot), "%s: the current tab is lighter than one under the pointer", fmt.value(np.name))
+		testing.expectf(t, luma(top) > luma(c.strip_top) && luma(bot) > luma(c.strip_bot), "%s: ... which is lighter than the bar", fmt.value(np.name))
+		testing.expectf(t, luma(c.edge_dark) < luma(c.strip_bot), "%s: the inner edge's line shows on the bar", fmt.value(np.name))
+		text, weak := draw.hex(np.palette.text), draw.hex(np.palette.weak)
+		for lit in ([2]draw.Color{c.lit_top, c.lit_mid}) {
+			testing.expectf(t, abs(luma(text) - luma(lit)) > 0.4, "%s: the current title stands out of its tab", fmt.value(np.name))
+		}
+		for bar in ([2]draw.Color{c.strip_top, c.strip_bot}) {
+			testing.expectf(t, abs(luma(weak) - luma(bar)) > 0.18, "%s: the other titles stand out of the bar", fmt.value(np.name))
+		}
+		flat := classic_colors(base, border, 0, 1)
+		ft, fb := side_hover_colors(flat)
+		testing.expectf(t, abs(luma(ft) - luma(flat.strip_top)) < 0.002 && abs(luma(fb) - luma(flat.strip_bot)) < 0.002, "%s: gloss 0 is flat", fmt.value(np.name))
+	}
+}
+
+// The style is a preference: modern by default (the finish draws its tabs), changeable at once, with bounded
+// companions.
+@(test)
+chrome_style_preferences :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_all_prefs(&p)
+	s := chrome_settings_from_prefs(&p)
+	testing.expect_value(t, s.style, Chrome_Style.Modern)
+	testing.expect(t, s.slope_deg >= 8 && s.slope_deg <= 40)
+	testing.expect_value(t, config.set_from_string(&p, "browser.ui.chrome_style", "classic", .User), config.Set_Error.None)
+	testing.expect_value(t, chrome_settings_from_prefs(&p).style, Chrome_Style.Classic)
+	testing.expect(t, config.set_from_string(&p, "browser.ui.chrome_style", "pill", .User) != config.Set_Error.None, "an unknown style is refused")
+	testing.expect(t, config.set_from_string(&p, "browser.ui.classic_slope_deg", "80", .User) != config.Set_Error.None, "a slope out of range is refused")
+}
+
+// ======== cli_usage_test.fm ========
+@(test)
+the_version_and_the_usage_are_asked_by_flags_and_first_words :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, cli_info_of({}), Cli_Info.None)
+	testing.expect_value(t, cli_info_of({"https://example.org"}), Cli_Info.None)
+	testing.expect_value(t, cli_info_of({"--version"}), Cli_Info.Version)
+	testing.expect_value(t, cli_info_of({"-V"}), Cli_Info.Version)
+	testing.expect_value(t, cli_info_of({"--profile", "p", "--version"}), Cli_Info.Version)
+	testing.expect_value(t, cli_info_of({"--help"}), Cli_Info.Help)
+	testing.expect_value(t, cli_info_of({"-h"}), Cli_Info.Help)
+	testing.expect_value(t, cli_info_of({"-?"}), Cli_Info.Help)
+	testing.expect_value(t, cli_info_of({"--version", "--help"}), Cli_Info.Help)   // (the usage says more)
+	// the words are commands only as the first argument
+	testing.expect_value(t, cli_info_of({"version"}), Cli_Info.Version)
+	testing.expect_value(t, cli_info_of({"help"}), Cli_Info.Help)
+	testing.expect_value(t, cli_info_of({"--new-window", "help"}), Cli_Info.None)
+	testing.expect_value(t, cli_info_of({"./help"}), Cli_Info.None)
+	// a value that only looks like a flag is a value
+	testing.expect_value(t, cli_info_of({"--pref", "a=-h"}), Cli_Info.None)
+}
+
+@(test)
+ctl_help_and_version_are_the_words_that_are_not_addresses :: proc(t: ^testing.T) {
+	test_app(t)
+	for w in ([]string{"ctl", "help", "version"}) { testing.expect(t, is_info_word(w), w) }
+	for w in ([]string{"./ctl", "ctl.example.org", "https://help", "Help", ""}) { testing.expect(t, !is_info_word(w), w) }
+}
+
+@(test)
+the_usage_names_every_option_and_the_version_the_build :: proc(t: ^testing.T) {
+	test_app(t)
+	usage := cli_usage_text()
+	for s in ([]string{"wren ctl", "wren version", "wren help", "--new-window", "--no-single-instance", "--profile", "--policy", "--pref", "--open-url", "--remote", "--headless", "--install", "--uninstall", "--status", "--setup", "--purge", "./ctl"}) {
+		testing.expectf(t, strings.contains(usage, s), "the usage does not mention %q", fmt.value(s))
+	}
+	testing.expect(t, !strings.contains(usage, "--desktop-integration"), "the integration's own flag is gone: --install and --uninstall do it")
+	ver := cli_version_text()
+	testing.expect(t, strings.has_prefix(ver, APP_NAME), "the version starts with the name")
+	testing.expect(t, strings.contains(ver, APP_VERSION), "the version has the version")
+	testing.expect(t, strings.contains(ver, APP_VERSION_SHOWN), "and what a user is shown: with the label of an experimental build")
+	testing.expect(t, strings.contains(ver, "build: "), "the version says how it was built")
+	testing.expect_value(t, cli_info_text(.None), "")
+}
+
+// ======== clipboard_test.fm ========
+// (the clipboard's formats, "HTML Format" and PNG included, are the toolkit's: gui_toolkit tests/clipboard)
+
+@(test)
+source_markup_escapes_and_colors :: proc(t: ^testing.T) {
+	test_app(t)
+	m := source_markup(`<!doctype html><!-- c --><a href="x?a=1&b">t</a><script>if (a < b) {}</script>`, true, false)
+	testing.expect(t, strings.contains(m, `<span class="t">&lt;a</span> <span class="n">href</span>=<span class="v">"x?a=1&amp;b"</span>`), m)
+	testing.expect(t, strings.contains(m, `<span class="c">&lt;!-- c --&gt;</span>`), "comment")
+	testing.expect(t, strings.contains(m, "if (a &lt; b) {}"), "script text is escaped, never markup")
+	testing.expect(t, !strings.contains(m, "<script>"), "no script element in the source page")
+}
+
+// ======== closed_tabs_test.fm ========
+// Pure closed-tabs store tests live in src/profile/closed_tabs_test.odin.
+// These tests cover the browser session helpers that closed_tabs.odin calls.
+
+
+@(test)
+session_kept_drops_what_comes_back_by_itself :: proc(t: ^testing.T) {
+	windows := []Session_Window{
+		{tabs = {{url = "pinned", pinned = true}, {url = "a"}, {url = "b"}}, current = 2},
+		{tabs = {{url = "only pinned", pinned = true}}},
+		{},
+	}
+	kept := session_kept(windows, drop_pinned = true)
+	testing.expect_value(t, len(kept), 1)
+	if len(kept) == 1 {
+		testing.expect_value(t, len(kept[0].tabs), 2)
+		testing.expect_value(t, kept[0].tabs[kept[0].current].url, "b")
+	}
+	testing.expect_value(t, len(session_kept(windows)), 2)
+}
+
+@(test)
+session_tab_blank_is_a_tab_with_nothing_to_show :: proc(t: ^testing.T) {
+	testing.expect(t, session_tab_blank({url = HOME_URL}))
+	testing.expect(t, session_tab_blank({url = "about:blank"}))
+	testing.expect(t, !session_tab_blank({url = "https://a/"}))
+}

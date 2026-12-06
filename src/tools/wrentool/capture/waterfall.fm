@@ -1,0 +1,163 @@
+// `wrentool waterfall`: where a first load's time goes. Each page in a Wren of its own, headless, a throwaway profile (no cache, no connection), navigated from the blank page; then what the
+// browser knows of each request: the wait for a slot, the name, the connection, the handshake, the server, the body. One line per load on the standard output, the requests in <OutDir>/<slug>_<run>.tsv.
+// What is not the network shows in `gaps`: the time before the load event when no request of the page was in flight.
+// -Cold: without the disk cache of compiled modules the measuring tools share: the empty cache of a new profile, or of a profile after an update.
+// -Warm: the page loaded once in a Wren of its own first, on the same profile: the load measured is the second, a new process with the disk caches (HTTP, bytecode) of the first.
+#module capture
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:remote/api"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/bench"
+#import "std:collections"
+#import "std:memory"
+#import "std:threads"
+
+WATERFALL_FLAGS :: "-Urls= -List= -OutDir= -Exe= -Runs= -Pref= -LimitMs= -AfterMs= -Idle -Stderr= -Cold -Warm"
+WATERFALL_OUT :: "build/waterfall"
+WATERFALL_RUNS :: 1
+WATERFALL_LIMIT_MS :: 30_000
+// What the page gets after the load event to finish the requests it has going, before the list is read (-AfterMs n: what a trace of WREN_SPANS needs to see the thread settle, `wrentool threadtime`).
+WATERFALL_AFTER_MS :: 500
+// -Idle: the list is read when the network has been quiet, at the latest after this. The load event says little of a page whose embeds start while it is awaited: what comes after it is the same work.
+WATERFALL_IDLE_LIMIT :: 45 * time.Second
+WATERFALL_HEADER :: "idle_ms\trun\tload_api_ms\tpaint\tcontentful\tinteractive\tdcl\tload\trequests\th1\th2\th3\tcached\tfailed\thosts\tkb\tqueued\tmax_queued\tdns\tconnect\ttls\twait\tbody\tlast_end\tgaps\tcpu_ms\tstart_ms\tcpu_total_ms\tprivate_mb\tworking_set_mb\twasm_compiles\twasm_shipped_hits\twasm_shipped_refused\tfirst_realm_ms\tpages_mb\turl\tcpu_after_ms"
+
+// The phases of a load's requests, summed: they overlap, a sum says where requests spent their time, not the page.
+Waterfall_Sums :: struct {
+	count, h1, h2, h3, cached, failed, hosts, bytes:              int,
+	queued, max_queued, dns, connect, tls, wait, body, last_end, gaps: f64,
+}
+
+run_waterfall :: proc(args: []string) -> int {
+	f, ok := tooling.parse_flags(args, WATERFALL_FLAGS)
+	if !ok { return EXIT_USAGE }
+	urls := collections.array_alloc_make(context.allocator, string, 0)
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.array_alloc_append(&urls, strings.clone_or_empty(context.allocator, u)) } }
+	if list := tooling.flag(f, "-List"); list != "" {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, list)
+		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(list))); return EXIT_USAGE }
+		for raw in strings.split_lines_alloc(context.allocator, string(data)) {
+			line := strings.trim_space(raw)
+			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&urls, line) }
+		}
+	}
+	if urls.count == 0 { _ = os.write_standard_error("wrentool waterfall -Urls a,b | -List file [-OutDir dir] [-Exe path] [-Runs n] [-Pref a=b] [-LimitMs n] [-Cold] [-Warm]\n"); return EXIT_USAGE }
+	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
+	if !os.path_exists(exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat)\n", fmt.value(exe))); return 1 }
+	dir := tooling.flag(f, "-OutDir", WATERFALL_OUT)
+	_ = os.make_directory_all_err(dir)
+	out, _ := os.path_abs(context.allocator, dir)
+	limit := time.Duration(tooling.flag_int(f, "-LimitMs", WATERFALL_LIMIT_MS)) * time.Millisecond
+	linger := time.Duration(tooling.flag_int(f, "-AfterMs", WATERFALL_AFTER_MS)) * time.Millisecond
+	prefs := collections.array_alloc_make(context.allocator, string, 0)
+	collections.array_alloc_append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.array_alloc_append(&prefs, strings.clone_or_empty(context.allocator, p)) } }
+
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(WATERFALL_HEADER)))
+	for url in collections.array_alloc_slice(&urls) {
+		for run in 0 ..< tooling.flag_int(f, "-Runs", WATERFALL_RUNS) {
+			waterfall_load(exe, out, url, run, collections.array_alloc_slice(&prefs), limit, linger, tooling.flag_has(f, "-Idle"), tooling.flag(f, "-Stderr"), tooling.flag_has(f, "-Cold"), tooling.flag_has(f, "-Warm"))
+			memory.allocator_free_all(context.temp_allocator)
+		}
+	}
+	return 0
+}
+
+@(private = "file")
+waterfall_load :: proc(exe, out, url: string, run: int, prefs: []string, limit, linger: time.Duration, idle: bool, stderr: string, cold, warm: bool) {
+	slug := compare_slug(url)
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile_%s", fmt.value(out), fmt.value(slug))
+	base.remove_tree(profile)
+	defer base.remove_tree(profile)
+	if warm {
+		first: bench.Wren
+		if !bench.start(&first, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold}) { return }
+		_ = api.navigate(&first.session, url, .Load, limit)
+		threads.sleep_milliseconds(i64(linger) / 1_000_000)
+		bench.stop(&first)
+	}
+	w: bench.Wren
+	started := os.tick_now()
+	if !bench.start(&w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold}) { return }
+	start_ms := time.duration_milliseconds(os.tick_since(started))
+	defer bench.stop(&w)
+	s := &w.session
+	before, _ := api.stats(s)
+	at := os.tick_now()
+	e := api.navigate(s, url, .Load, limit)
+	took := time.duration_milliseconds(os.tick_since(at))
+	after, _ := api.stats(s)
+	idle_ms := 0.0
+	if idle {
+		_ = api.wait_idle(s, WATERFALL_IDLE_LIMIT)
+		idle_ms = time.duration_milliseconds(os.tick_since(at))
+	} else {
+		threads.sleep_milliseconds(i64(linger) / 1_000_000)
+	}
+	end, _ := api.stats(s)
+	n, ne := api.network(s)
+	if ne != .None { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "0\t%d\tno answer: %d\t%s\n", fmt.value(run), fmt.value(int(ne)), fmt.value(url))); return }
+	m := waterfall_sums(&n)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%.0f\t%d\t%.0f%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%d\t%s\t%.0f\n", fmt.value(idle_ms), fmt.value(run), fmt.value(took), fmt.value(e == .Timeout ? "!" : ""), fmt.value(n.doc.paint), fmt.value(n.doc.contentful), fmt.value(n.doc.interactive), fmt.value(n.doc.dcl), fmt.value(n.doc.load), fmt.value(m.count), fmt.value(m.h1), fmt.value(m.h2), fmt.value(m.h3), fmt.value(m.cached), fmt.value(m.failed), fmt.value(m.hosts), fmt.value(m.bytes >> 10), fmt.value(m.queued), fmt.value(m.max_queued), fmt.value(m.dns), fmt.value(m.connect), fmt.value(m.tls), fmt.value(m.wait), fmt.value(m.body), fmt.value(m.last_end), fmt.value(m.gaps), fmt.value(after.cpu_time_ms - before.cpu_time_ms), fmt.value(start_ms), fmt.value(after.cpu_time_ms), fmt.value(after.private_bytes >> 20), fmt.value(after.working_set_bytes >> 20), fmt.value(after.memory.wasm_compiles), fmt.value(after.memory.wasm_shipped_hits), fmt.value(after.memory.wasm_shipped_refused), fmt.value(after.js_first_realm_ms), fmt.value(after.memory.pages_bytes >> 20), fmt.value(url), fmt.value(end.cpu_time_ms - before.cpu_time_ms)))
+	waterfall_write(fmt.printf_alloc(context.temp_allocator, "%s/%s_%d.tsv", fmt.value(out), fmt.value(slug), fmt.value(run)), &n)
+}
+
+@(private = "file")
+waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
+	spans := memory.allocator_make_slice(context.temp_allocator, [2]f64, len(n.requests))
+	hosts := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	for q, i in n.requests {
+		end := q.start_ms + (q.has_ms ? q.ms : 0)
+		spans[i] = {q.start_ms, end}
+		r.count += 1
+		r.bytes += q.bytes
+		if q.failed { r.failed += 1 }
+		if !q.has_timing { r.cached += 1; continue }
+		switch q.protocol {
+		case "h2": r.h2 += 1
+		case "h3": r.h3 += 1
+		case:      r.h1 += 1
+		}
+		if scheme := strings.index_string(q.url, "://"); scheme >= 0 {
+			path := strings.index_byte(q.url[scheme + 3:], '/')
+			collections.map_alloc_set(&hosts, path < 0 ? q.url : q.url[:scheme + 3 + path], true)
+		}
+		r.queued += q.queued
+		r.max_queued = max(r.max_queued, q.queued)
+		if q.dns_start >= 0 { r.dns += q.dns_end - q.dns_start }
+		if q.connect_start >= 0 { r.connect += q.connect_end - q.connect_start }
+		if q.connect_end >= 0 && q.sending > q.connect_end { r.tls += q.sending - q.connect_end }
+		r.wait += max(q.response - max(q.sending, q.queued), 0)
+		if q.done > q.response { r.body += q.done - q.response }
+		if q.has_ms { r.last_end = max(r.last_end, end) }
+	}
+	r.hosts = hosts.count
+	slice.sort_by(spans, proc(a, b: [2]f64) -> bool { return a[0] < b[0] })
+	covered := 0.0
+	load := n.doc.load > 0 ? n.doc.load : r.last_end
+	for sp in spans {
+		if sp[0] >= load { break }
+		if sp[0] > covered { r.gaps += sp[0] - covered }
+		covered = max(covered, sp[1])
+	}
+	if covered < load { r.gaps += load - covered }
+	return
+}
+
+@(private = "file")
+waterfall_write :: proc(path: string, n: ^api.Network) {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&b, "%v\n", fmt.value("start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl"))
+	for q in n.requests {
+		tls := q.connect_end >= 0 && q.sending > q.connect_end ? q.sending - q.connect_end : 0
+		fmt.printf_builder(&b, "%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%s\t%s\t%s\t%d\t%s\n", fmt.value(q.start_ms), fmt.value(q.queued), fmt.value(q.dns_start >= 0 ? q.dns_end - q.dns_start : 0), fmt.value(q.connect_start >= 0 ? q.connect_end - q.connect_start : 0), fmt.value(tls), fmt.value(q.sending), fmt.value(q.response), fmt.value(q.done), fmt.value(q.ms), fmt.value(q.status), fmt.value(q.protocol), fmt.value(q.cache), fmt.value(q.destination), fmt.value(q.bytes), fmt.value(q.url))
+	}
+	_ = os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&b)))
+}

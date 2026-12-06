@@ -30,17 +30,17 @@ A component of a URL (also used by Location).
 
 | member | value | |
 |---|---:|---|
-| `Href` | 0 |  |%!(EXTRA false)
-| `Protocol` | 1 |  |%!(EXTRA false)
-| `Username` | 2 |  |%!(EXTRA false)
-| `Password` | 3 |  |%!(EXTRA false)
-| `Host` | 4 |  |%!(EXTRA false)
-| `Hostname` | 5 |  |%!(EXTRA false)
-| `Port` | 6 |  |%!(EXTRA false)
-| `Pathname` | 7 |  |%!(EXTRA false)
-| `Search` | 8 |  |%!(EXTRA false)
-| `Hash` | 9 |  |%!(EXTRA false)
-| `Origin` | 10 |  |%!(EXTRA false)
+| `Href` | 0 |  |
+| `Protocol` | 1 |  |
+| `Username` | 2 |  |
+| `Password` | 3 |  |
+| `Host` | 4 |  |
+| `Hostname` | 5 |  |
+| `Port` | 6 |  |
+| `Pathname` | 7 |  |
+| `Search` | 8 |  |
+| `Hash` | 9 |  |
+| `Origin` | 10 |  |
 
 ### enum `URLPatternComponent` : i32
 
@@ -48,14 +48,14 @@ A component of a URLPattern (the eight pattern components, in the spec's order).
 
 | member | value | |
 |---|---:|---|
-| `Protocol` | 0 |  |%!(EXTRA false)
-| `Username` | 1 |  |%!(EXTRA false)
-| `Password` | 2 |  |%!(EXTRA false)
-| `Hostname` | 3 |  |%!(EXTRA false)
-| `Port` | 4 |  |%!(EXTRA false)
-| `Pathname` | 5 |  |%!(EXTRA false)
-| `Search` | 6 |  |%!(EXTRA false)
-| `Hash` | 7 |  |%!(EXTRA false)
+| `Protocol` | 0 |  |
+| `Username` | 1 |  |
+| `Password` | 2 |  |
+| `Hostname` | 3 |  |
+| `Port` | 4 |  |
+| `Pathname` | 5 |  |
+| `Search` | 6 |  |
+| `Hash` | 7 |  |
 
 ## Functions
 

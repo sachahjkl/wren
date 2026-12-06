@@ -1,0 +1,582 @@
+#module page
+
+// scripting (api/ext_scripting.widl; docs/extensions.md, section 3.6): executeScript, insertCSS, removeCSS and the
+// registered content scripts.
+//
+// One record (Ext_Exec) per call that acts on documents, in the router (Ext_Router.execs). Its states:
+//   Reading -- the package files it needs are read on the blocking pool (never on the loop thread) --> Ready
+//   Ready   -- a task of the loop of its own (never inside the caller's call: the caller may be one of the targets)
+//              runs it in each document still there --> Waiting, or Done
+//   Waiting -- each isolated world answers its function's value (Ext_respond, through the hidden hook of ext_api.js),
+//              or its context goes --> Done
+//   Done    -- the call is answered with every document's result; the record goes
+// A record whose extension reloaded or went fails its call.
+//
+// Results: a function's value (a promise's, once settled) in an isolated world, as JSON; null for files and for the
+// MAIN world (the page's realm has no way back to the browser that the page could not forge).
+
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "wb:base"
+#import "wb:extensions"
+#import "wb:host"
+#import "std:collections"
+#import "std:memory"
+
+Ext_Exec_Kind :: enum u8 { Script, Insert_Css, Remove_Css, Register }
+
+Ext_Exec_Doc :: struct {
+	page:     u64,
+	document: string,   // owned: its documentId when the call was made (a document that replaced it is not the target)
+	frame:    i64,
+	ctx:      u64,      // the world's context whose answer is awaited (0: none)
+	result:   string,   // owned JSON
+	done:     bool,
+}
+
+Ext_Exec :: struct {
+	id:      u64,
+	kind:    Ext_Exec_Kind,
+	ext:     string,              // owned
+	image:   ^extensions.Image,   // retained: the package the call named its files in
+	to:      Ext_Target,
+	docs:    collections.Array(Ext_Exec_Doc),
+	files:   collections.Array(string),     // owned: package paths, normalised
+	func:    string,              // owned: a function's source ("" : files)
+	args:    string,              // owned: its arguments, a JSON list
+	css:     string,              // owned: insertCSS / removeCSS text ("" : files)
+	world:   extensions.World,
+	author:  bool,
+	running: bool,                // its documents are being run now: an answer does not end it yet
+}
+
+@(private = "file")
+ext_exec_free :: proc(ex: ^Ext_Exec) {
+	for d in collections.array_alloc_slice(&ex.docs) { memory.allocator_free_string(context.allocator, d.document); memory.allocator_free_string(context.allocator, d.result) }
+	collections.array_alloc_destroy(&ex.docs)
+	for f in collections.array_alloc_slice(&ex.files) { memory.allocator_free_string(context.allocator, f) }
+	collections.array_alloc_destroy(&ex.files)
+	memory.allocator_free_string(context.allocator, ex.ext); memory.allocator_free_string(context.allocator, ex.func); memory.allocator_free_string(context.allocator, ex.args); memory.allocator_free_string(context.allocator, ex.css)
+	extensions.image_release(ex.image)
+	memory.allocator_free_ptr(context.allocator, ex)
+}
+
+// The router ends: the records go (their callers are gone with it).
+ext_execs_destroy :: proc() {
+	r := ext_router()
+	for _me0 in r.execs.entries { if _me0.state != .Occupied do continue; ex := _me0.value; ext_exec_free(ex) }
+	collections.map_alloc_destroy(&r.execs)
+	r.execs = nil
+}
+
+@(private = "file")
+ext_exec_new :: proc(x: ^Ext_Call, kind: Ext_Exec_Kind) -> ^Ext_Exec {
+	r := ext_router()
+	ex := memory.allocator_new(context.allocator, Ext_Exec)
+	ex.id = ext_next_id()
+	ex.kind = kind
+	ex.ext = strings.clone_or_empty(context.allocator, x.e.id)
+	ex.image = extensions.image_retain(x.e.image)
+	ex.to = x.to
+	if (r.execs.entries == nil) { r.execs = collections.map_alloc_make(context.allocator, u64, ^Ext_Exec, 0) }
+	collections.map_alloc_set(&r.execs, ex.id, ex)
+	x.answered = true   // (the record answers)
+	return ex
+}
+
+// Ends a record: its call gets `text` ("" : every document's result for a script; undefined otherwise).
+@(private = "file")
+ext_exec_end :: proc(ex: ^Ext_Exec, text: string) {
+	r := ext_router()
+	collections.map_alloc_delete_key(&r.execs, ex.id)
+	answer := text
+	if answer == "" && ex.kind == .Script {
+		b := strings.allocator_builder_make(context.temp_allocator)
+		strings.allocator_builder_append_byte(&b, '[')
+		for d, i in collections.array_alloc_slice(&ex.docs) {
+			if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
+			fmt.printf_builder(&b, `{"documentId":%s,"frameId":%d,"result":%s}`, fmt.value(extensions.json_quote(d.document)), fmt.value(d.frame), fmt.value(d.result != "" ? d.result : "null"))
+		}
+		strings.allocator_builder_append_byte(&b, ']')
+		answer = strings.allocator_builder_to_string(&b)
+	}
+	ext_answer(ex.to, answer)
+	ext_exec_free(ex)
+}
+
+// Ends the record when every document answered (and it is not running them now).
+@(private = "file")
+ext_exec_check :: proc(ex: ^Ext_Exec) {
+	if ex.running { return }
+	for d in collections.array_alloc_slice(&ex.docs) { if !d.done { return } }
+	ext_exec_end(ex, "")
+}
+
+@(private = "file")
+ext_exec_doc_done :: proc(ex: ^Ext_Exec, i: int, result: string) {
+	d := &ex.docs.data[i]
+	if d.done { return }
+	d.done = true
+	d.ctx = 0
+	memory.allocator_free_string(context.allocator, d.result)
+	d.result = strings.clone_or_empty(context.allocator, result)
+	ext_exec_check(ex)
+}
+
+// A world answered (Ext_respond): true when `reply` is a record's, which takes the answer of that world's context only.
+ext_exec_respond :: proc(context_id: u64, reply: u64, value: string) -> bool {
+	ex, ok := collections.map_alloc_get(&ext_router().execs, reply)
+	if !ok { return false }
+	for d, i in collections.array_alloc_slice(&ex.docs) {
+		if d.ctx != 0 && d.ctx == context_id {
+			// (a value too large or not JSON is null: the call's answer is JSON)
+			v := value
+			if len(v) > ext_registry().settings.message_max_bytes { v = "null" }
+			if _, err := json.parse_value(context.temp_allocator, transmute([]u8)(v)); err.kind != .None { v = "null" }
+			ext_exec_doc_done(ex, i, v)
+			break
+		}
+	}
+	return true
+}
+
+// A context went (ext_context_detach): the documents waiting for it answer null.
+ext_exec_context_gone :: proc(context_id: u64) {
+	r := ext_router()
+	if r.execs.count == 0 { return }
+	ids := collections.array_alloc_make(context.temp_allocator, u64, 4)
+	for _me0 in r.execs.entries { if _me0.state != .Occupied do continue; id := _me0.key; ex := _me0.value; for d in collections.array_alloc_slice(&ex.docs) { if d.ctx == context_id { collections.array_alloc_append(&ids, id); break } } }
+	for id in collections.array_alloc_slice(&ids) {
+		ex, ok := collections.map_alloc_get(&r.execs, id)
+		if !ok { continue }
+		for i := 0; i < ex.docs.count; i += 1 {
+			if ex.docs.data[i].ctx != context_id { continue }
+			ext_exec_doc_done(ex, i, "null")
+			if !collections.map_alloc_has(&r.execs, id) { break }   // (it ended: the record is gone)
+		}
+	}
+}
+
+////////////////////////////////
+// Targets
+
+// The documents an InjectionTarget names, each one the extension may act on (temp). An error: no such tab or frame,
+// or a document named on its own that the extension has no grant for (Chrome's message).
+@(private = "file")
+ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target) -> (out: []^Page, err: string) {
+	top := ext_tab_top_page(t.tab_id)   // ext_webnavigation.odin
+	if top == nil { return nil, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(t.tab_id)) }
+	all := ext_tab_documents(top)
+	list := collections.array_alloc_make(context.temp_allocator, ^Page, len(all))
+	no_access :: "Cannot access contents of the page. Extension manifest must request permission to access the respective host."
+	frames, has_frames := t.frame_ids.?
+	docs, has_docs := t.document_ids.?
+	all_frames := t.all_frames.? or_else false
+	switch {
+	case has_frames && has_docs:
+		return nil, "Cannot specify both 'frameIds' and 'documentIds'."
+	case has_frames:
+		if all_frames { return nil, "Cannot specify both 'allFrames' and 'frameIds'." }
+		for id in frames {
+			found: ^Page
+			for q in all { if ext_frame_id(q) == id { found = q; break } }
+			if found == nil { return nil, fmt.printf_alloc(context.temp_allocator, "No frame with id %d in tab with id %d", fmt.value(id), fmt.value(t.tab_id)) }
+			if !ext_doc_allowed(x.reg, x.e, found) { return nil, no_access }
+			collections.array_alloc_append(&list, found)
+		}
+	case has_docs:
+		if all_frames { return nil, "Cannot specify both 'allFrames' and 'documentIds'." }
+		for id in docs {
+			found: ^Page
+			for q in all { if q.ext_doc != nil && q.ext_doc.document_id == id { found = q; break } }
+			if found == nil { return nil, fmt.printf_alloc(context.temp_allocator, "No document with id %s in tab with id %d", fmt.value(id), fmt.value(t.tab_id)) }
+			if !ext_doc_allowed(x.reg, x.e, found) { return nil, no_access }
+			collections.array_alloc_append(&list, found)
+		}
+	case all_frames:
+		if !ext_doc_allowed(x.reg, x.e, top) { return nil, no_access }
+		for q in all { if ext_doc_allowed(x.reg, x.e, q) { collections.array_alloc_append(&list, q) } }
+	case:
+		if !ext_doc_allowed(x.reg, x.e, top) { return nil, no_access }
+		collections.array_alloc_append(&list, top)
+	}
+	return collections.array_alloc_slice(&list), ""
+}
+
+@(private = "file")
+ext_exec_add_docs :: proc(ex: ^Ext_Exec, docs: []^Page) {
+	for q in docs {
+		collections.array_alloc_append(&ex.docs, Ext_Exec_Doc{page = page_id(q), document = strings.clone_or_empty(context.allocator, ext_document_id(q)), frame = ext_frame_id(q)})
+	}
+}
+
+// The package paths of `files`, normalised (an error: one that is not a file of the extension).
+@(private = "file")
+ext_exec_files :: proc(ex: ^Ext_Exec, e: ^extensions.Extension, files: []string) -> string {
+	for f in files {
+		n, ok := extensions.package_path_normalize(strings.trim_prefix(f, "/"), context.temp_allocator)
+		if !ok || !extensions.image_has_file(e.image, n) { return fmt.printf_alloc(context.temp_allocator, "Could not load file: '%s'.", fmt.value(f)) }
+		collections.array_alloc_append(&ex.files, strings.clone_or_empty(context.allocator, n))
+	}
+	return ""
+}
+
+////////////////////////////////
+// Reading the files, then running
+
+@(private = "file")
+Ext_Read_Job :: struct {
+	exec:  u64,
+	image: ^extensions.Image,   // retained
+	rels:  []string,            // process allocator
+	texts: [][]byte,            // process allocator (nil: not read)
+	max:   int,
+}
+
+// Reads the files of `ex` the extension has no text of yet, on the blocking pool; then runs it from a task of its own.
+@(private = "file")
+ext_exec_start :: proc(ex: ^Ext_Exec) {
+	reg := ext_registry()
+	e := extensions.registry_find(reg, ex.ext)
+	missing := collections.array_alloc_make(context.temp_allocator, string, 4)
+	if e != nil { for f in collections.array_alloc_slice(&ex.files) { if extensions.extension_source(e, f) == nil { collections.array_alloc_append(&missing, f) } } }
+	if missing.count == 0 {
+		loop := ext_loop()
+		if loop == nil { ext_exec_end(ex, "!the browser cannot do this now"); return }
+		host.post(loop, ext_exec_task, rawptr(uintptr(ex.id)))
+		return
+	}
+	ld := the_pages.sw_registry.loader
+	if ld == nil || ld.blocking == nil { ext_exec_end(ex, "!the extension's files cannot be read now"); return }
+	pa := base.process_allocator()
+	j := memory.allocator_new(pa, Ext_Read_Job)
+	j.exec = ex.id
+	j.image = extensions.image_retain(ex.image)
+	j.rels = memory.allocator_make_slice(pa, string, missing.count)
+	for m, i in collections.array_alloc_slice(&missing) { j.rels[i] = strings.clone_or_empty(pa, m) }
+	j.texts = memory.allocator_make_slice(pa, []byte, missing.count)
+	j.max = int(reg.settings.package_max_bytes)
+	host.run_blocking(ld.blocking, ext_read_work, ext_read_done, j, ext_read_discard)
+}
+
+@(private = "file")
+ext_read_work :: proc(data: rawptr) {
+	j := (^Ext_Read_Job)(data)
+	pa := base.process_allocator()
+	_ctx_0 := context; _ctx_0.allocator = pa; context = _ctx_0
+	for rel, i in j.rels {
+		entry, found := collections.map_alloc_get(&j.image.files, rel)
+		if !found || entry.size > i64(j.max) { continue }
+		bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(pa, (strings.concatenate(context.temp_allocator, []string{j.image.root, "/", rel}) or_else ""))
+		if err != .None { continue }
+		j.texts[i] = bytes
+	}
+}
+
+@(private = "file")
+ext_read_discard :: proc(data: rawptr) {
+	j := (^Ext_Read_Job)(data)
+	pa := base.process_allocator()
+	for t in j.texts { memory.allocator_free_slice(pa, t) }
+	for r in j.rels { memory.allocator_free_string(pa, r) }
+	memory.allocator_free_slice(pa, j.texts); memory.allocator_free_slice(pa, j.rels)
+	extensions.image_release(j.image)
+	memory.allocator_free_ptr(pa, j)
+}
+
+@(private = "file")
+ext_read_done :: proc(data: rawptr) {
+	j := (^Ext_Read_Job)(data)
+	defer ext_read_discard(data)
+	ex, ok := collections.map_alloc_get(&ext_router().execs, j.exec)
+	if !ok { return }
+	e := extensions.registry_find(ext_registry(), ex.ext)
+	if e == nil || e.image != ex.image { ext_exec_end(ex, "!the extension was reloaded"); return }
+	for rel, i in j.rels {
+		if j.texts[i] == nil { ext_exec_end(ex, fmt.printf_alloc(context.temp_allocator, "!Could not load file: '%s'.", fmt.value(rel))); return }
+		extensions.extension_source_put(e, rel, j.texts[i])
+		j.texts[i] = nil   // (moved)
+	}
+	ext_exec_task(rawptr(uintptr(ex.id)))
+}
+
+// Runs a record in each of its documents (a task of the loop of its own).
+@(private = "file")
+ext_exec_task :: proc(data: rawptr) {
+	id := u64(uintptr(data))
+	r := ext_router()
+	ex, ok := collections.map_alloc_get(&r.execs, id)
+	if !ok { return }
+	reg := ext_registry()
+	e := extensions.registry_running(reg, extensions.SCHEME_CHROME, ex.ext)
+	if e == nil || e.image != ex.image { ext_exec_end(ex, "!the extension was reloaded"); return }
+	if ex.kind == .Register { ext_exec_end(ex, ""); return }   // (its files are read: the registration answers)
+	ex.running = true
+	for i := 0; i < ex.docs.count; i += 1 {
+		d := &ex.docs.data[i]
+		if d.done { continue }
+		p := page_by_id(d.page)
+		if p == nil || p.ext_doc == nil || p.ext_doc.document_id != d.document || !ext_doc_allowed(reg, e, p) {
+			ext_exec_doc_done(ex, i, "null")
+			continue
+		}
+		ext_exec_in(ex, i, e, p)
+		// (what ran may have closed pages, stopped the extension or reloaded it)
+		if extensions.registry_running(reg, extensions.SCHEME_CHROME, ex.ext) != e { break }
+	}
+	ex.running = false
+	if extensions.registry_running(reg, extensions.SCHEME_CHROME, ex.ext) != e { ext_exec_end(ex, "!the extension was reloaded"); return }
+	ext_exec_check(ex)
+}
+
+// One document of a record.
+@(private = "file")
+ext_exec_in :: proc(ex: ^Ext_Exec, i: int, e: ^extensions.Extension, p: ^Page) {
+	switch ex.kind {
+	case .Insert_Css, .Remove_Css:
+		texts := collections.array_alloc_make(context.temp_allocator, string, 2)
+		keys := collections.array_alloc_make(context.temp_allocator, string, 2)
+		if ex.files.count == 0 {
+			collections.array_alloc_append(&texts, ex.css)
+			collections.array_alloc_append(&keys, ext_css_key(ex.css, ""))
+		}
+		for f in collections.array_alloc_slice(&ex.files) {
+			collections.array_alloc_append(&texts, string(extensions.extension_source(e, f)))
+			collections.array_alloc_append(&keys, ext_css_key("", f))
+		}
+		for k, n in collections.array_alloc_slice(&keys) {
+			if ex.kind == .Insert_Css { ext_css_add(p, ex.ext, k, texts.data[n], ex.author) } else { ext_css_remove(p, ex.ext, k) }
+		}
+		ext_exec_doc_done(ex, i, "null")
+	case .Script:
+		if ex.func == "" {
+			for f in collections.array_alloc_slice(&ex.files) {
+				src := extensions.extension_source(e, f)
+				if src == nil || p.closed { break }
+				ext_run_script(p, e, src, extensions.image_url(e.image, f), ex.world)
+			}
+			ext_exec_doc_done(ex, i, "null")
+			return
+		}
+		script_url := extensions.image_url(e.image, "_generated_execute_script.js")
+		if ex.world == .Main {
+			src := fmt.printf_alloc(context.temp_allocator, "(%s).apply(null, %s);", fmt.value(ex.func), fmt.value(ex.args))
+			ext_run_script(p, e, transmute([]byte)src, script_url, .Main)
+			ext_exec_doc_done(ex, i, "null")
+			return
+		}
+		w := world_open(p, e)
+		if w == nil || w.x == nil { ext_exec_doc_done(ex, i, "null"); return }
+		ex.docs.data[i].ctx = w.x.ctx_id
+		// the value comes back through the world's hidden hook (ext_api.js), as the answer to this record's id
+		src := fmt.printf_alloc(context.temp_allocator, `(function(){var d=globalThis[Symbol.for("wren.extensions.done")];try{var v=(%s).apply(null,%s);Promise.resolve(v).then(function(r){d(%d,r,false)},function(x){d(%d,x,true)})}catch(x){d(%d,x,true)}})();`, fmt.value(ex.func), fmt.value(ex.args), fmt.value(ex.id), fmt.value(ex.id), fmt.value(ex.id))
+		if !world_run(p, w, transmute([]byte)src, script_url) {
+			// (a syntax error in the function: nothing will answer)
+			if i < ex.docs.count && !ex.docs.data[i].done { ext_exec_doc_done(ex, i, "null") }
+		}
+	case .Register:
+	}
+}
+
+////////////////////////////////
+// The methods
+
+ext_scripting_execute_script :: proc(x: ^Ext_Call, a: Ext_Scripting_Execute_Script_Args) {
+	inj := a.injection
+	files, has_files := inj.files.?
+	fn, has_func := inj.func.?
+	if has_files == has_func { ext_fail(x, "Exactly one of 'func' and 'files' must be specified"); return }
+	if has_files && len(files) == 0 { ext_fail(x, "At least one file must be specified."); return }
+	if _, has_args := inj.args.?; has_args && !has_func { ext_fail(x, "'args' may only be used with 'func'."); return }
+	docs, err := ext_injection_documents(x, inj.target)
+	if err != "" { ext_fail(x, err); return }
+	args := "[]"
+	if list, has := inj.args.?; has {
+		b := strings.allocator_builder_make(context.temp_allocator)
+		strings.allocator_builder_append_byte(&b, '[')
+		for v, i in list { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_text(v)) }
+		strings.allocator_builder_append_byte(&b, ']')
+		args = strings.allocator_builder_to_string(&b)
+	}
+	world := inj.world.? or_else "ISOLATED"
+	ex := ext_exec_new(x, .Script)
+	if e := ext_exec_files(ex, x.e, files); e != "" { ext_exec_end(ex, (strings.concatenate(context.temp_allocator, []string{"!", e}) or_else "")); return }
+	ex.func = strings.clone_or_empty(context.allocator, fn)
+	ex.args = strings.clone_or_empty(context.allocator, args)
+	ex.world = world == "MAIN" ? extensions.World.Main : extensions.World.Isolated
+	ext_exec_add_docs(ex, docs)
+	ext_exec_start(ex)
+}
+
+// insertCSS and removeCSS (x.method says which).
+ext_scripting_css :: proc(x: ^Ext_Call, a: Ext_Scripting_Css_Args) {
+	inj := a.injection
+	files, has_files := inj.files.?
+	text, has_css := inj.css.?
+	if has_files == has_css { ext_fail(x, "Exactly one of 'css' and 'files' must be specified."); return }
+	docs, err := ext_injection_documents(x, inj.target)
+	if err != "" { ext_fail(x, err); return }
+	ex := ext_exec_new(x, strings.has_suffix(x.method, "removeCSS") ? Ext_Exec_Kind.Remove_Css : Ext_Exec_Kind.Insert_Css)
+	if e := ext_exec_files(ex, x.e, files); e != "" { ext_exec_end(ex, (strings.concatenate(context.temp_allocator, []string{"!", e}) or_else "")); return }
+	ex.css = strings.clone_or_empty(context.allocator, text)
+	ex.author = (inj.origin.? or_else "AUTHOR") == "AUTHOR"
+	ext_exec_add_docs(ex, docs)
+	ext_exec_start(ex)
+}
+
+////////////////////////////////
+// Registered content scripts
+
+// The registered scripts as specs (temp; strings are the registry's: use them before it changes).
+@(private = "file")
+ext_registered_specs :: proc(e: ^extensions.Extension) -> collections.Array(extensions.Registered_Spec) {
+	r := &e.registered
+	out := collections.array_alloc_make(context.temp_allocator, extensions.Registered_Spec, len(r.list))
+	for cs, i in r.list {
+		s := extensions.Registered_Spec{id = r.ids[i], js = cs.js, css = cs.css, run_at = cs.run_at, all_frames = cs.all_frames,
+			match_origin_as_fallback = cs.match_origin_as_fallback, world = cs.world, persist = r.persist[i]}
+		m := memory.allocator_make_slice(context.temp_allocator, string, len(cs.matches))
+		for p, k in cs.matches { m[k] = p.source }
+		x := memory.allocator_make_slice(context.temp_allocator, string, len(cs.exclude_matches))
+		for p, k in cs.exclude_matches { x[k] = p.source }
+		s.matches, s.exclude_matches = m, x
+		collections.array_alloc_append(&out, s)
+	}
+	return out
+}
+
+// One entry of a call, checked and applied on `into` (an update keeps what it does not give). "" : fine.
+@(private = "file")
+ext_registered_apply :: proc(x: ^Ext_Call, c: Ext_Scripting_Registered_Content_Script, into: ^extensions.Registered_Spec, update: bool) -> string {
+	if c.id == "" { return "Content script's ID must not be empty." }
+	if strings.has_prefix(c.id, "_") { return fmt.printf_alloc(context.temp_allocator, "Content script's ID '%s' must not start with '_'.", fmt.value(c.id)) }
+	into.id = c.id
+	if v, ok := c.matches.?; ok {
+		for s in v { if _, pok := extensions.pattern_parse(s); !pok { return fmt.printf_alloc(context.temp_allocator, "Script with ID '%s' has invalid match pattern '%s'.", fmt.value(c.id), fmt.value(s)) } }
+		into.matches = v
+	}
+	if v, ok := c.exclude_matches.?; ok {
+		for s in v { if _, pok := extensions.pattern_parse(s); !pok { return fmt.printf_alloc(context.temp_allocator, "Script with ID '%s' has invalid match pattern '%s'.", fmt.value(c.id), fmt.value(s)) } }
+		into.exclude_matches = v
+	}
+	check_files :: proc(x: ^Ext_Call, list: []string) -> ([]string, string) {
+		out := memory.allocator_make_slice(context.temp_allocator, string, len(list))
+		for f, i in list {
+			n, ok := extensions.package_path_normalize(strings.trim_prefix(f, "/"), context.temp_allocator)
+			if !ok || !extensions.image_has_file(x.e.image, n) { return nil, fmt.printf_alloc(context.temp_allocator, "Could not load file: '%s'.", fmt.value(f)) }
+			out[i] = n
+		}
+		return out, ""
+	}
+	if v, ok := c.js.?; ok { out, e := check_files(x, v); if e != "" { return e }; into.js = out }
+	if v, ok := c.css.?; ok { out, e := check_files(x, v); if e != "" { return e }; into.css = out }
+	if v, ok := c.all_frames.?; ok { into.all_frames = v }
+	if v, ok := c.match_origin_as_fallback.?; ok { into.match_origin_as_fallback = v }
+	if v, ok := c.run_at.?; ok {
+		switch v {
+		case "document_start": into.run_at = .Document_Start
+		case "document_end":   into.run_at = .Document_End
+		case:                  into.run_at = .Document_Idle
+		}
+	} else if !update {
+		into.run_at = .Document_Idle
+	}
+	if v, ok := c.world.?; ok { into.world = v == "MAIN" ? extensions.World.Main : extensions.World.Isolated }
+	if v, ok := c.persist_across_sessions.?; ok { into.persist = v } else if !update { into.persist = true }
+	if len(into.matches) == 0 { return fmt.printf_alloc(context.temp_allocator, "Script with ID '%s' must specify at least one match.", fmt.value(c.id)) }
+	if len(into.js) == 0 && len(into.css) == 0 { return fmt.printf_alloc(context.temp_allocator, "Script with ID '%s' must specify at least one js or css file.", fmt.value(c.id)) }
+	return ""
+}
+
+// Sets the registered scripts to `specs`, then answers once their files are read.
+@(private = "file")
+ext_registered_commit :: proc(x: ^Ext_Call, specs: []extensions.Registered_Spec) {
+	if x.reg.settings.scripting_max_registered > 0 && len(specs) > x.reg.settings.scripting_max_registered {
+		ext_fail(x, "too many registered content scripts (extensions.scripting.max_registered)")
+		return
+	}
+	if !extensions.registered_set(&x.e.registered, specs) { ext_fail(x, "out of memory"); return }
+	ex := ext_exec_new(x, .Register)
+	for s in specs {
+		for f in s.js { collections.array_alloc_append(&ex.files, strings.clone_or_empty(context.allocator, f)) }
+		for f in s.css { collections.array_alloc_append(&ex.files, strings.clone_or_empty(context.allocator, f)) }
+	}
+	ext_exec_start(ex)
+}
+
+ext_scripting_register_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Register_Content_Scripts_Args) {
+	specs := ext_registered_specs(x.e)
+	for c in a.scripts {
+		for s in collections.array_alloc_slice(&specs) { if s.id == c.id { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Duplicate script ID '%s'", fmt.value(c.id))); return } }
+		s: extensions.Registered_Spec
+		if e := ext_registered_apply(x, c, &s, false); e != "" { ext_fail(x, e); return }
+		collections.array_alloc_append(&specs, s)
+	}
+	ext_registered_commit(x, collections.array_alloc_slice(&specs))
+}
+
+ext_scripting_update_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Update_Content_Scripts_Args) {
+	specs := ext_registered_specs(x.e)
+	for c in a.scripts {
+		at := -1
+		for s, i in collections.array_alloc_slice(&specs) { if s.id == c.id { at = i; break } }
+		if at < 0 { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Content script with ID '%s' does not exist or is not fully registered", fmt.value(c.id))); return }
+		if e := ext_registered_apply(x, c, &specs.data[at], true); e != "" { ext_fail(x, e); return }
+	}
+	ext_registered_commit(x, collections.array_alloc_slice(&specs))
+}
+
+@(private = "file")
+ext_filter_has :: proc(f: Maybe(Ext_Scripting_Content_Script_Filter), id: string) -> bool {
+	fv, ok := f.?
+	if !ok { return true }
+	ids, has := fv.ids.?
+	if !has { return true }
+	for x in ids { if x == id { return true } }
+	return false
+}
+
+ext_scripting_get_registered_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Get_Registered_Content_Scripts_Args) {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	first := true
+	list :: proc(b: ^strings.Allocator_Builder, key: string, items: []string) {
+		fmt.printf_builder(b, `,"%s":[`, fmt.value(key))
+		for s, i in items { if i > 0 { strings.allocator_builder_append_byte(b, ',') }; strings.allocator_builder_append_string(b, extensions.json_quote(s)) }
+		strings.allocator_builder_append_byte(b, ']')
+	}
+	_ra_0 := ext_registered_specs(x.e); for s in collections.array_alloc_slice(&_ra_0) {
+		if !ext_filter_has(a.filter, s.id) { continue }
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		run_at := s.run_at == .Document_Start ? "document_start" : (s.run_at == .Document_End ? "document_end" : "document_idle")
+		fmt.printf_builder(&b, `{"id":%s,"allFrames":%s,"matchOriginAsFallback":%s,"runAt":"%s","world":"%s","persistAcrossSessions":%s`, fmt.value(extensions.json_quote(s.id)), fmt.value(jbool_text(s.all_frames)), fmt.value(jbool_text(s.match_origin_as_fallback)), fmt.value(run_at), fmt.value(s.world == .Main ? "MAIN" : "ISOLATED"), fmt.value(jbool_text(s.persist)))
+		list(&b, "matches", s.matches)
+		if len(s.exclude_matches) > 0 { list(&b, "excludeMatches", s.exclude_matches) }
+		if len(s.js) > 0 { list(&b, "js", s.js) }
+		if len(s.css) > 0 { list(&b, "css", s.css) }
+		strings.allocator_builder_append_byte(&b, '}')
+	}
+	strings.allocator_builder_append_byte(&b, ']')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+ext_scripting_unregister_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Unregister_Content_Scripts_Args) {
+	specs := ext_registered_specs(x.e)
+	// every id named must exist (Chrome's rule)
+	if f, ok := a.filter.?; ok {
+		if ids, has := f.ids.?; has {
+			for id in ids {
+				found := false
+				for s in collections.array_alloc_slice(&specs) { if s.id == id { found = true; break } }
+				if !found { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Nonexistent script ID '%s'", fmt.value(id))); return }
+			}
+		}
+	}
+	keep := collections.array_alloc_make(context.temp_allocator, extensions.Registered_Spec, specs.count)
+	for s in collections.array_alloc_slice(&specs) { if !ext_filter_has(a.filter, s.id) { collections.array_alloc_append(&keep, s) } }
+	if !extensions.registered_set(&x.e.registered, collections.array_alloc_slice(&keep)) { ext_fail(x, "out of memory"); return }
+	ext_ok(x, "")
+}

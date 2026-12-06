@@ -22,8 +22,8 @@ TextDecoderOptions
 
 | member | bit | |
 |---|---:|---|
-| `Fatal` | 0 |  |%!(EXTRA false)
-| `Ignore_BOM` | 1 |  |%!(EXTRA false)
+| `Fatal` | 0 |  |
+| `Ignore_BOM` | 1 |  |
 
 ### struct `EncodeIntoResult`
 
@@ -31,8 +31,8 @@ What TextEncoder.encodeInto did, in bytes.
 
 | field | type | |
 |---|---|---|
-| `read` | `u64` | Bytes of the source consumed (whole characters only). |%!(EXTRA false)
-| `written` | `u64` | Bytes written to the destination. |%!(EXTRA false)
+| `read` | `u64` | Bytes of the source consumed (whole characters only). |
+| `written` | `u64` | Bytes written to the destination. |
 
 ## Functions
 

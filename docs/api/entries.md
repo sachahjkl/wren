@@ -28,7 +28,7 @@ What an entry is.
 
 | field | type | |
 |---|---|---|
-| `is_dir` | `bool` |  |%!(EXTRA false)
+| `is_dir` | `bool` |  |
 
 ## Functions
 

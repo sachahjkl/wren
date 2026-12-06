@@ -1,0 +1,241 @@
+#module a11y
+
+#import "std:strings"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:html"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+fmt :: #import "std:format"
+
+SAMPLE :: #load("../../examples/a11y/page.html", string)
+
+Fx :: struct {
+	doc: ^dom.Document,
+	u:   platform.A11y_Update,
+	by_id: collections.Map(string, int),   // html id -> node index
+}
+
+@(private = "file")
+open :: proc(f: ^Fx, src: string, focus_id: string = "") {
+	f.doc = dom.document_create()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 100_000)
+	v := View{src = {doc = f.doc}, title = "Sample", url = "http://test/"}
+	if focus_id != "" { v.focus = dom.find_by_id(f.doc, focus_id) }
+	build(&v, &f.u)
+	f.by_id = collections.map_alloc_make(context.allocator, string, int, 0)
+	for _, i in collections.array_alloc_slice(&f.u.nodes) {
+		if id := platform.a11y_node_string(&f.u, i, .Html_Id); id != "" { collections.map_alloc_set(&f.by_id, id, i) }
+	}
+}
+
+@(private = "file")
+close :: proc(f: ^Fx) {
+	collections.map_alloc_destroy(&f.by_id)
+	platform.a11y_update_destroy(&f.u)
+	dom.document_destroy(f.doc)
+	memory.allocator_free_all(context.temp_allocator)
+}
+
+@(private = "file")
+Expect :: struct {
+	id:    string,
+	role:  Role,
+	name:  string,          // "-": not checked
+	flags: platform.A11y_Flags,
+}
+
+@(private = "file")
+prop :: proc(f: ^Fx, i: int, kind: platform.A11y_Prop_Kind) -> (platform.A11y_Prop, bool) {
+	for p in platform.a11y_node_props(&f.u, i) { if p.kind == kind { return p, true } }
+	return {}, false
+}
+
+@(test)
+roles_names_states :: proc(t: ^testing.T) {
+	f: Fx
+	open(&f, SAMPLE)
+	defer close(&f)
+	cases := []Expect{
+		{"top", .Banner, "-", {}},
+		{"home", .Link, "Home", {}},
+		{"nav", .Navigation, "Main", {}},
+		{"menu", .List, "-", {}},
+		{"li2", .List_Item, "-", {}},
+		{"main", .Main, "-", {}},
+		{"title", .Heading, "Accessibility sample", {}},
+		{"intro", .Paragraph, "-", {}},
+		{"form-sec", .Region, "Form", {}},
+		{"form", .Form, "Sign up", {}},
+		{"name", .Text_Input, "Your name", {.Required}},
+		{"email", .Email_Input, "Email", {}},
+		{"search", .Search_Input, "Search the site", {}},
+		{"pw", .Password_Input, "Password", {}},
+		{"news", .Check_Box, "Newsletter", {}},
+		{"size", .Group, "Size", {}},
+		{"large", .Radio_Button, "Large", {}},
+		{"country", .Combo_Box, "Country", {.Has_Expanded}},
+		{"fr", .List_Box_Option, "France", {.Has_Selected, .Selected}},
+		{"de", .List_Box_Option, "Germany", {.Has_Selected}},
+		{"vol", .Slider, "Volume", {}},
+		{"note", .Multiline_Text_Input, "Note", {}},
+		{"go", .Button, "Submit", {}},
+		{"save", .Button, "Save", {.Disabled}},
+		{"icon", .Button, "Delete", {}},
+		{"fake", .Button, "Bold", {}},
+		{"steps", .List, "-", {}},
+		{"defs", .Description_List, "-", {}},
+		{"term", .Term, "Term", {}},
+		{"def", .Definition, "-", {}},
+		{"t", .Table, "Scores", {}},
+		{"th-name", .Column_Header, "Name", {}},
+		{"row-h", .Row_Header, "Ada", {}},
+		{"c1", .Cell, "10", {}},
+		{"r1", .Row, "-", {}},
+		{"fig", .Figure, "Our cat", {}},
+		{"pic", .Image, "A cat", {}},
+		{"more", .Details, "-", {}},
+		{"sum", .Disclosure_Triangle, "More", {.Has_Expanded}},
+		{"tabs", .Tab_List, "Views", {}},
+		{"tab1", .Tab, "Grid", {.Has_Selected, .Selected}},
+		{"tab2", .Tab, "List", {.Has_Selected}},
+		{"p1", .Tab_Panel, "Grid", {}},
+		{"prog", .Progress_Indicator, "-", {}},
+		{"h-level", .Heading, "Deep", {}},
+		{"live", .Generic_Container, "3 messages", {}},
+		{"alert", .Alert, "Saved", {}},
+		{"dlg", .Dialog, "Confirm", {.Modal}},
+		{"ok", .Button, "OK", {}},
+		{"foot", .Content_Info, "-", {}},
+	}
+	for c in cases {
+		i, ok := collections.map_alloc_get(&f.by_id, c.id)
+		if !testing.expectf(t, ok, "%s: a node", fmt.value(c.id)) { continue }
+		n := f.u.nodes.data[i]
+		testing.expectf(t, Role(n.role) == c.role, "%s: role %v, expected %v", fmt.value(c.id), fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(Role(n.role))), fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(c.role)))
+		if c.name != "-" {
+			name := platform.a11y_node_string(&f.u, i, .Label)
+			if Role(n.role) == .Label { name = platform.a11y_node_string(&f.u, i, .Value) }
+			testing.expectf(t, name == c.name, "%s: name %q, expected %q", fmt.value(c.id), fmt.value(name), fmt.value(c.name))
+		}
+		for fl in c.flags { testing.expectf(t, fl in n.flags, "%s: %v", fmt.value(c.id), fmt.value((proc "contextless" (_v: platform.A11y_Flag) -> string { #partial switch _v { case .Hidden: return "Hidden"; case .Multiselectable: return "Multiselectable"; case .Required: return "Required"; case .Visited: return "Visited"; case .Busy: return "Busy"; case .Live_Atomic: return "Live_Atomic"; case .Modal: return "Modal"; case .Touch_Transparent: return "Touch_Transparent"; case .Read_Only: return "Read_Only"; case .Disabled: return "Disabled"; case .Italic: return "Italic"; case .Clips_Children: return "Clips_Children"; case .Line_Breaking_Object: return "Line_Breaking_Object"; case .Page_Breaking_Object: return "Page_Breaking_Object"; case .Spelling_Error: return "Spelling_Error"; case .Grammar_Error: return "Grammar_Error"; case .Search_Match: return "Search_Match"; case .Suggestion: return "Suggestion"; case .Has_Expanded: return "Has_Expanded"; case .Expanded: return "Expanded"; case .Has_Selected: return "Has_Selected"; case .Selected: return "Selected"; case .Has_Bounds: return "Has_Bounds"; }; return "" })(fl))) }
+		if .Selected not_in c.flags && .Has_Selected in c.flags { testing.expectf(t, .Selected not_in n.flags, "%s: not selected", fmt.value(c.id)) }
+	}
+
+	// left out: aria-hidden, hidden, inert; a presentation role is no node (its text is)
+	for id in ([]string{"hidden1", "hb", "hidden2", "hb2", "inert", "ib", "decor"}) {
+		_, there := collections.map_alloc_get(&f.by_id, id)
+		testing.expectf(t, !there, "%s is left out", fmt.value(id))
+	}
+
+	// states and values
+	if i, ok := collections.map_alloc_get(&f.by_id, "news"); ok {
+		p, has := prop(&f, i, .Toggled)
+		testing.expect(t, has && p.a == u64(platform.A11y_Toggled.True), "the newsletter box is checked")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "small"); ok {
+		p, has := prop(&f, i, .Toggled)
+		testing.expect(t, has && p.a == u64(platform.A11y_Toggled.False), "small is not checked")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "fake"); ok {
+		p, has := prop(&f, i, .Toggled)
+		testing.expect(t, has && p.a == u64(platform.A11y_Toggled.True), "aria-pressed: a toggle button that is on")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "name"); ok {
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Value), "Ada")
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Placeholder), "First and last name")
+		testing.expect(t, .Set_Value in f.u.nodes.data[i].actions && .Focus in f.u.nodes.data[i].actions, "a field can be set and focused")
+		kids := platform.a11y_node_children(&f.u, i)
+		testing.expect_value(t, len(kids), 1)   // its text run
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "pw"); ok {
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Value), "")   // a password is not read out
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "email"); ok {
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Description), "We never share it.")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "vol"); ok {
+		p, _ := prop(&f, i, .Numeric_Value)
+		lo, _ := prop(&f, i, .Min_Numeric_Value)
+		hi, _ := prop(&f, i, .Max_Numeric_Value)
+		testing.expect(t, p.f == 4 && lo.f == 0 && hi.f == 10, "the range's value and bounds")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "prog"); ok {
+		p, _ := prop(&f, i, .Numeric_Value)
+		testing.expect(t, p.f > 0.29 && p.f < 0.31, "the progress's value")
+	}
+	for c in ([][2]string{{"title", "1"}, {"h-level", "5"}, {"form-h", "2"}}) {
+		if i, ok := collections.map_alloc_get(&f.by_id, c[0]); ok {
+			p, _ := prop(&f, i, .Level)
+			testing.expectf(t, p.a == u64(c[1][0] - '0'), "%s: level %d", fmt.value(c[0]), fmt.value(p.a))
+		}
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "li2"); ok {
+		pos, _ := prop(&f, i, .Position_In_Set)
+		size, _ := prop(&f, i, .Size_Of_Set)
+		testing.expect(t, pos.a == 2 && size.a == 3, "the second of three items")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "t"); ok {
+		r, _ := prop(&f, i, .Row_Count)
+		c, _ := prop(&f, i, .Column_Count)
+		testing.expect(t, r.a == 3 && c.a == 2, "a table of 3 rows, 2 columns")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "live"); ok {
+		p, _ := prop(&f, i, .Live)
+		testing.expect_value(t, p.a, u64(platform.A11y_Live.Polite))
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "alert"); ok {
+		p, _ := prop(&f, i, .Live)
+		testing.expect_value(t, p.a, u64(platform.A11y_Live.Assertive))
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "tab1"); ok {
+		p, has := prop(&f, i, .Controls)
+		testing.expect(t, has && p.len == 1, "the tab controls its panel")
+	}
+	if i, ok := collections.map_alloc_get(&f.by_id, "home"); ok {
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Url), "/")
+		testing.expect(t, .Click in f.u.nodes.data[i].actions, "a link can be clicked")
+	}
+
+	// the root: the document, its title; every child a node
+	testing.expect_value(t, Role(f.u.nodes.data[f.u.nodes.count - 1].role), Role.Document)
+	ids := collections.map_alloc_make(context.temp_allocator, u64, bool, f.u.nodes.count)
+	for n in collections.array_alloc_slice(&f.u.nodes) { testing.expect(t, !collections.map_alloc_get_or_zero(&ids, n.id), "ids are unique"); collections.map_alloc_set(&ids, n.id, true) }
+	for _, i in collections.array_alloc_slice(&f.u.nodes) { for c in platform.a11y_node_children(&f.u, i) { testing.expect(t, collections.map_alloc_get_or_zero(&ids, c), "a child that is a node") } }
+}
+
+@(test)
+focus_and_names :: proc(t: ^testing.T) {
+	f: Fx
+	open(&f, SAMPLE, focus_id = "email")
+	defer close(&f)
+	i, ok := collections.map_alloc_get(&f.by_id, "email")
+	if testing.expect(t, ok, "email") { testing.expect_value(t, f.u.focus, f.u.nodes.data[i].id) }
+
+	// accname: aria-labelledby wins over aria-label, which wins over content; hidden text referenced counts; a
+	// control inside a label gives its value
+	g: Fx
+	open(&g, `<span id="a" hidden>Hidden part</span><span id="b">Visible</span>
+		<button id="x" aria-labelledby="b a" aria-label="Ignored">Content</button>
+		<button id="y" aria-label="Labelled">Content</button>
+		<label for="z">Amount <input type="text" id="inner" value="5"> euros</label><input id="z" type="text">
+		<a id="img-link" href="/x"><img src="a.png" alt="Profile"></a>
+		<div id="gen">plain</div>`)
+	defer close(&g)
+	check :: proc(t: ^testing.T, g: ^Fx, id, want: string) {
+		i, ok := collections.map_alloc_get(&g.by_id, id)
+		if !testing.expectf(t, ok, "%s: a node", fmt.value(id)) { return }
+		testing.expectf(t, platform.a11y_node_string(&g.u, i, .Label) == want, "%s: %q, expected %q", fmt.value(id), fmt.value(platform.a11y_node_string(&g.u, i, .Label)), fmt.value(want))
+	}
+	check(t, &g, "x", "Visible Hidden part")
+	check(t, &g, "y", "Labelled")
+	check(t, &g, "z", "Amount 5 euros")
+	check(t, &g, "img-link", "Profile")
+	_, gen := collections.map_alloc_get(&g.by_id, "gen")
+	testing.expect(t, !gen, "a div that says nothing is no node (its text is)")
+	_ = strings.contains
+	_ = base.NIL_HANDLE
+}

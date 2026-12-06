@@ -20,9 +20,9 @@ Checked by the browser on every call (`lookup_Compressor`).
 
 | member | value | |
 |---|---:|---|
-| `Gzip` | 0 |  |%!(EXTRA false)
-| `Deflate` | 1 |  |%!(EXTRA false)
-| `Deflate_Raw` | 2 |  |%!(EXTRA false)
+| `Gzip` | 0 |  |
+| `Deflate` | 1 |  |
+| `Deflate_Raw` | 2 |  |
 
 ## Functions
 

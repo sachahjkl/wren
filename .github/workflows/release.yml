@@ -1,7 +1,7 @@
 name: Release
 
 # A version tag vX.Y.Z (annotated: git tag -a vX.Y.Z -m "Wren X.Y.Z") builds the release package and publishes it.
-# The tag must match APP_VERSION of src/browser/about.odin, and CHANGELOG.md must have its section, assembled from changelog.d
+# The tag must match APP_VERSION of src/browser/about.fm, and CHANGELOG.md must have its section, assembled from changelog.d
 # (wrentool changelog -Assemble -Version X.Y.Z, which writes APP_VERSION too; CONTRIBUTING.md).
 on:
   push:
@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
@@ -34,13 +35,18 @@ jobs:
         id: version
         run: |
           $tag = '${{ github.ref_name }}'
-          $m = Select-String -Path src\browser\about.odin -Pattern 'APP_VERSION\s*::\s*"([^"]+)"'
+          $m = Select-String -Path src\browser\about.fm -Pattern 'APP_VERSION\s*::\s*"([^"]+)"'
           $v = $m.Matches[0].Groups[1].Value
-          if ("v$v" -ne $tag) { throw "tag $tag does not match APP_VERSION $v (src/browser/about.odin)" }
+          if ("v$v" -ne $tag) { throw "tag $tag does not match APP_VERSION $v (src/browser/about.fm)" }
           # the CHANGELOG was assembled for this version (wrentool changelog -Assemble -Version): its section, no fragment left
-          New-Item -ItemType Directory -Force build | Out-Null
-          odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
-          if ($LASTEXITCODE) { throw 'wrentool did not build' }
+          if (-not (Test-Path build/wrentool.exe)) {
+            New-Item -ItemType Directory -Force build | Out-Null
+            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.obj
+            if ($LASTEXITCODE) { throw 'wrentool did not compile' }
+            lld-link build/wrentool.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/wrentool.exe
+            if ($LASTEXITCODE) { throw 'wrentool did not link' }
+            Remove-Item -Force -ErrorAction SilentlyContinue build/wrentool.obj
+          }
           build/wrentool changelog -Check -Release $v
           if ($LASTEXITCODE) { throw "CHANGELOG.md is not ready for $v" }
           "version=$v" >> $env:GITHUB_OUTPUT
@@ -52,13 +58,15 @@ jobs:
         shell: cmd
         run: build\wrentool.exe build release
 
-      - name: The release exe end to end (src\tools\e2e\remote_channel.odin, remote_state.odin, on build\wren.exe)
+      - name: The release exe end to end (src\tools\e2e\remote_channel.fm, remote_state.fm, on build\wren.exe)
         shell: cmd
         run: |
-          odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
+          del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Only "remote_channel|remote_state"
       # The signed manifest an installed Wren updates itself from (src/update, docs/updates.md): the key is the repository secret
-      # WREN_UPDATE_SIGNING_KEY (its public half is PRODUCT.public_key in src/update/product.odin). -RequireUpdateManifest: a release that no Wren could
+      # WREN_UPDATE_SIGNING_KEY (its public half is PRODUCT.public_key in src/update/product.fm). -RequireUpdateManifest: a release that no Wren could
       # verify (no key, or not the key built in) is not published.
       - name: Package
         shell: cmd

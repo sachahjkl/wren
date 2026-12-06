@@ -1,0 +1,217 @@
+#module url
+
+// URLSearchParams: the application/x-www-form-urlencoded parser and serializer of the URL Standard, and the list
+// operations of the URLSearchParams interface. Pure code, no Lexbor.
+
+#import "base:runtime"
+#import "std:slice"
+#import "std:strings"
+#import "std:text/utf8"
+#import "std:collections"
+#import "std:memory"
+
+Search_Param :: struct {
+	name:  string,   // owned
+	value: string,   // owned
+}
+
+Search_Params :: struct {
+	list:      collections.Array(Search_Param),
+	allocator: Allocator,
+}
+
+params_make :: proc(allocator: Allocator = context.allocator) -> Search_Params {
+	return Search_Params{list = collections.array_alloc_make(allocator, Search_Param, 0), allocator = allocator}
+}
+
+params_destroy :: proc(sp: ^Search_Params) {
+	for p in collections.array_alloc_slice(&sp.list) { memory.allocator_free_string(sp.allocator, p.name); memory.allocator_free_string(sp.allocator, p.value) }
+	collections.array_alloc_destroy(&sp.list)
+	sp^ = {}
+}
+
+params_clear :: proc(sp: ^Search_Params) {
+	for p in collections.array_alloc_slice(&sp.list) { memory.allocator_free_string(sp.allocator, p.name); memory.allocator_free_string(sp.allocator, p.value) }
+	collections.array_alloc_clear(&sp.list)
+}
+
+// application/x-www-form-urlencoded parsing: replaces the list. A leading "?" is the caller's business (the
+// URLSearchParams constructor strips it, a URL's query never has it).
+params_parse :: proc(sp: ^Search_Params, input: string) {
+	if sp.allocator.procedure == nil { sp.allocator = context.allocator }
+	params_clear(sp)
+	rest := input
+	for seq in strings.split_iterator(&rest, "&") {
+		if seq == "" { continue }
+		name, value := seq, ""
+		if eq := strings.index_byte(seq, '='); eq >= 0 { name, value = seq[:eq], seq[eq + 1:] }
+		collections.array_alloc_append(&sp.list, Search_Param{form_decode(name, sp.allocator), form_decode(value, sp.allocator)})
+	}
+}
+
+// '+' is a space, then percent-decoding, then UTF-8 decoding without BOM (invalid bytes become U+FFFD).
+@(private)
+form_decode :: proc(s: string, allocator: Allocator) -> string {
+	return utf8_decode(transmute([]byte)percent_decode(s, plus_as_space = true), allocator)
+}
+
+@(private)
+is_hex :: proc(c: u8) -> bool { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+
+// The Encoding Standard's UTF-8 decoder (replacement mode, BOM kept): each maximal invalid subpart is one U+FFFD.
+utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> string {
+	out := strings.allocator_builder_make(allocator, len(b))
+	i := 0
+	for i < len(b) {
+		c := b[i]
+		if c < 0x80 { strings.allocator_builder_append_byte(&out, c); i += 1; continue }
+		need := 0
+		lower, upper := u8(0x80), u8(0xBF)
+		cp: rune
+		switch c {
+		case 0xC2 ..= 0xDF: need, cp = 1, rune(c & 0x1F)
+		case 0xE0 ..= 0xEF:
+			need, cp = 2, rune(c & 0x0F)
+			if c == 0xE0 { lower = 0xA0 }
+			if c == 0xED { upper = 0x9F }
+		case 0xF0 ..= 0xF4:
+			need, cp = 3, rune(c & 0x07)
+			if c == 0xF0 { lower = 0x90 }
+			if c == 0xF4 { upper = 0x8F }
+		case:
+			strings.allocator_builder_append_rune(&out, u32(0xFFFD)); i += 1; continue
+		}
+		j := i + 1
+		ok := true
+		for _ in 0 ..< need {
+			if j >= len(b) || b[j] < lower || b[j] > upper { ok = false; break }
+			cp = cp << 6 | rune(b[j] & 0x3F)
+			j += 1
+			lower, upper = 0x80, 0xBF
+		}
+		if !ok { strings.allocator_builder_append_rune(&out, u32(0xFFFD)); i = j; continue }
+		strings.allocator_builder_append_rune(&out, u32(cp))
+		i = j
+	}
+	return strings.allocator_builder_to_string(&out)
+}
+
+// application/x-www-form-urlencoded serializing: only ASCII alphanumerics and *-._ stay as they are, space is '+'.
+params_serialize :: proc(sp: Search_Params, allocator: Allocator = context.allocator) -> string {
+	b := strings.allocator_builder_make(allocator)
+	for p, i in collections.array_alloc_slice(&sp.list) {
+		if i > 0 { strings.allocator_builder_append_byte(&b, '&') }
+		percent_encode(&b, p.name, FORM_KEEP, space_plus = true)
+		strings.allocator_builder_append_byte(&b, '=')
+		percent_encode(&b, p.value, FORM_KEEP, space_plus = true)
+	}
+	return strings.allocator_builder_to_string(&b)
+}
+
+params_append :: proc(sp: ^Search_Params, name, value: string) {
+	if sp.allocator.procedure == nil { sp.allocator = context.allocator }
+	collections.array_alloc_append(&sp.list, Search_Param{strings.clone_or_empty(sp.allocator, name), strings.clone_or_empty(sp.allocator, value)})
+}
+
+// delete(name) or delete(name, value): every matching pair. Returns how many were removed.
+params_delete :: proc(sp: ^Search_Params, name: string, value: string = "", match_value: bool = false) -> int {
+	w, removed := 0, 0
+	for p in collections.array_alloc_slice(&sp.list) {
+		if p.name == name && (!match_value || p.value == value) {
+			memory.allocator_free_string(sp.allocator, p.name); memory.allocator_free_string(sp.allocator, p.value)
+			removed += 1
+			continue
+		}
+		sp.list.data[w] = p
+		w += 1
+	}
+	_ = collections.array_alloc_resize(&sp.list, w)
+	return removed
+}
+
+params_get :: proc(sp: Search_Params, name: string) -> (string, bool) {
+	for p in collections.array_alloc_slice(&sp.list) { if p.name == name { return p.value, true } }
+	return "", false
+}
+
+// The n-th value of `name` (getAll, one at a time).
+params_get_nth :: proc(sp: Search_Params, name: string, n: int) -> (string, bool) {
+	k := 0
+	for p in collections.array_alloc_slice(&sp.list) {
+		if p.name != name { continue }
+		if k == n { return p.value, true }
+		k += 1
+	}
+	return "", false
+}
+
+params_count :: proc(sp: Search_Params, name: string) -> int {
+	k := 0
+	for p in collections.array_alloc_slice(&sp.list) { if p.name == name { k += 1 } }
+	return k
+}
+
+params_has :: proc(sp: Search_Params, name: string, value: string = "", match_value: bool = false) -> bool {
+	for p in collections.array_alloc_slice(&sp.list) { if p.name == name && (!match_value || p.value == value) { return true } }
+	return false
+}
+
+// set(name, value): the first pair named `name` gets the value, the others are removed; appended when there is none.
+params_set :: proc(sp: ^Search_Params, name, value: string) {
+	found := false
+	w := 0
+	for p in collections.array_alloc_slice(&sp.list) {
+		if p.name == name {
+			if found { memory.allocator_free_string(sp.allocator, p.name); memory.allocator_free_string(sp.allocator, p.value); continue }
+			found = true
+			q := p
+			memory.allocator_free_string(sp.allocator, q.value)
+			q.value = strings.clone_or_empty(sp.allocator, value)
+			sp.list.data[w] = q
+			w += 1
+			continue
+		}
+		sp.list.data[w] = p
+		w += 1
+	}
+	_ = collections.array_alloc_resize(&sp.list, w)
+	if !found { params_append(sp, name, value) }
+}
+
+// Stable sort by name, comparing UTF-16 code units as the standard requires (so U+10000 sorts before U+E000).
+params_sort :: proc(sp: ^Search_Params) {
+	slice.stable_sort_by(collections.array_alloc_slice(&sp.list), proc(a, b: Search_Param) -> bool { return utf16_less(a.name, b.name) })
+}
+
+// a < b in UTF-16 code unit order.
+utf16_less :: proc(a, b: string) -> bool {
+	ua, ub := a, b
+	ia, ib := 0, 0
+	pend_a, pend_b: u16   // second unit of a surrogate pair, 0 = none
+	for {
+		ca, ok_a := next_unit(ua, &ia, &pend_a)
+		cb, ok_b := next_unit(ub, &ib, &pend_b)
+		if !ok_a || !ok_b { return !ok_a && ok_b }
+		if ca != cb { return ca < cb }
+	}
+}
+
+@(private)
+next_unit :: proc(s: string, i: ^int, pending: ^u16) -> (u16, bool) {
+	if pending^ != 0 { u := pending^; pending^ = 0; return u, true }
+	if i^ >= len(s) { return 0, false }
+	r, w := decode_rune_at(s, i^)
+	i^ += w
+	if r >= 0x10000 {
+		v := u32(r) - 0x10000
+		pending^ = u16(0xDC00 + (v & 0x3FF))
+		return u16(0xD800 + (v >> 10)), true
+	}
+	return u16(r), true
+}
+
+@(private)
+decode_rune_at :: proc(s: string, i: int) -> (rune, int) {
+	r, w := utf8.decode_rune_in_string(s[i:])
+	return r, max(w, 1)
+}

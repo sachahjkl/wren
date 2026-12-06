@@ -1,0 +1,548 @@
+// `wrentool replay`: a load that can be measured to the percent. `record` keeps what a site served for one load, on a throwaway profile, in build/replay/<site>;
+// `run` serves those bytes from this process (tools/testserver/replay.go) to a Wren whose page has a seeded random and a clock of its own (base/test_world.odin), arm
+// after arm, the order turning, and says per load what docs/testing.md lists. Nothing of the machine is touched: every name reaches the server through network.hosts,
+// its certificates through network.tls.extra_ca_file, and network.loopback_only keeps a load from leaving the machine.
+#module capture
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+#import "std:sync"
+thread :: #import "std:threads"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:remote/api"
+#import "wb:testserver"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/bench"
+#import "wb:tools/wrentool/measure"
+#import "std:collections"
+#import "std:memory"
+#import "base:target"
+#import "base:intrinsics"
+#import "std:sys/linux"
+
+REPLAY_FLAGS :: "-Urls= -Sites= -Dir= -Exe= -Arms= -ArmPref= -ListArms= -Runs= -Warmup= -Pref= -Lists= -NoLists -Seed= -Out= -NoFrames -Loaded -Second"
+REPLAY_DIR :: "build/replay"
+// The lists a user has (`replay lists`), under -Dir: every arm loads with them unless -NoLists or -ListArms says otherwise. Without them a measure
+// optimizes work most users never run (round 56: three quarters of theverge.com's script).
+REPLAY_LISTS_DIR :: "lists"
+REPLAY_WORLD_FILE :: "world.txt"   // "<seed>,<unix ms>\n<url>\n"
+REPLAY_SEED :: 51
+REPLAY_RUNS :: 7
+REPLAY_WARMUP :: 1
+// What a load may take to reach its load event, and after it to settle: past that it says it did not.
+REPLAY_LOAD_LIMIT :: 60 * time.Second
+REPLAY_SETTLE_LIMIT :: 20 * time.Second
+// What a recording keeps listening for once the thread has settled: what a page asks for a moment later is replayed then too.
+REPLAY_RECORD_TAIL :: 10 * time.Second
+// How often the window thread's counter is read, from outside it: the system's sleep rounds this up to its tick.
+REPLAY_SAMPLE_EVERY :: 5 * time.Millisecond
+REPLAY_SETTLE_LOOK_EVERY :: 100 * time.Millisecond
+// No tool holds a lock, and agents and test runs share this machine: a load starts when at most REPLAY_QUIET_SHARE of the processors are at work, and one during which others took
+// more than REPLAY_OTHERS_MOST of them is said, dropped and made again, at most REPLAY_RETRIES times. A loaded machine took a load of theverge.com from 3.5 s to 11.
+// -Loaded measures all the same, every load with its `others`: for a machine that does not go quiet, and a floor that says so.
+REPLAY_QUIET_SHARE :: 0.20
+REPLAY_QUIET_LIMIT :: 5 * time.Minute
+REPLAY_QUIET_LOOK :: time.Second
+REPLAY_OTHERS_MOST :: 0.35
+REPLAY_RETRIES :: 5
+// The frames: scaled to this share of the viewport (1280 x 800 less the shell: about 160 by 90 cells), as many as a load can draw.
+REPLAY_FRAME_SCALE :: 0.125
+REPLAY_FRAMES_MOST :: 1500
+// `lists`: how long the fetch and the compile of the lists may take, and how long the folder stays quiet before they are taken as done.
+REPLAY_LISTS_LIMIT :: 5 * time.Minute
+REPLAY_LISTS_LOOK_EVERY :: time.Second
+REPLAY_LISTS_QUIET :: 15 * time.Second
+// A load's numbers, one line each in <Out>.
+REPLAY_HEADER :: "site\tarm\trun\tfcp\tready\tsettled\tcpu_settled\tload\tdcl\tcpu_load\tguest\tprocess_cpu\trequests\tfailed\texact\tnear\tunknown\tframes\tmoving\tothers\tpage_clock"
+
+Replay_Load :: struct {
+	fcp, ready, settled, cpu_settled, load, dcl, cpu_load, guest, process_cpu: f64,
+	requests, failed, exact, near, unknown, frames: int,
+	moving, others, page_clock: f64,   // page_clock: performance.now() at the end, against `settled`: how the test world's clock kept up
+}
+
+Replay_Arm :: struct { name, exe, lists: string, prefs: []string }
+
+// The columns a series is summed up on: the first three decide (measure.verdict), the rest are said beside them.
+Replay_Metric :: struct { name: string, of: proc(l: Replay_Load) -> f64 }
+REPLAY_METRICS :: [8]Replay_Metric{
+	{"visually ready", proc(l: Replay_Load) -> f64 { return l.ready }},
+	{"settled", proc(l: Replay_Load) -> f64 { return l.settled }},
+	{"CPU to settled", proc(l: Replay_Load) -> f64 { return l.cpu_settled }},
+	{"FCP", proc(l: Replay_Load) -> f64 { return l.fcp }},
+	{"load", proc(l: Replay_Load) -> f64 { return l.load }},
+	{"DCL", proc(l: Replay_Load) -> f64 { return l.dcl }},
+	{"CPU to load", proc(l: Replay_Load) -> f64 { return l.cpu_load }},
+	{"Guest to load", proc(l: Replay_Load) -> f64 { return l.guest }},
+}
+
+run_replay :: proc(args: []string) -> int {
+	if len(args) == 0 { return replay_usage() }
+	f, ok := tooling.parse_flags(args[1:], REPLAY_FLAGS)
+	if !ok { return EXIT_USAGE }
+	switch args[0] {
+	case "record": return replay_record(f)
+	case "run":    return replay_run(f)
+	case "lists":  return replay_lists(f)
+	}
+	return replay_usage()
+}
+
+@(private = "file")
+replay_usage :: proc() -> int {
+	_ = os.write_standard_error("wrentool replay record -Urls a,b [-Dir d] [-Exe path] [-Seed n]\n")
+	_ = os.write_standard_error("wrentool replay lists [-Dir d] [-Exe path]\n")
+	_ = os.write_standard_error("wrentool replay run -Sites a,b [-Dir d] [-Arms x=path,y=path] [-ArmPref x:a=b,y:c=d] [-Runs n] [-Warmup n] [-Pref a=b] [-Lists folder] [-ListArms x,y | -NoLists] [-Out file] [-NoFrames] [-Loaded] [-Second]\n")
+	return EXIT_USAGE
+}
+
+// The window thread's counter, read from a thread of this program: nothing is asked of the browser.
+@(private = "file")
+Sampler :: struct {
+	reader:  bench.Thread_Reader,
+	started: time.Tick,
+	samples: collections.Array(measure.Sample),
+	lock:    sync.Mutex,
+	stop:    bool,
+	thread:  ^thread.Thread,
+}
+
+@(private = "file")
+sampler_start :: proc(s: ^Sampler, window_thread: int) -> bool {
+	s.reader = bench.thread_reader(window_thread)
+	if !bench.thread_reader_ok(s.reader) { return false }
+	s.started = os.tick_now()
+	s.samples = collections.array_alloc_make(context.allocator, measure.Sample, 0)
+	s.thread = thread.create_and_start_with_data(rawptr(s), proc(data: rawptr) {
+		s := (^Sampler)(data)
+		for !sync.atomic_load(&s.stop) {
+			one := measure.Sample{time.duration_milliseconds(os.tick_since(s.started)), bench.thread_read(s.reader)}
+			sync.mutex_lock(&s.lock)
+			collections.array_alloc_append(&s.samples, one)
+			sync.mutex_unlock(&s.lock)
+			thread.sleep_milliseconds(i64(REPLAY_SAMPLE_EVERY) / 1_000_000)
+		}
+	})
+	return true
+}
+
+@(private = "file")
+sampler_stop :: proc(s: ^Sampler) {
+	sync.atomic_store(&s.stop, true)
+	thread.join(s.thread)
+	thread.destroy(s.thread)
+	bench.thread_reader_close(s.reader)
+	collections.array_alloc_destroy(&s.samples)
+}
+
+// Until the thread has settled after `from_ms`, or the limit: the index of the moment, in the samples as they stand.
+@(private = "file")
+sampler_settled :: proc(s: ^Sampler, from_ms, cycles_per_ms: f64) -> (index: int, ok: bool) {
+	limit := os.tick_now()
+	for os.tick_since(limit) < REPLAY_SETTLE_LIMIT {
+		sync.mutex_lock(&s.lock)
+		index, ok = measure.settled_find(collections.array_alloc_slice(&s.samples), from_ms, cycles_per_ms)
+		sync.mutex_unlock(&s.lock)
+		if ok { return }
+		thread.sleep_milliseconds(i64(REPLAY_SETTLE_LOOK_EVERY) / 1_000_000)
+	}
+	return
+}
+
+@(private = "file")
+cycles_per_ms :: proc() -> f64 {
+	return 1_000_000.0
+}
+
+@(private = "file")
+replay_record :: proc(f: tooling.Flags) -> int {
+	urls := tooling.flag_list(f, "-Urls")
+	if len(urls) == 0 { return replay_usage() }
+	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
+	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
+	seed := tooling.flag_int(f, "-Seed", REPLAY_SEED)
+	rate := cycles_per_ms()
+	for url in urls {
+		site := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(compare_slug(url)))
+		base.remove_tree(site)
+		_ = os.make_directory_all_err(site)
+		start_ms := f64((time.now())._nsec / 1_000_000)
+		world := fmt.printf_alloc(context.temp_allocator, "%d,%.0f", fmt.value(seed), fmt.value(start_ms))
+		profile := fmt.printf_alloc(context.temp_allocator, "%s_profile", fmt.value(site))
+		base.remove_tree(profile)
+		// (no blocker: the recording holds all a page asks for, whatever a list later refuses)
+		prefs := []string{"blocker.enabled=false", "blocker.update.enabled=false", "blocker.welcome_toast=false"}
+		env := []string{fmt.printf_alloc(context.temp_allocator, "%s=%s", fmt.value(base.TEST_WORLD_ENV), fmt.value(world)), fmt.printf_alloc(context.temp_allocator, "WREN_TEST_RECORD=%s", fmt.value(site))}
+		w: bench.Wren
+		if !bench.start(&w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env}) { return 1 }
+		stats, _ := api.stats(&w.session)
+		s: Sampler
+		if !sampler_start(&s, stats.window_thread) { bench.stop(&w); _ = os.write_standard_error("the window thread cannot be read\n"); return 1 }
+		e := api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT)
+		n, _ := api.network(&w.session)
+		_, settled := sampler_settled(&s, n.doc.load, rate)
+		thread.sleep_milliseconds(i64(REPLAY_RECORD_TAIL) / 1_000_000)
+		sampler_stop(&s)
+		bench.stop(&w)
+		base.remove_tree(profile)
+		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(site), fmt.value(REPLAY_WORLD_FILE)), transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "%s\n%s\n", fmt.value(world), fmt.value(url))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %d requests, load %.0f ms%s%s -> %s\n", fmt.value(url), fmt.value(len(n.requests)), fmt.value(n.doc.load), fmt.value(e != .None ? " (no load event)" : ""), fmt.value(settled ? "" : ", did not settle"), fmt.value(site)))
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	return 0
+}
+
+// What a user has some seconds after a first start: the lists on by default, fetched and compiled, kept in <Dir>/lists for `run -Lists`. The newest of the folder's files
+// says when: the compile writes the engine's key after the last list came.
+@(private = "file")
+replay_lists :: proc(f: tooling.Flags) -> int {
+	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/lists_profile", fmt.value(dir))
+	base.remove_tree(profile)
+	defer base.remove_tree(profile)
+	prefs := []string{"blocker.update.enabled=true", "blocker.update.start_delay_s=1", "blocker.welcome_toast=false"}
+	w: bench.Wren
+	if !bench.start(&w, {exe = tooling.flag(f, "-Exe", bench.WREN_EXE), profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs}) { return 1 }
+	key := fmt.printf_alloc(context.temp_allocator, "%s/blocker/cache/engine.key", fmt.value(profile))
+	list_dir := fmt.printf_alloc(context.temp_allocator, "%s/blocker/lists", fmt.value(profile))
+	started := os.tick_now()
+	done := false
+	for !done && os.tick_since(started) < REPLAY_LISTS_LIMIT {
+		thread.sleep_milliseconds(i64(REPLAY_LISTS_LOOK_EVERY) / 1_000_000)
+		lists, _ := os.read_directory_entries_err(context.temp_allocator, list_dir)
+		made, err := os.stat(key, context.temp_allocator)
+		if len(lists) == 0 || err != .None { continue }
+		newest := lists[0].modification_time
+		for l in lists { if time.time_diff(newest, l.modification_time) > 0 { newest = l.modification_time } }
+		// (quiet for a while, and compiled since: a list that comes later starts it again)
+		done = time.time_diff(newest, made.modification_time) > 0 && time.time_diff(made.modification_time, time.now()) > REPLAY_LISTS_QUIET
+	}
+	bench.stop(&w)
+	if !done { _ = os.write_standard_error("the lists did not come\n"); return 1 }
+	out := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(REPLAY_LISTS_DIR))
+	base.remove_tree(out)
+	if err := copy_keeping_times(out, fmt.printf_alloc(context.temp_allocator, "%s/blocker", fmt.value(profile))); err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot copy to %s: %v\n", fmt.value(out), fmt.value(int(err)))); return 1 }
+	lists, _ := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/lists", fmt.value(out)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d lists -> %s\n", fmt.value(len(lists)), fmt.value(out)))
+	return 0
+}
+
+// A profile's folder copied as a user has it, with the times of its files: the blocker's key of its compiled index looks at them first, and a plain
+// copy would make every list look changed (each load would then check the lists' text again, which a user's start does not).
+@(private = "file")
+copy_keeping_times :: proc(dst, src: string) -> os.Error {
+	if err := os.copy_directory_all(dst, src); err != .None { return err }
+	infos, err := os.read_directory_entries_err(context.temp_allocator, src)
+	if err != .None { return err }
+	for fi in infos {
+		to := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dst), fmt.value(fi.name))
+		if fi.type == .Directory {
+			if e := copy_keeping_times(to, fi.fullpath); e != .None { return e }
+		} else if e := (proc(_p: string, _a: time.Time, _m: time.Time) -> os.Error { #if target.OS == .Linux { _cp := strings.clone_to_cstring(context.allocator, _p); defer memory.allocator_free_ptr(context.allocator, (^u8)(rawptr(_cp))); _ts := [2]linux.Time_Specification{{seconds = _a._nsec / 1_000_000_000, nanoseconds = _a._nsec % 1_000_000_000}, {seconds = _m._nsec / 1_000_000_000, nanoseconds = _m._nsec % 1_000_000_000}}; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(to, fi.access_time, fi.modification_time); e != .None {
+			return e
+		}
+	}
+	return .None
+}
+
+// A recording's folder: its world and its address.
+@(private = "file")
+replay_site :: proc(folder: string) -> (world, url: string, ok: bool) {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(folder), fmt.value(REPLAY_WORLD_FILE)))
+	if err != .None { return }
+	lines := strings.split_lines_alloc(context.temp_allocator, string(data))
+	if len(lines) < 2 { return }
+	return lines[0], lines[1], true
+}
+
+@(private = "file")
+replay_arms :: proc(f: tooling.Flags) -> []Replay_Arm {
+	arms := collections.array_alloc_make(context.allocator, Replay_Arm, 0)
+	list := tooling.flag_list(f, "-Arms")
+	for spec in list {
+		eq := strings.index_byte(spec, '=')
+		if eq > 0 { collections.array_alloc_append(&arms, Replay_Arm{name = spec[:eq], exe = spec[eq + 1:]}) }
+	}
+	if arms.count == 0 { collections.array_alloc_append_slice(&arms, []Replay_Arm{Replay_Arm{name = "a", exe = bench.WREN_EXE}, Replay_Arm{name = "b", exe = bench.WREN_EXE}}) }
+	for &arm in collections.array_alloc_slice(&arms) {
+		mine := collections.array_alloc_make(context.allocator, string, 0)
+		for spec in tooling.flag_list(f, "-ArmPref") {
+			if strings.has_prefix(spec, fmt.printf_alloc(context.temp_allocator, "%s:", fmt.value(arm.name))) { collections.array_alloc_append(&mine, spec[len(arm.name) + 1:]) }
+		}
+		arm.prefs = collections.array_alloc_slice(&mine)
+		chosen := tooling.flag_list(f, "-ListArms")
+		if !tooling.flag_has(f, "-NoLists") && (len(chosen) == 0 || slice.contains(chosen, arm.name)) {
+			arm.lists = tooling.flag(f, "-Lists", fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(tooling.flag(f, "-Dir", REPLAY_DIR)), fmt.value(REPLAY_LISTS_DIR)))
+		}
+	}
+	return collections.array_alloc_slice(&arms)
+}
+
+// The lists as the arm's own build keeps them: one start of the arm on a copy of the folder, up to a load (the requests wait for the engine of the lists,
+// so it is in force and its compiled index is written by then), kept for its loads. A user's profile has the index its own browser compiled: a folder made by
+// another build would be compiled again at each start of this one (another index format), which is not what a user pays.
+@(private = "file")
+replay_lists_prepare :: proc(arm: ^Replay_Arm, out_dir, url, world: string, prefs: []string) -> bool {
+	if arm.lists == "" { return true }
+	if !os.path_exists(arm.lists) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no lists in %s: wrentool replay lists, or -NoLists\n", fmt.value(arm.lists))); return false }
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(out_dir))
+	defer base.remove_tree(profile)
+	w: bench.Wren
+	if !replay_open(&w, arm.exe, profile, world, prefs, arm.lists) { return false }
+	e := api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT)
+	bench.stop(&w)
+	if e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: the load that compiles the lists did not end\n", fmt.value(arm.name))); return false }
+	own := fmt.printf_alloc(context.allocator, "%s/lists_%s", fmt.value(out_dir), fmt.value(arm.name))
+	base.remove_tree(own)
+	if err := copy_keeping_times(own, fmt.printf_alloc(context.temp_allocator, "%s/blocker", fmt.value(profile))); err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot copy to %s: %v\n", fmt.value(own), fmt.value(int(err)))); return false }
+	arm.lists = own
+	return true
+}
+
+@(private = "file")
+replay_run :: proc(f: tooling.Flags) -> int {
+	sites := tooling.flag_list(f, "-Sites")
+	if len(sites) == 0 { return replay_usage() }
+	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
+	arms := replay_arms(f)
+	runs := tooling.flag_int(f, "-Runs", REPLAY_RUNS)
+	warmup := tooling.flag_int(f, "-Warmup", REPLAY_WARMUP)
+	frames := !tooling.flag_has(f, "-NoFrames")
+	second := tooling.flag_has(f, "-Second")
+	rate := cycles_per_ms()
+	if _, why := testserver.start(); why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(why))); return 1 }
+	out_dir, _ := os.path_abs(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/out", fmt.value(dir)))
+	_ = os.make_directory_all_err(out_dir)
+	ca := fmt.printf_alloc(context.allocator, "%s/testca.pem", fmt.value(out_dir))
+	if !os.write_entire_file(ca, transmute([]u8)testserver.ca_pem(context.temp_allocator)) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write %s\n", fmt.value(ca))); return 1 }
+	table := strings.allocator_builder_make(context.allocator)
+	fmt.printf_builder(&table, "%v\n", fmt.value(REPLAY_HEADER))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(REPLAY_HEADER)))
+	summary := strings.allocator_builder_make(context.allocator)
+	lists_ready := false
+	for spec in sites {
+		folder := fmt.printf_alloc(context.allocator, "%s/%s", fmt.value(dir), fmt.value(compare_slug(spec)))
+		abs_folder, _ := os.path_abs(context.allocator, folder)
+		world, url, ok := replay_site(folder)
+		if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s holds no recording (wrentool replay record -Urls ...)\n", fmt.value(folder))); return 1 }
+		world, url = strings.clone_or_empty(context.allocator, world), strings.clone_or_empty(context.allocator, url)
+		port, why := testserver.replay_start(abs_folder)
+		if port == 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(why))); return 1 }
+		common := collections.array_alloc_make(context.allocator, string, 0)
+		collections.array_alloc_append_slice(&common, []string{fmt.printf_alloc(context.allocator, "network.hosts=*=127.0.0.1:%d", fmt.value(port)), fmt.printf_alloc(context.allocator, "network.tls.extra_ca_file=%s", fmt.value(ca)), "network.loopback_only=true", "network.http3.enabled=false", "network.proxy.mode=none", "blocker.update.enabled=false", "blocker.welcome_toast=false"})
+		for p in tooling.flag_list(f, "-Pref") { collections.array_alloc_append(&common, p) }
+		if !lists_ready {
+			for &arm in arms { if !replay_lists_prepare(&arm, out_dir, url, world, collections.array_alloc_slice(&common)) { return 1 } }
+			lists_ready = true
+		}
+		results := memory.allocator_make_slice(context.allocator, collections.Array(Replay_Load), len(arms))
+		for run in -warmup ..< runs {
+			for i in 0 ..< len(arms) {
+				// (the order turns: what the machine does in the first half of a pair falls on each arm in turn)
+				at := (i + max(run, 0)) % len(arms)
+				arm := arms[at]
+				prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
+				collections.array_alloc_append_slice(&prefs, collections.array_alloc_slice(&common))
+				collections.array_alloc_append_slice(&prefs, arm.prefs)
+				l, loaded := replay_watched(arm, out_dir, url, world, collections.array_alloc_slice(&prefs), rate, spec, tooling.flag_has(f, "-Loaded"), second)
+				if !loaded { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s %s run %d: no load\n", fmt.value(spec), fmt.value(arm.name), fmt.value(run))); continue }
+				if frames { replay_frames(&l, arm.exe, out_dir, url, world, collections.array_alloc_slice(&prefs), arm.lists, second) }
+				line := fmt.printf_alloc(context.temp_allocator, "%s\t%s\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%.3f\t%.0f", fmt.value(spec), fmt.value(arm.name), fmt.value(run), fmt.value(l.fcp), fmt.value(l.ready), fmt.value(l.settled), fmt.value(l.cpu_settled), fmt.value(l.load), fmt.value(l.dcl), fmt.value(l.cpu_load), fmt.value(l.guest), fmt.value(l.process_cpu), fmt.value(l.requests), fmt.value(l.failed), fmt.value(l.exact), fmt.value(l.near), fmt.value(l.unknown), fmt.value(l.frames), fmt.value(l.moving), fmt.value(l.others), fmt.value(l.page_clock))
+				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(line)))
+				if run >= 0 {
+					fmt.printf_builder(&table, "%v\n", fmt.value(line))
+					collections.array_alloc_append(&results[at], l)
+				}
+				memory.allocator_free_all(context.temp_allocator)
+			}
+		}
+		replay_summary(&summary, spec, arms, results)
+	}
+	_ = os.write_standard_output(strings.allocator_builder_to_string(&summary))
+	if out := tooling.flag(f, "-Out"); out != "" {
+		_ = os.write_entire_file(out, transmute([]u8)(strings.allocator_builder_to_string(&table)))
+		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s.summary.txt", fmt.value(out)), transmute([]u8)(strings.allocator_builder_to_string(&summary)))
+	}
+	return 0
+}
+
+// A Wren of its own for one load, on a profile with nothing in it but the lists it is given. With `second`, the load to measure is its second one: the
+// site was loaded once and left for about:blank, so that what a start costs (the engine of the lists, the first realm) is behind it and the HTTP cache has the site.
+@(private = "file")
+replay_open :: proc(w: ^bench.Wren, exe, profile, world: string, prefs: []string, lists: string, url: string = "", second: bool = false) -> bool {
+	base.remove_tree(profile)
+	if lists != "" {
+		_ = os.make_directory_all_err(profile)
+		if err := copy_keeping_times(fmt.printf_alloc(context.temp_allocator, "%s/blocker", fmt.value(profile)), lists); err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot copy %s: %v\n", fmt.value(lists), fmt.value(int(err)))); return false }
+	}
+	testserver.replay_rewind()
+	env := []string{fmt.printf_alloc(context.temp_allocator, "%s=%s", fmt.value(base.TEST_WORLD_ENV), fmt.value(world))}
+	if !bench.start(w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env}) { return false }
+	if !second { return true }
+	if api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT) != .None || api.navigate(&w.session, "about:blank", .Load, REPLAY_LOAD_LIMIT) != .None {
+		_ = os.write_standard_error("the first load of a -Second did not end\n")
+		bench.stop(w)
+		return false
+	}
+	testserver.replay_rewind()
+	return true
+}
+
+// The load that is measured: nothing watches it but the sampler, which asks nothing of the browser.
+@(private = "file")
+replay_load :: proc(exe, out_dir, url, world: string, prefs: []string, lists: string, rate: f64, site: string, second: bool) -> (l: Replay_Load, ok: bool) {
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(out_dir))
+	defer base.remove_tree(profile)
+	w: bench.Wren
+	if !replay_open(&w, exe, profile, world, prefs, lists, url, second) { return }
+	defer bench.stop(&w)
+	session := &w.session
+	before, _ := api.stats(session)
+	s: Sampler
+	if !sampler_start(&s, before.window_thread) { _ = os.write_standard_error("the window thread cannot be read\n"); return }
+	defer sampler_stop(&s)
+	if api.navigate(session, url, .Load, REPLAY_LOAD_LIMIT) != .None { return }
+	n, e := api.network(session)
+	if e != .None { return }
+	index, settled := sampler_settled(&s, n.doc.load, rate)
+	if settled {
+		sync.mutex_lock(&s.lock)
+		l.settled = s.samples.data[index].ms
+		l.cpu_settled = f64(s.samples.data[index].cycles - s.samples.data[0].cycles) / rate
+		sync.mutex_unlock(&s.lock)
+	}
+	n, _ = api.network(session)
+	samples_dump(&s, out_dir, site, rate)
+	after, _ := api.stats(session)
+	l.page_clock, _ = api.eval_f64(session, "performance.now()")
+	l.fcp, l.load, l.dcl = n.doc.contentful, n.doc.load, n.doc.dcl
+	l.cpu_load, l.guest = n.doc.load_cycles / rate, n.doc.load_guest
+	l.process_cpu = after.cpu_time_ms - before.cpu_time_ms
+	for q in n.requests {
+		l.requests += 1
+		if q.failed { l.failed += 1 }
+	}
+	exact, near, unknown, missed := testserver.replay_counts(context.temp_allocator)
+	l.exact, l.near, l.unknown = exact, near, unknown
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/missed_%s.txt", fmt.value(out_dir), fmt.value(compare_slug(site))), transmute([]u8)missed)
+	return l, true
+}
+
+// The same load again with its frames kept, for as long as the measured one took to settle. Apart: a copy of each frame costs the window thread about a ms, which would
+// show in its CPU and, on a page that draws all the time, keep it from ever looking idle.
+@(private = "file")
+replay_frames :: proc(l: ^Replay_Load, exe, out_dir, url, world: string, prefs: []string, lists: string, second: bool) {
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(out_dir))
+	defer base.remove_tree(profile)
+	w: bench.Wren
+	if !replay_open(&w, exe, profile, world, prefs, lists, url, second) { return }
+	defer bench.stop(&w)
+	session := &w.session
+	if api.timeline_start(session, REPLAY_FRAME_SCALE, REPLAY_FRAMES_MOST, page = true) != .None { return }
+	started := os.tick_now()
+	if api.navigate(session, url, .Load, REPLAY_LOAD_LIMIT) != .None { return }
+	until := time.Duration(max(l.settled, l.load)) * time.Millisecond
+	if left := until - os.tick_since(started); left > 0 { thread.sleep_milliseconds(i64(left) / 1_000_000) }
+	file := fmt.printf_alloc(context.temp_allocator, "%s/frames.bin", fmt.value(out_dir))
+	defer os.remove(file)
+	if api.timeline_frames(session, file) != .None { return }
+	list := read_frames(file)
+	l.frames = len(list)
+	l.ready, l.moving = measure.visual_ready(list, l.load)
+}
+
+// What control_timeline_frames wrote. (The timeline drops a frame of another size only by never making one: the page rectangle is fixed for a load.)
+@(private = "file")
+read_frames :: proc(file: string) -> []measure.Frame {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	if err != .None { return nil }
+	out := collections.array_alloc_make(context.temp_allocator, measure.Frame, 0)
+	HEAD :: size_of(f64) + 2 * size_of(i32)
+	for at := 0; at + HEAD <= len(data); {
+		ms := (^f64)(&data[at])^
+		size := (^[2]i32)(&data[at + size_of(f64)])^
+		bytes := int(size.x) * int(size.y) * 4
+		at += HEAD
+		if at + bytes > len(data) { break }
+		collections.array_alloc_append(&out, measure.Frame{ms, data[at:at + bytes]})
+		at += bytes
+	}
+	return collections.array_alloc_slice(&out)
+}
+
+@(private = "file")
+replay_summary :: proc(b: ^strings.Allocator_Builder, site: string, arms: []Replay_Arm, results: []collections.Array(Replay_Load)) {
+	of :: proc(loads: []Replay_Load, m: Replay_Metric) -> measure.Spread {
+		v := memory.allocator_make_slice(context.temp_allocator, f64, len(loads))
+		for l, i in loads { v[i] = m.of(l) }
+		return measure.spread(v)
+	}
+	fmt.printf_builder(b, "%s (median, range; floor: %% of the median, measure.noise_floor between the first two arms)\n", fmt.value(site))
+	metrics := REPLAY_METRICS
+	for m in metrics {
+		fmt.printf_builder(b, "  %-15s", fmt.value(m.name))
+		for arm, i in arms {
+			s := of(collections.array_alloc_slice(&results[i]), m)
+			fmt.printf_builder(b, "  %s %.0f (%.0f-%.0f)", fmt.value(arm.name), fmt.value(s.median), fmt.value(s.least), fmt.value(s.most))
+		}
+		if len(arms) >= 2 {
+			a, c := of(collections.array_alloc_slice(&results[0]), m), of(collections.array_alloc_slice(&results[1]), m)
+			fmt.printf_builder(b, "  medians %+.1f %%  floor %.1f %%", fmt.value(a.median > 0 ? 100 * (c.median - a.median) / a.median : 0), fmt.value(measure.noise_floor(a, c)))
+		}
+		fmt.printf_builder(b, "\n")
+	}
+	if len(arms) >= 2 {
+		a, c := collections.array_alloc_slice(&results[0]), collections.array_alloc_slice(&results[1])
+		v := measure.verdict(of(a, metrics[0]), of(c, metrics[0]), of(a, metrics[1]), of(c, metrics[1]), of(a, metrics[2]), of(c, metrics[2]))
+		fmt.printf_builder(b, "  %s against %s: %d\n", fmt.value(arms[1].name), fmt.value(arms[0].name), fmt.value(int(v)))
+	}
+}
+
+
+// The last load's counter, as a curve: `settled` is read from it.
+@(private = "file")
+samples_dump :: proc(s: ^Sampler, out_dir, site: string, rate: f64) {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	sync.mutex_lock(&s.lock)
+	for x in collections.array_alloc_slice(&s.samples) { fmt.printf_builder(&b, "%.1f\t%.3f\n", fmt.value(x.ms), fmt.value(f64(x.cycles - s.samples.data[0].cycles) / rate)) }
+	sync.mutex_unlock(&s.lock)
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/samples_%s.tsv", fmt.value(out_dir), fmt.value(compare_slug(site))), transmute([]u8)(strings.allocator_builder_to_string(&b)))
+}
+
+@(private = "file")
+machine_share :: proc(busy0, total0, busy1, total1: i64) -> f64 { return f64(busy1 - busy0) / f64(max(total1 - total0, 1)) }
+
+// Until the machine is quiet, or the limit: a measure goes on then, with its `others` column to say so.
+@(private = "file")
+replay_wait_quiet :: proc() {
+	started := os.tick_now()
+	for os.tick_since(started) < REPLAY_QUIET_LIMIT {
+		busy0, total0 := bench.machine_times()
+		thread.sleep_milliseconds(i64(REPLAY_QUIET_LOOK) / 1_000_000)
+		busy1, total1 := bench.machine_times()
+		if machine_share(busy0, total0, busy1, total1) <= REPLAY_QUIET_SHARE { return }
+	}
+	_ = os.write_standard_error("the machine did not go quiet\n")
+}
+
+// The measured load, made again when others took the machine during it.
+@(private = "file")
+replay_watched :: proc(arm: Replay_Arm, out_dir, url, world: string, prefs: []string, rate: f64, site: string, loaded, second: bool) -> (l: Replay_Load, ok: bool) {
+	for try in 0 ..= REPLAY_RETRIES {
+		if !loaded { replay_wait_quiet() }
+		busy0, total0 := bench.machine_times()
+		l, ok = replay_load(arm.exe, out_dir, url, world, prefs, arm.lists, rate, site, second)
+		busy1, total1 := bench.machine_times()
+		// (a tick of the system is 100 ns: process_cpu is in ms)
+		own := l.process_cpu * 10_000 / f64(max(total1 - total0, 1))
+		l.others = max(machine_share(busy0, total0, busy1, total1) - own, 0)
+		if !ok || loaded || l.others <= REPLAY_OTHERS_MOST { return }
+		ok = false
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s %s: others took %.0f %% of the machine, try %d\n", fmt.value(site), fmt.value(arm.name), fmt.value(100 * l.others), fmt.value(try)))
+	}
+	return
+}

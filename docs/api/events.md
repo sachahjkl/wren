@@ -27,9 +27,9 @@ addEventListener options.
 
 | member | bit | |
 |---|---:|---|
-| `Capture` | 0 | Run in the capture phase. |%!(EXTRA false)
-| `Once` | 1 | Remove the listener after its first call. |%!(EXTRA false)
-| `Passive` | 2 | The listener will not call preventDefault. |%!(EXTRA false)
+| `Capture` | 0 | Run in the capture phase. |
+| `Once` | 1 | Remove the listener after its first call. |
+| `Passive` | 2 | The listener will not call preventDefault. |
 
 ### flags `EventInit` : u32
 
@@ -37,10 +37,10 @@ What dispatchEvent creates.
 
 | member | bit | |
 |---|---:|---|
-| `Bubbles` | 0 |  |%!(EXTRA false)
-| `Cancelable` | 1 |  |%!(EXTRA false)
-| `Composed` | 2 | The event crosses shadow roots: its path goes on to the hosts (targets retargeted). |%!(EXTRA false)
-| `Activation` | 3 | A MouseEvent: a click runs the activation behaviour of what it targets (DOM dispatch's activation target: a check box toggles, a label clicks its control, a link is followed). |%!(EXTRA true)
+| `Bubbles` | 0 |  |
+| `Cancelable` | 1 |  |
+| `Composed` | 2 | The event crosses shadow roots: its path goes on to the hosts (targets retargeted). |
+| `Activation` | 3 | A MouseEvent: a click runs the activation behaviour of what it targets (DOM dispatch's activation target: a check box toggles, a label clicks its control, a link is followed). |
 
 ### callback `EventListener`
 
@@ -56,36 +56,36 @@ The numeric details of a UI event.
 
 | field | type | |
 |---|---|---|
-| `client_x` | `f64` | clientX / clientY (CSS px, viewport) |%!(EXTRA false)
-| `client_y` | `f64` |  |%!(EXTRA false)
-| `screen_x` | `f64` | screenX / screenY |%!(EXTRA false)
-| `screen_y` | `f64` |  |%!(EXTRA false)
-| `page_x` | `f64` | pageX / pageY (the document's scroll offsets added) |%!(EXTRA false)
-| `page_y` | `f64` |  |%!(EXTRA false)
-| `offset_x` | `f64` | offsetX / offsetY (from the target's padding edge) |%!(EXTRA false)
-| `offset_y` | `f64` |  |%!(EXTRA false)
-| `delta_x` | `f64` | deltaX / deltaY / deltaZ (WheelEvent) |%!(EXTRA false)
-| `delta_y` | `f64` |  |%!(EXTRA false)
-| `delta_z` | `f64` |  |%!(EXTRA false)
-| `related` | `u64` | relatedTarget (a node), 0 = null |%!(EXTRA false)
-| `mods` | `u32` | modifier bits: 1 ctrl, 2 shift, 4 alt, 8 meta |%!(EXTRA false)
-| `button` | `i32` | MouseEvent.button |%!(EXTRA false)
-| `buttons` | `u32` | MouseEvent.buttons |%!(EXTRA false)
-| `detail` | `i32` | UIEvent.detail |%!(EXTRA false)
-| `key_code` | `u32` | KeyboardEvent.keyCode (and which, charCode for keypress) |%!(EXTRA false)
-| `location` | `u32` | KeyboardEvent.location |%!(EXTRA false)
-| `repeat` | `u32` | KeyboardEvent.repeat |%!(EXTRA false)
-| `delta_mode` | `u32` | WheelEvent.deltaMode |%!(EXTRA false)
-| `pointer_id` | `i32` | PointerEvent.pointerId (1 for the mouse) |%!(EXTRA false)
-| `pointer_type` | `u32` | PointerEvent.pointerType: 0 mouse, 1 pen, 2 touch |%!(EXTRA false)
-| `is_primary` | `u32` | PointerEvent.isPrimary |%!(EXTRA false)
-| `pressure` | `f64` | PointerEvent.pressure, tangentialPressure |%!(EXTRA false)
-| `tangential_pressure` | `f64` |  |%!(EXTRA false)
-| `width` | `f64` | PointerEvent.width / height (CSS px) |%!(EXTRA false)
-| `height` | `f64` |  |%!(EXTRA false)
-| `tilt_x` | `f64` | PointerEvent.tiltX / tiltY / twist (degrees) |%!(EXTRA false)
-| `tilt_y` | `f64` |  |%!(EXTRA false)
-| `twist` | `f64` |  |%!(EXTRA false)
+| `client_x` | `f64` | clientX / clientY (CSS px, viewport) |
+| `client_y` | `f64` |  |
+| `screen_x` | `f64` | screenX / screenY |
+| `screen_y` | `f64` |  |
+| `page_x` | `f64` | pageX / pageY (the document's scroll offsets added) |
+| `page_y` | `f64` |  |
+| `offset_x` | `f64` | offsetX / offsetY (from the target's padding edge) |
+| `offset_y` | `f64` |  |
+| `delta_x` | `f64` | deltaX / deltaY / deltaZ (WheelEvent) |
+| `delta_y` | `f64` |  |
+| `delta_z` | `f64` |  |
+| `related` | `u64` | relatedTarget (a node), 0 = null |
+| `mods` | `u32` | modifier bits: 1 ctrl, 2 shift, 4 alt, 8 meta |
+| `button` | `i32` | MouseEvent.button |
+| `buttons` | `u32` | MouseEvent.buttons |
+| `detail` | `i32` | UIEvent.detail |
+| `key_code` | `u32` | KeyboardEvent.keyCode (and which, charCode for keypress) |
+| `location` | `u32` | KeyboardEvent.location |
+| `repeat` | `u32` | KeyboardEvent.repeat |
+| `delta_mode` | `u32` | WheelEvent.deltaMode |
+| `pointer_id` | `i32` | PointerEvent.pointerId (1 for the mouse) |
+| `pointer_type` | `u32` | PointerEvent.pointerType: 0 mouse, 1 pen, 2 touch |
+| `is_primary` | `u32` | PointerEvent.isPrimary |
+| `pressure` | `f64` | PointerEvent.pressure, tangentialPressure |
+| `tangential_pressure` | `f64` |  |
+| `width` | `f64` | PointerEvent.width / height (CSS px) |
+| `height` | `f64` |  |
+| `tilt_x` | `f64` | PointerEvent.tiltX / tiltY / twist (degrees) |
+| `tilt_y` | `f64` |  |
+| `twist` | `f64` |  |
 
 ### struct `TouchPoint`
 
@@ -93,18 +93,18 @@ A Touch of a TouchEvent.
 
 | field | type | |
 |---|---|---|
-| `identifier` | `i32` |  |%!(EXTRA false)
-| `target` | `u64` | the element the touch started on |%!(EXTRA false)
-| `client_x` | `f64` |  |%!(EXTRA false)
-| `client_y` | `f64` |  |%!(EXTRA false)
-| `screen_x` | `f64` |  |%!(EXTRA false)
-| `screen_y` | `f64` |  |%!(EXTRA false)
-| `page_x` | `f64` |  |%!(EXTRA false)
-| `page_y` | `f64` |  |%!(EXTRA false)
-| `radius_x` | `f64` |  |%!(EXTRA false)
-| `radius_y` | `f64` |  |%!(EXTRA false)
-| `rotation_angle` | `f64` |  |%!(EXTRA false)
-| `force` | `f64` |  |%!(EXTRA false)
+| `identifier` | `i32` |  |
+| `target` | `u64` | the element the touch started on |
+| `client_x` | `f64` |  |
+| `client_y` | `f64` |  |
+| `screen_x` | `f64` |  |
+| `screen_y` | `f64` |  |
+| `page_x` | `f64` |  |
+| `page_y` | `f64` |  |
+| `radius_x` | `f64` |  |
+| `radius_y` | `f64` |  |
+| `rotation_angle` | `f64` |  |
+| `force` | `f64` |  |
 
 ### enum `TouchListKind` : i32
 
@@ -112,9 +112,9 @@ The lists of a TouchEvent.
 
 | member | value | |
 |---|---:|---|
-| `Touches` | 0 |  |%!(EXTRA false)
-| `Target_Touches` | 1 |  |%!(EXTRA false)
-| `Changed_Touches` | 2 |  |%!(EXTRA false)
+| `Touches` | 0 |  |
+| `Target_Touches` | 1 |  |
+| `Changed_Touches` | 2 |  |
 
 ### struct `CoalescedPointer`
 
@@ -122,27 +122,27 @@ A coalesced pointer sample of a pointermove / pointerrawupdate event.
 
 | field | type | |
 |---|---|---|
-| `client_x` | `f64` |  |%!(EXTRA false)
-| `client_y` | `f64` |  |%!(EXTRA false)
-| `screen_x` | `f64` |  |%!(EXTRA false)
-| `screen_y` | `f64` |  |%!(EXTRA false)
-| `page_x` | `f64` |  |%!(EXTRA false)
-| `page_y` | `f64` |  |%!(EXTRA false)
-| `offset_x` | `f64` |  |%!(EXTRA false)
-| `offset_y` | `f64` |  |%!(EXTRA false)
-| `time_stamp` | `f64` |  |%!(EXTRA false)
-| `mods` | `u32` |  |%!(EXTRA false)
-| `buttons` | `u32` |  |%!(EXTRA false)
-| `pointer_id` | `i32` |  |%!(EXTRA false)
-| `pointer_type` | `u32` |  |%!(EXTRA false)
-| `is_primary` | `u32` |  |%!(EXTRA false)
-| `pressure` | `f64` |  |%!(EXTRA false)
-| `tangential_pressure` | `f64` |  |%!(EXTRA false)
-| `width` | `f64` |  |%!(EXTRA false)
-| `height` | `f64` |  |%!(EXTRA false)
-| `tilt_x` | `f64` |  |%!(EXTRA false)
-| `tilt_y` | `f64` |  |%!(EXTRA false)
-| `twist` | `f64` |  |%!(EXTRA false)
+| `client_x` | `f64` |  |
+| `client_y` | `f64` |  |
+| `screen_x` | `f64` |  |
+| `screen_y` | `f64` |  |
+| `page_x` | `f64` |  |
+| `page_y` | `f64` |  |
+| `offset_x` | `f64` |  |
+| `offset_y` | `f64` |  |
+| `time_stamp` | `f64` |  |
+| `mods` | `u32` |  |
+| `buttons` | `u32` |  |
+| `pointer_id` | `i32` |  |
+| `pointer_type` | `u32` |  |
+| `is_primary` | `u32` |  |
+| `pressure` | `f64` |  |
+| `tangential_pressure` | `f64` |  |
+| `width` | `f64` |  |
+| `height` | `f64` |  |
+| `tilt_x` | `f64` |  |
+| `tilt_y` | `f64` |  |
+| `twist` | `f64` |  |
 
 ## Functions
 

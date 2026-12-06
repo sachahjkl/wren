@@ -1,0 +1,78 @@
+#module browser
+
+// The toolkit's shared About modal (gui_toolkit docs/about.md) wired to Wren's identity, licence status, built-in
+// What's new page, and about:wren / about:licenses pages. Clicking any link opens a tab inside Wren rather than asking
+// the operating system for another browser.
+
+fmt :: #import "std:format"
+i18n :: #import "trame:i18n"
+licence :: #import "trame:licence"
+lucide :: #import "trame:lucide"
+#import "trame:ui"
+#import "wb:license"
+#import "wb:wasm"
+#import "std:memory"
+#import "std:os"
+
+WREN_WEBSITE_URL  :: "https://wren.froment.software/"
+WREN_RELEASES_URL :: "https://wren.froment.software/changelog/"
+
+// Opens the About modal on the active window (browser.about, from the main menu or the command palette).
+about_modal_open :: proc(app: ^App) {
+	if ui.building() {
+		ui.menu_close()
+		palette_hide(app)
+	}
+	window_own(app).about_open = true
+	request_frames(app, 2)
+}
+
+@(private)
+about_modal_licence_text :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> string {
+	s := app.licence.status
+	if s.registered {
+		return fmt.printf_alloc(allocator, "%s (%s)", fmt.value(s.licence.name), fmt.value(licence.edition_title(license.WREN, s.licence.edition)))
+	}
+	if !app.licence.read { return i18n.tr("Reading the license…") }
+	return i18n.tr("Beta (unregistered)")
+}
+
+@(private)
+about_modal_diagnostics :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> string {
+	_ = app
+	return fmt.printf_alloc(allocator, "Channel: %s\nBuild: %s\nBuilt: %s\nWasmtime: %s\nJavaScript: Wren (after QuickJS-ng %s)", fmt.value(channel_name()), fmt.value(build_description()), fmt.value(build_date_text()), fmt.value(wasm.WASMTIME_VERSION), fmt.value(QUICKJS_VERSION))
+}
+
+// Metadata for ui.about_modal; pure so tests can check the version and diagnostics strings directly.
+about_modal_info :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> ui.About_Info {
+	links := memory.allocator_make_slice(allocator, ui.About_Link, 2)
+	links[0] = {label = i18n.tr("Build & licenses"), url = WREN_URL, icon = lucide.INFO}
+	links[1] = {label = i18n.tr("Licenses"), url = LICENSES_URL, icon = lucide.SCROLL_TEXT}
+	info := ui.About_Info{
+		name         = APP_NAME,
+		version      = version_long(),
+		licence      = about_modal_licence_text(app, allocator),
+		copyright    = "© 2026 Froment Software",
+		on_whats_new = proc(user: rawptr) {
+			a := (^App)(user)
+			tab_open(a, SETTINGS_WHATS_NEW_URL, origin = .User)
+		},
+		website_url  = WREN_WEBSITE_URL,
+		releases_url = WREN_RELEASES_URL,
+		links        = links,
+		diagnostics  = about_modal_diagnostics(app, allocator),
+		on_link      = proc(u: string, user: rawptr) {
+			a := (^App)(user)
+			tab_open(a, u, origin = .User)
+		},
+		user         = app,
+	}
+	return info
+}
+
+// Renders the About modal on the active window while open.
+about_modal_build :: proc(app: ^App) {
+	own := window_own(app)
+	if !own.about_open { return }
+	ui.about_modal("about", &own.about_open, about_modal_info(app, ui.frame_allocator()))
+}

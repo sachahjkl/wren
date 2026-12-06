@@ -1,0 +1,115 @@
+#module url
+
+// Percent-encoding and decoding of bytes, for the code that builds or reads URLs, query strings and the profile's
+// escaped fields by hand. ASCII alphanumerics always stay as they are; `keep` lists the other bytes that do.
+
+#import "std:strings"
+#import "wb:base"
+#import "std:collections"
+#import "std:os"
+
+UNRESERVED :: "-._~"   // RFC 3986's unreserved punctuation
+FORM_KEEP :: "*-._"    // what application/x-www-form-urlencoded leaves as it is (URL Standard)
+
+percent_encode :: proc(sb: ^strings.Allocator_Builder, s: string, keep: string, space_plus: bool = false) {
+	HEX := "0123456789ABCDEF"
+	kept: [256]bool
+	for c in '0' ..= '9' { kept[c] = true }
+	for c in 'A' ..= 'Z' { kept[c] = true }
+	for c in 'a' ..= 'z' { kept[c] = true }
+	for i in 0 ..< len(keep) { kept[keep[i]] = true }
+	// the runs of bytes kept as they are go in one write each
+	start := 0
+	for i in 0 ..< len(s) {
+		c := s[i]
+		if kept[c] { continue }
+		strings.allocator_builder_append_string(sb, s[start:i])
+		start = i + 1
+		if c == ' ' && space_plus {
+			strings.allocator_builder_append_byte(sb, '+')
+		} else {
+			strings.allocator_builder_append_byte(sb, '%')
+			strings.allocator_builder_append_byte(sb, HEX[c >> 4])
+			strings.allocator_builder_append_byte(sb, HEX[c & 15])
+		}
+	}
+	strings.allocator_builder_append_string(sb, s[start:])
+}
+
+@(private = "file")
+ALPHANUMERIC :: [256]bool{'0' ..= '9' = true, 'A' ..= 'Z' = true, 'a' ..= 'z' = true}
+
+percent_encoded :: proc(s: string, keep: string, space_plus: bool = false, allocator: Allocator = context.temp_allocator) -> string {
+	sb := strings.allocator_builder_make(allocator)
+	percent_encode(&sb, s, keep, space_plus)
+	return strings.allocator_builder_to_string(&sb)
+}
+
+// Every %XX of two hex digits as its byte, '+' as a space when asked; anything else as it is (no UTF-8 check).
+percent_decode :: proc(s: string, plus_as_space: bool = false, allocator: Allocator = context.temp_allocator) -> string {
+	out := collections.array_alloc_make(allocator, u8, len(s))
+	start := 0
+	i := 0
+	for i < len(s) {
+		// the next '%' (or '+'): what is before it is copied in one append
+		if plus_as_space {
+			for i < len(s) && s[i] != '%' && s[i] != '+' { i += 1 }
+		} else {
+			j := strings.index_byte(s[i:], '%')
+			i = j < 0 ? len(s) : i + j
+		}
+		if i == len(s) { break }
+		collections.array_alloc_append_slice(&out, transmute([]u8)(s[start:i]))
+		switch {
+		case s[i] == '+':
+			collections.array_alloc_append(&out, ' ')
+			i += 1
+		case i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
+			collections.array_alloc_append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
+			i += 3
+		case:
+			collections.array_alloc_append(&out, '%')
+			i += 1
+		}
+		start = i
+	}
+	collections.array_alloc_append_slice(&out, transmute([]u8)(s[start:]))
+	return string(collections.array_alloc_slice(&out))
+}
+
+// percent_encode and percent_decode byte by byte: the references percent_test.odin compares them with.
+@(private)
+percent_encode_scalar :: proc(sb: ^strings.Allocator_Builder, s: string, keep: string, space_plus: bool = false) {
+	HEX := "0123456789ABCDEF"
+	for i in 0 ..< len(s) {
+		c := s[i]
+		switch {
+		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.index_byte(keep, c) >= 0:
+			strings.allocator_builder_append_byte(sb, c)
+		case c == ' ' && space_plus:
+			strings.allocator_builder_append_byte(sb, '+')
+		case:
+			strings.allocator_builder_append_byte(sb, '%')
+			strings.allocator_builder_append_byte(sb, HEX[c >> 4])
+			strings.allocator_builder_append_byte(sb, HEX[c & 15])
+		}
+	}
+}
+
+@(private)
+percent_decode_scalar :: proc(s: string, plus_as_space: bool = false, allocator: Allocator = context.temp_allocator) -> string {
+	out := collections.array_alloc_make(allocator, u8, len(s))
+	for i := 0; i < len(s); i += 1 {
+		c := s[i]
+		switch {
+		case c == '+' && plus_as_space:
+			collections.array_alloc_append(&out, ' ')
+		case c == '%' && i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
+			collections.array_alloc_append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
+			i += 2
+		case:
+			collections.array_alloc_append(&out, c)
+		}
+	}
+	return string(collections.array_alloc_slice(&out))
+}

@@ -72,9 +72,9 @@ What a fill or stroke style currently is.
 
 | member | value | |
 |---|---:|---|
-| `Color` | 0 |  |%!(EXTRA false)
-| `Gradient` | 1 |  |%!(EXTRA false)
-| `Pattern` | 2 |  |%!(EXTRA false)
+| `Color` | 0 |  |
+| `Gradient` | 1 |  |
+| `Pattern` | 2 |  |
 
 ## Functions
 

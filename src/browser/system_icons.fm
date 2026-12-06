@@ -1,0 +1,68 @@
+#module browser
+
+// The system's icons of files, as its file manager shows them (gui_toolkit desktop.file_icon: the person's icon theme on
+// Linux, the shell's icon on Windows), as textures: one per icon key (desktop.file_icon_key: two files of one type share
+// it) and size. Asked from a frame; the file is read on the blocking pool, the texture made on the interface thread when
+// it is back, and the frame after shows it. A file the system has no icon for keeps its own drawing (none is asked again).
+
+fmt :: #import "std:format"
+#import "std:strings"
+desktop :: #import "trame:desktop"
+#import "trame:render"
+#import "wb:base"
+#import "wb:host"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+System_Icon :: struct {
+	tex:   render.Texture,   // 0: not there (asked, or none)
+	asked: bool,
+}
+
+System_Icons :: struct {
+	by_key: collections.Map(string, System_Icon),   // "<desktop.file_icon_key>@<px>" (keys owned)
+	jobs:   int,                      // out on the blocking pool
+}
+
+// The texture of the icon of `path` at `px` pixels (0: not yet, or none: the caller draws its own).
+system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> render.Texture {
+	if path == "" || px <= 0 { return 0 }
+	key := fmt.printf_alloc(context.temp_allocator, "%s@%d", fmt.value(desktop.file_icon_key(path, folder, context.temp_allocator)), fmt.value(px))
+	if e, ok := collections.map_alloc_get(&app.sysicons.by_key, key); ok { return e.tex }
+	collections.map_alloc_set(&app.sysicons.by_key, strings.clone_or_empty(base.process_allocator(), key), {asked = true})
+	Job :: struct { app: ^App, key, path: string, folder: bool, px: int, icon: desktop.File_Icon, ok: bool }
+	j := memory.allocator_new(base.process_allocator(), Job)
+	j^ = {app = app, key = strings.clone_or_empty(base.process_allocator(), key), path = strings.clone_or_empty(base.process_allocator(), path), folder = folder, px = px}
+	app.sysicons.jobs += 1
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+		j := (^Job)(data)
+		j.icon, j.ok = desktop.file_icon(j.path, j.folder, j.px, allocator = base.process_allocator())
+		memory.allocator_free_all(context.temp_allocator)
+	}, proc(data: rawptr) {
+		j := (^Job)(data)
+		app := j.app
+		app.sysicons.jobs -= 1
+		if j.ok && j.icon.size.x > 0 && j.icon.size.y > 0 && len(j.icon.rgba) >= j.icon.size.x * j.icon.size.y * 4 {
+			tex := render.create_texture_rgba(&app.r, j.icon.size.x, j.icon.size.y)
+			render.update_texture_rgba(&app.r, tex, 0, 0, j.icon.size.x, j.icon.size.y, j.icon.rgba)
+			if e, ok := collections.map_alloc_get_ptr(&app.sysicons.by_key, j.key); ok { e.tex = tex } else { render.destroy_texture(&app.r, tex) }
+			request_frames(app, 2)
+		}
+		desktop.file_icon_destroy(&j.icon, base.process_allocator())
+		memory.allocator_free_string(base.process_allocator(), j.key); memory.allocator_free_string(base.process_allocator(), j.path)
+		memory.allocator_free_ptr(base.process_allocator(), j)
+	}, j)
+	return 0
+}
+
+// At the end: the jobs out are waited for, the textures go (before the renderer).
+system_icons_destroy :: proc(app: ^App) {
+	for app.sysicons.jobs > 0 { host.blocking_settle(&app.blocking) }
+	for _me0 in app.sysicons.by_key.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value;
+		if e.tex != 0 { render.destroy_texture(&app.r, e.tex) }
+		memory.allocator_free_string(base.process_allocator(), k)
+	}
+	collections.map_alloc_destroy(&app.sysicons.by_key)
+	app.sysicons = {}
+}

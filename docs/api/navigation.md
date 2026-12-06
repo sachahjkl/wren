@@ -19,9 +19,9 @@ submitted without one) and, for a POST form submission, the form and its submitt
 
 | field | type | |
 |---|---|---|
-| `source` | `u64` |  |%!(EXTRA false)
-| `form` | `u64` |  |%!(EXTRA false)
-| `submitter` | `u64` |  |%!(EXTRA false)
+| `source` | `u64` |  |
+| `form` | `u64` |  |
+| `submitter` | `u64` |  |
 
 ## Functions
 

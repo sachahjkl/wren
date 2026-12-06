@@ -1,0 +1,95 @@
+#module fetch
+
+#import "std:strings"
+#import "wb:base"
+#import "wb:http"
+#import "std:collections"
+#import "std:memory"
+
+// CORS-preflight cache (Fetch Standard §4.9): remembers what a server allowed, so a repeated cross-origin request does
+// not pay an OPTIONS round trip each time.
+
+Preflight_Entry :: struct {
+	origin:      string,   // serialized request origin
+	url:         string,   // request URL without fragment
+	credentials: bool,
+	methods:     collections.Array(string),   // allowed methods (case-sensitive); "*" allowed only without credentials
+	headers:     collections.Array(string),   // allowed header names, lower case; "*" only without credentials
+	expires_ms:  i64,
+	used_ms:     i64,
+}
+
+Preflight_Cache :: struct {
+	entries: collections.Array(Preflight_Entry),
+}
+
+preflight_cache_make :: proc() -> Preflight_Cache { return {entries = collections.array_alloc_make(context.allocator, Preflight_Entry, 0)} }
+
+@(private)
+free_entry :: proc(e: ^Preflight_Entry) {
+	memory.allocator_free_string(context.allocator, e.origin); memory.allocator_free_string(context.allocator, e.url)
+	for m in collections.array_alloc_slice(&e.methods) { memory.allocator_free_string(context.allocator, m) }
+	for h in collections.array_alloc_slice(&e.headers) { memory.allocator_free_string(context.allocator, h) }
+	collections.array_alloc_destroy(&e.methods); collections.array_alloc_destroy(&e.headers)
+	e^ = {}
+}
+
+preflight_cache_destroy :: proc(c: ^Preflight_Cache) {
+	for &e in collections.array_alloc_slice(&c.entries) { free_entry(&e) }
+	collections.array_alloc_destroy(&c.entries)
+	c^ = {}
+}
+
+// Forgets every authorisation (`wren ctl reset`); returns how many there were.
+preflight_cache_clear :: proc(c: ^Preflight_Cache) -> int {
+	n := c.entries.count
+	for &e in collections.array_alloc_slice(&c.entries) { free_entry(&e) }
+	collections.array_alloc_clear(&c.entries)
+	return n
+}
+
+// Is this method + set of unsafe header names already authorised?
+preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string, credentials: bool, method: string, unsafe_headers: []string, now: i64) -> bool {
+	for i := c.entries.count - 1; i >= 0; i -= 1 {
+		e := &c.entries.data[i]
+		if e.expires_ms <= now { free_entry(e); collections.array_alloc_ordered_remove(&c.entries, i); continue }
+		if e.origin != origin || e.url != request_url || e.credentials != credentials { continue }
+		method_ok := http.is_safelisted_method(method)
+		for m in collections.array_alloc_slice(&e.methods) { if m == method || (m == "*" && !credentials) { method_ok = true } }
+		if !method_ok { continue }
+		all_headers := true
+		for h in unsafe_headers {
+			found := false
+			for a in collections.array_alloc_slice(&e.headers) { if a == h || (a == "*" && !credentials && h != "authorization") { found = true; break } }
+			if !found { all_headers = false; break }
+		}
+		if !all_headers { continue }
+		e.used_ms = now
+		return true
+	}
+	return false
+}
+
+// `age_cap_s` and `max_entries` come from the settings (network.preflight.*).
+preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, credentials: bool, methods, headers: []string, max_age_s: int, now: i64, age_cap_s, max_entries: int) {
+	if max_age_s <= 0 || max_entries <= 0 { return }
+	// replace an entry for the same key
+	for i := c.entries.count - 1; i >= 0; i -= 1 {
+		e := &c.entries.data[i]
+		if e.origin == origin && e.url == request_url && e.credentials == credentials { free_entry(e); collections.array_alloc_ordered_remove(&c.entries, i) }
+	}
+	for c.entries.count >= max_entries {
+		oldest := 0
+		for e, i in collections.array_alloc_slice(&c.entries) { if e.used_ms < c.entries.data[oldest].used_ms { oldest = i } }
+		free_entry(&c.entries.data[oldest])
+		collections.array_alloc_ordered_remove(&c.entries, oldest)
+	}
+	e := Preflight_Entry{
+		origin = strings.clone_or_empty(context.allocator, origin), url = strings.clone_or_empty(context.allocator, request_url), credentials = credentials,
+		expires_ms = now + i64(min(max_age_s, age_cap_s)) * 1000, used_ms = now,
+	}
+	for m in methods { collections.array_alloc_append(&e.methods, strings.clone_or_empty(context.allocator, m)) }
+	for h in headers { collections.array_alloc_append(&e.headers, base.ascii_lower_clone(h)) }
+	collections.array_alloc_append(&c.entries, e)
+}
+

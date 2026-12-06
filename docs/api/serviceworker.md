@@ -22,12 +22,12 @@ What the current event of a service worker's realm is (kind 0: none waits).
 
 | field | type | |
 |---|---|---|
-| `kind` | `i32` | 1 install, 2 activate, 3 fetch, 4 message, 5 the answer to a request (ServiceWorkerGlobalScope_reply 10), 6 the registration changed (ServiceWorkerRegistration_info has its new state), 7 a navigation preload's response |%!(EXTRA true)
-| `id` | `u64` | fetch / preload: the fetch's id; answer: the request's id |%!(EXTRA false)
-| `mode` | `i32` | fetch: the request's mode (fetch.Mode); answer: 0 done, else rejected (text 0: why); preload: the status (0: failed) |%!(EXTRA false)
-| `destination` | `i32` | fetch: the request's destination (fetch.Destination) |%!(EXTRA false)
-| `client` | `u64` | the client (a page's id), 0 for a navigation |%!(EXTRA false)
-| `flags` | `i32` | fetch: 1 when a navigation preload runs for it (FetchEvent.preloadResponse) |%!(EXTRA false)
+| `kind` | `i32` | 1 install, 2 activate, 3 fetch, 4 message, 5 the answer to a request (ServiceWorkerGlobalScope_reply 10), 6 the registration changed (ServiceWorkerRegistration_info has its new state), 7 a navigation preload's response |
+| `id` | `u64` | fetch / preload: the fetch's id; answer: the request's id |
+| `mode` | `i32` | fetch: the request's mode (fetch.Mode); answer: 0 done, else rejected (text 0: why); preload: the status (0: failed) |
+| `destination` | `i32` | fetch: the request's destination (fetch.Destination) |
+| `client` | `u64` | the client (a page's id), 0 for a navigation |
+| `flags` | `i32` | fetch: 1 when a navigation preload runs for it (FetchEvent.preloadResponse) |
 
 ## Functions
 

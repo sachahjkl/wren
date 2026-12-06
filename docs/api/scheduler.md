@@ -19,9 +19,9 @@ A task priority (TaskPriority), highest first.
 
 | member | value | |
 |---|---:|---|
-| `User_Blocking` | 0 |  |%!(EXTRA false)
-| `User_Visible` | 1 |  |%!(EXTRA false)
-| `Background` | 2 |  |%!(EXTRA false)
+| `User_Blocking` | 0 |  |
+| `User_Visible` | 1 |  |
+| `Background` | 2 |  |
 
 ## Functions
 

@@ -1,0 +1,63 @@
+#module browser
+
+// Latency of the shell under load (profile build, WREN_PROF set): every frame's input poll and present on the QPC
+// time line, so that wrentool bench shell, which posts input to the window and notes the QPC of each post, can
+// tell for every input how long it took until a frame that had read it was presented. The UI thread being busy with a
+// page (a long script, a layout) shows up as frames polled late: the input waited in the window's queue meanwhile.
+// Written as <prefix>.latency.txt: freq on the first line, then one row per frame.
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:collections"
+
+Latency_Frame :: struct {
+	polled, presented: i64,   // QPC
+	events:            i32,
+	w, h:              i32,   // window size the frame was drawn at
+	kind:              u8,    // 0: a full frame; 1: a chrome frame made while the page was busy (shell_frames.odin)
+}
+
+#if PROFILE {
+
+@(private = "file") lat_frames: collections.Array(Latency_Frame)
+@(private = "file") lat_cur: Latency_Frame
+
+// Right after the frame read its input.
+latency_probe_polled :: proc(events: int) {
+	if !prof.on { return }
+	lat_cur = Latency_Frame{polled = qpc(), events = i32(events)}
+}
+
+// Right after the frame was presented.
+latency_probe_presented :: proc(app: ^App, kind: u8 = 0) {
+	if !prof.on || lat_cur.polled == 0 { return }
+	lat_cur.presented = qpc()
+	lat_cur.w, lat_cur.h = i32(active_window(app).win.size.x), i32(active_window(app).win.size.y)
+	lat_cur.kind = kind
+	collections.array_alloc_append(&lat_frames, lat_cur)
+	lat_cur = {}
+}
+
+// A chrome frame made inside a full frame (shell_frames.odin) records itself without losing the full frame's poll.
+latency_probe_save :: proc() -> Latency_Frame { v := lat_cur; lat_cur = {}; return v }
+latency_probe_restore :: proc(v: Latency_Frame) { lat_cur = v }
+
+latency_probe_report :: proc() {
+	if !prof.on { return }
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&sb, "freq,%d\npolled,presented,events,w,h,kind\n", fmt.value(i64(prof.freq)))
+	for f in collections.array_alloc_slice(&lat_frames) { fmt.printf_builder(&sb, "%d,%d,%d,%d,%d,%d\n", fmt.value(f.polled), fmt.value(f.presented), fmt.value(f.events), fmt.value(f.w), fmt.value(f.h), fmt.value(f.kind)) }
+	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".latency.txt"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&sb))
+	collections.array_alloc_destroy(&lat_frames)
+}
+
+} else {
+
+latency_probe_polled :: proc(events: int) {}
+latency_probe_presented :: proc(app: ^App, kind: u8 = 0) {}
+latency_probe_report :: proc() {}
+latency_probe_save :: proc() -> Latency_Frame { return {} }
+latency_probe_restore :: proc(v: Latency_Frame) {}
+
+}

@@ -1,0 +1,35 @@
+// buildjs: builds Wren's JavaScript engine (wb:tools/tooling, js_engine.fm says what it does); wrentool build does the same in its own process; nothing happens when it is up to date.
+//   formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+//   cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs && ./build/buildjs [-force] [-names] [-no-snapshot] [-test262] [-o size|speed|...] [-out <dir>]
+// -names keeps the function names in the module (a readable profile); WREN_ODIN_FLAGS (;-separated): more flags for the wasm32 guest glue and engine (-disable-assert -no-bounds-check ...).
+#module buildjs
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "wb:tools/tooling"
+
+main :: proc() {
+	o: tooling.Js_Options
+	args := os.args[1:]
+	for i := 0; i < len(args); i += 1 {
+		switch args[i] {
+		case "-force": o.force = true
+		case "-names": o.names = true
+		case "-no-snapshot": o.no_snapshot = true
+		case "-test262": o.test262 = true
+		case "-o":
+			i += 1
+			if i < len(args) { o.odin_opt = args[i] }
+		case "-out":
+			i += 1
+			if i < len(args) { o.out = args[i] }
+		case:
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "buildjs: unknown argument %s\n", fmt.value(args[i])))
+			os.exit_process(2)
+		}
+	}
+	if os.set_working_directory(tooling.repo_root()) != .None { _ = os.write_standard_error("buildjs: no repository\n"); os.exit_process(2) }
+	if extra, ok := os.lookup_env(context.allocator, "WREN_ODIN_FLAGS"); ok && extra != "" { o.odin_flags = strings.split_alloc(context.allocator, extra, ";") }
+	os.exit_process(tooling.build_js_engine(o) ? 0 : 1)
+}

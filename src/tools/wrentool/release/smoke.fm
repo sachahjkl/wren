@@ -1,0 +1,188 @@
+#module release
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:remote/api"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/bench"
+toolbox :: #import "trame:toolbox"
+#import "std:collections"
+#import "base:target"
+
+// The packaged executable end to end, as a user unpacks it: it starts, makes a window, runs script and draws a page; WebGL on the machine's driver, its GPU process lost and restored, and gone with a killed browser. It needs a
+// display (xvfb-run on a machine without one) and a Vulkan or GL driver.
+
+SMOKE_SIZE :: [2]int{1000, 700}
+SMOKE_SECOND_SIZE :: [2]int{400, 300}
+SMOKE_CAPTURE_MIN_BYTES :: 1000
+SMOKE_LIMIT :: 120 * time.Second
+SMOKE_LOOK :: 100 * time.Millisecond
+SMOKE_PAGE :: "<!doctype html><title>hello</title><h1 id=a>Wren</h1>"
+SMOKE_WEBGL :: "(function(){ var c=document.createElement('canvas'), g=c.getContext('webgl'); if(!g) return 'no adapter'; g.clearColor(0,1,0,1); g.clear(g.COLOR_BUFFER_BIT); var p=new Uint8Array(4); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p); return 'pixel '+p.join(); })()"
+SMOKE_RECURSION :: "(function(){ function f(){ return f() + 1 } try { f() } catch (e) { return e.name } })()"
+SMOKE_WATCH_CONTEXT :: "window.gl_events = []; window.glc = document.createElement('canvas'); glc.addEventListener('webglcontextlost', function (e) { gl_events.push('lost'); e.preventDefault(); }); glc.addEventListener('webglcontextrestored', function () { gl_events.push('restored'); }); window.gl = glc.getContext('webgl'); gl.clearColor(0,1,0,1); 1"
+SMOKE_DRAWS :: "(function(){ gl.clearColor(0,1,0,1); gl.clear(gl.COLOR_BUFFER_BIT); var p=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p); return p.join(); })()"
+
+Smoke :: struct { failed: int }
+
+@(private)
+check_has :: proc(s: ^Smoke, name, want, got: string) {
+	if strings.contains(got, want) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS %s\n", fmt.value(name))); return }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s: expected '%s', got '%s'\n", fmt.value(name), fmt.value(want), fmt.value(got)))
+	s.failed += 1
+}
+
+@(private)
+kill_pid :: proc(pid: int) -> bool {
+	#if target.OS == .Windows {
+		return false   // (Linux's: what it says of a process has no use on Windows, where the e2e scenarios cover this)
+	} else {
+		return tooling.run({command = {"kill", "-9", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(pid))}}) == 0
+	}
+}
+
+@(private)
+pid_gone :: proc(pid: int) -> bool {
+	status, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "/proc/%d/status", fmt.value(pid)))
+	if err != .None { return true }
+	for line in strings.split_lines_alloc(context.temp_allocator, string(status)) {
+		if strings.has_prefix(line, "State:") { return strings.contains(line, "Z") || strings.contains(line, "X") }
+	}
+	return true
+}
+
+run_smoke :: proc(args: []string) -> int {
+	if len(args) != 1 { _ = os.write_standard_error("wrentool smoke <wren executable>\n"); return EXIT_USAGE }
+	exe, _ := os.path_abs(context.temp_allocator, args[0])
+	s: Smoke
+	version, _ := tooling.capture({exe, "--version"}, allocator = context.temp_allocator)
+	check_has(&s, "the version", "Wren", version)
+	dir := fmt.printf_alloc(context.temp_allocator, "%s/wren-smoke-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(base.unique_name(context.temp_allocator)))
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+	page := fmt.printf_alloc(context.temp_allocator, "%s/page.html", fmt.value(dir))
+	_ = os.write_entire_file(page, transmute([]u8)(SMOKE_PAGE))
+
+	w: bench.Wren
+	if !bench.start(&w, {exe = exe, window = .Hidden, size = SMOKE_SIZE, url = bench.file_url(page)}) { return 1 }
+	defer bench.stop(&w)
+	ses := &w.session
+	if api.wait_load(ses, SMOKE_LIMIT) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(api.last_failure().message))); return 1 }
+	eval :: proc(ses: ^api.Session, script: string) -> string {
+		text, e := api.eval(ses, script, deadline = SMOKE_LIMIT)
+		return e == .None ? text : api.last_failure().message
+	}
+	check_has(&s, "script runs", "Wren 4", eval(ses, "document.getElementById('a').textContent + ' ' + (2 + 2)"))
+	if st, _ := api.stats(ses); st.memory.wasm_shipped_hits == 1 && st.memory.wasm_compiles == 0 {
+		_ = os.write_standard_output("PASS the engine's code is the program's: nothing compiled\n")
+	} else {
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL the engine's code: %d taken from the program, %d refused, %d compiled\n", fmt.value(st.memory.wasm_shipped_hits), fmt.value(st.memory.wasm_shipped_refused), fmt.value(st.memory.wasm_compiles)))
+		s.failed += 1
+	}
+	check_has(&s, "layout", "true", eval(ses, "document.getElementById('a').getBoundingClientRect().height > 10"))
+	// deep recursion on the main thread: the same limits as on Windows, without a ulimit from the caller
+	check_has(&s, "deep recursion", "RangeError", eval(ses, SMOKE_RECURSION))
+	// WebGL, on the machine's Vulkan (Mesa's lavapipe on a runner): a clear read back (no adapter is said, not failed)
+	webgl := eval(ses, SMOKE_WEBGL)
+	check_has(&s, "WebGL", "pixel 0,255,0,255", webgl)
+	if strings.contains(webgl, "pixel") {
+		// The GPU process: a child of the browser that a kill costs contexts and nothing else.
+		st, _ := api.stats(ses)
+		if st.gpu_process_id != 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS a GPU process (%d)\n", fmt.value(st.gpu_process_id))) } else { _ = os.write_standard_output("FAIL no GPU process\n"); s.failed += 1 }
+		_ = eval(ses, SMOKE_WATCH_CONTEXT)
+		if st.gpu_process_id != 0 { _ = kill_pid(st.gpu_process_id) }
+		events := ""
+		end := time.tick_add(os.tick_now(), SMOKE_LIMIT)
+		for os.tick_diff(os.tick_now(), end) > 0 {
+			events = eval(ses, "gl_events.join()")
+			if strings.contains(events, "restored") { break }
+			if api.wait_frames(ses, 1) != .None { break }
+		}
+		check_has(&s, "the GPU process killed: lost, then restored", "lost,restored", events)
+		check_has(&s, "the page carries on", "Wren", eval(ses, "document.getElementById('a').textContent"))
+		check_has(&s, "it draws again", "0,255,0,255", eval(ses, SMOKE_DRAWS))
+	}
+	shot := fmt.printf_alloc(context.temp_allocator, "%s/shot.png", fmt.value(dir))
+	_, _ = api.screenshot(ses, shot)
+	fi, err := os.stat(shot, context.temp_allocator)
+	size := err == .None ? fi.size : 0
+	if size > SMOKE_CAPTURE_MIN_BYTES { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS a capture (%d bytes)\n", fmt.value(size))) } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL a capture (%d bytes)\n", fmt.value(size))); s.failed += 1 }
+
+	// a Wren of its own, killed: its GPU process must not stay
+	second: bench.Wren
+	if bench.start(&second, {exe = exe, window = .Hidden, size = SMOKE_SECOND_SIZE}) {
+		if eval(&second.session, "String(document.createElement('canvas').getContext('webgl') !== null)") == "true" {
+			st, _ := api.stats(&second.session)
+			api.process_kill(&second.launched.process)
+			gone := false
+			end := time.tick_add(os.tick_now(), SMOKE_LIMIT)
+			for os.tick_diff(os.tick_now(), end) > 0 {
+				if st.gpu_process_id != 0 && pid_gone(st.gpu_process_id) { gone = true; break }
+				_ = api.process_wait(&w.launched.process, int(time.duration_milliseconds(SMOKE_LOOK)))
+			}
+			if gone { _ = os.write_standard_output("PASS the GPU process ends with a killed browser\n") } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL the GPU process %d is not gone\n", fmt.value(st.gpu_process_id))); s.failed += 1 }
+		}
+		_, _ = api.finish(&second.session, &second.launched, false)
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d failure(s)\n", fmt.value(s.failed)))
+	return s.failed
+}
+
+////////////////////////////////
+// The crash reports of Linux
+
+CRASH_EXE :: "build/linux/crashmodes"
+Crash_Wants :: enum { Report, Unclean }
+Crash_Case :: struct { mode: string, wants: Crash_Wants }
+CRASH_CASES := []Crash_Case{{"access", .Report}, {"bounds", .Report}, {"assert", .Report}, {"overflow", .Report}, {"heap", .Report}, {"failfast", .Report}, {"overflow_thread", .Report}, {"exit", .Unclean}}
+
+// src/tools/crashmodes dies in each way a Wren has died, and each death must leave its report (the stack, the build) or, for a death no handler sees, an "unclean exit" report at the next start. What src/tools/e2e/crash_reports.fm checks on Windows.
+run_crash_e2e :: proc(args: []string) -> int {
+	#if target.OS == .Windows {
+		_ = os.write_standard_error("on Windows: src/tools/e2e/crash_reports.fm\n")
+		return EXIT_USAGE
+	}
+	_ = os.make_directory_all_err("build/linux")
+	if !tooling.formula_build_exe({
+		pkg              = "src/tools/crashmodes",
+		out              = CRASH_EXE,
+		release          = true,
+		defines          = {"DEBUG=true"},
+		extra_link_flags = {toolbox.CRASH_LINKER_FLAGS},
+	}) { _ = os.write_standard_error("crashmodes did not build\n"); return 1 }
+	failed := 0
+	for c in CRASH_CASES {
+		dir := fmt.printf_alloc(context.temp_allocator, "%s/wren-crash-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(base.unique_name(context.temp_allocator)))
+		_ = os.make_directory_all_err(dir)
+		defer base.remove_tree(dir)
+		out_log := fmt.printf_alloc(context.temp_allocator, "%s/out.txt", fmt.value(dir))
+		code := tooling.run({command = {CRASH_EXE, c.mode, dir}, log = out_log})
+		// the next start: a session left behind becomes an "unclean exit" report
+		_ = tooling.run({command = {CRASH_EXE, "clean", dir}, log = fmt.printf_alloc(context.temp_allocator, "%s/clean.txt", fmt.value(dir))})
+		report, unclean := "", ""
+		entries, _ := os.read_directory_entries_err(context.temp_allocator, dir)
+		for e in entries {
+			if strings.has_prefix(e.name, "crash-") && strings.has_suffix(e.name, ".txt") { report = e.fullpath }
+			if strings.has_prefix(e.name, "unclean-") && strings.has_suffix(e.name, ".txt") { unclean = e.fullpath }
+		}
+		text := ""
+		if report != "" { data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, report); text = string(data) }
+		good := false
+		switch c.wants {
+		case .Report: good = report != "" && strings.has_prefix(text, "gt-crash-report:") && strings.contains(text, "\n[end]") && strings.contains(text, "\nprogram: crashmodes") && strings.contains(text, "\n  #00\t")
+		case .Unclean: good = unclean != "" && report == ""
+		}
+		if good {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "ok    %s (exit %d, %d frames%s)\n", fmt.value(c.mode), fmt.value(code), fmt.value(strings.count(text, "\n  #")), fmt.value(unclean != "" ? ", unclean exit" : "")))
+		} else {
+			said, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, out_log)
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL  %s (exit %d): want %v\n%s\n%s\n", fmt.value(c.mode), fmt.value(code), fmt.value((proc "contextless" (_v: Crash_Wants) -> string { #partial switch _v { case .Report: return "Report"; case .Unclean: return "Unclean"; }; return "" })(c.wants)), fmt.value(string(said)), fmt.value(text)))
+			failed += 1
+		}
+	}
+	return failed > 0 ? 1 : 0
+}

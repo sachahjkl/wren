@@ -1,0 +1,1676 @@
+#+build windows
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "std:sync"
+#import "std:sys/windows"
+#import "std:text/strconv"
+#import "trame:draw"
+#import "trame:instance"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:css"
+#import "wb:fetch"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+#import "wb:stacks"
+#import "wb:style"
+@(require) #import "std:os"
+@(require) #import "std:strings"
+@(require) win :: #import "std:sys/windows"
+desktop :: #import "trame:desktop"
+fmt :: #import "std:format"
+prefs_page :: #import "trame:prefs_page"
+thread :: #import "std:threads"
+utf16 :: #import "std:text/unicode"
+win :: #import "std:sys/windows"
+wren_update :: #import "wb:update"
+
+// ======== app_commands_windows.fm ========
+// Windows: the native window is subclassed (comctl32) so the mouse's back / forward buttons and the browser media keys
+// reach the shell, which the toolkit window does not forward. The handler maps the message (app_commands.odin's pure
+// browser_command_of_appcommand) and posts it to the loop; app_command_run acts on the current tab between frames.
+
+
+@(private = "file")
+SUBCLASSPROC :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT
+
+comctl32_cmd :: #foreign "system:Comctl32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign comctl32_cmd {
+	SetWindowSubclass    :: proc(hwnd: win.HWND, pfn: SUBCLASSPROC, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.BOOL ---
+	DefSubclassProc      :: proc(hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM) -> win.LRESULT ---
+	RemoveWindowSubclass :: proc(hwnd: win.HWND, pfn: SUBCLASSPROC, id: win.UINT_PTR) -> win.BOOL ---
+}
+
+@(private = "file") CMD_SUBCLASS_ID :: 0x5752_434d   // "WRCM"
+@(private = "file") WM_XBUTTONUP :: 0x020C
+@(private = "file") WM_XBUTTONDOWN :: 0x020B
+@(private = "file") WM_XBUTTONDBLCLK :: 0x020D
+@(private = "file") WM_APPCOMMAND :: 0x0319
+@(private = "file") FAPPCOMMAND_MOUSE :: 0x8000
+
+app_commands_init :: proc(app: ^App) {
+	hwnd := active_window(app).win.hwnd
+	if hwnd == nil { return }
+	SetWindowSubclass(hwnd, cmd_subclass, CMD_SUBCLASS_ID, win.DWORD_PTR(uintptr(app)))   // (the subclass's data: the App its commands go to)
+	app.native.cmd_hwnd = hwnd
+}
+
+// The back / forward buttons of the mouse in another window of the browser (windows.odin).
+app_commands_attach :: proc(app: ^App, w: ^platform.Window) { if w.hwnd != nil { SetWindowSubclass(win.HWND(w.hwnd), cmd_subclass, CMD_SUBCLASS_ID, win.DWORD_PTR(uintptr(app))) } }
+
+app_commands_destroy :: proc(app: ^App) {
+	if app.native.cmd_hwnd == nil { return }
+	RemoveWindowSubclass(app.native.cmd_hwnd, cmd_subclass, CMD_SUBCLASS_ID)
+	app.native.cmd_hwnd = nil
+}
+
+@(private = "file")
+cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
+	context = base.process_context()
+	app := (^App)(uintptr(ref))
+	c := Browser_Command.None
+	switch msg {
+	case WM_XBUTTONDOWN, WM_XBUTTONDBLCLK:
+		return 1   // taken: the release acts (so a press held over another window does nothing)
+	case WM_XBUTTONUP:
+		switch win.HIWORD(u32(wparam)) {
+		case 1: c = .Back      // XBUTTON1
+		case 2: c = .Forward   // XBUTTON2
+		}
+		if c != .None { host.post(&app.loop, app_command_run, (proc(_alloc: Allocator, _val: App_Command_Post) -> ^App_Command_Post { _p := memory.allocator_new(_alloc, App_Command_Post); if _p != nil do _p^ = _val; return _p })(context.allocator, App_Command_Post{app, c}), .Input) }
+		return 1   // (no WM_APPCOMMAND follows: DefWindowProc is not called)
+	case WM_APPCOMMAND:
+		raw := int(win.HIWORD(u32(lparam)))
+		if raw & FAPPCOMMAND_MOUSE != 0 { break }   // (the buttons above)
+		c = browser_command_of_appcommand(raw & 0x0FFF)
+		if c != .None {
+			host.post(&app.loop, app_command_run, (proc(_alloc: Allocator, _val: App_Command_Post) -> ^App_Command_Post { _p := memory.allocator_new(_alloc, App_Command_Post); if _p != nil do _p^ = _val; return _p })(context.allocator, App_Command_Post{app, c}), .Input)
+			return 1
+		}
+	}
+	return DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+// ======== appearance_windows.fm ========
+// Windows: the apps theme, accent color and selection colors read from the registry and GetSysColor (the same sources
+// Windows' own settings write), and a thread that waits on registry change notifications (what WM_SETTINGCHANGE
+// "ImmersiveColorSet" and WM_SYSCOLORCHANGE announce) and posts to the UI thread. The neutral callers are in
+// appearance.odin; appearance_other.odin is the Linux counterpart.
+
+advapi32_look :: #foreign "system:Advapi32.lib"
+user32_look :: #foreign "system:User32.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign advapi32_look {
+	RegNotifyChangeKeyValue :: proc(hKey: windows.HKEY, bWatchSubtree: windows.BOOL, dwNotifyFilter: windows.DWORD, hEvent: windows.HANDLE, fAsynchronous: windows.BOOL) -> windows.LSTATUS ---
+}
+
+@(default_calling_convention = "system", private = "file")
+#foreign user32_look {
+	GetSysColor :: proc(nIndex: i32) -> windows.DWORD ---
+}
+
+@(private = "file") LOOK_KEYS := [4]string{
+	`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`,   // AppsUseLightTheme
+	`Software\Microsoft\Windows\DWM`,                                  // AccentColor
+	`Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`,       // AccentColorMenu
+	`Control Panel\Colors`,                                            // the system colors (Hilight, HilightText)
+}
+
+// The thread that watches the system's colours for the App (App.look_watch).
+Look_Watch :: struct {
+	thread: ^thread.Thread,
+	stop:   windows.HANDLE,
+	app:    ^App,
+}
+
+
+@(private = "file")
+reg_dword :: proc(key, value: string) -> (u32, bool) {
+	v: windows.DWORD
+	size := windows.DWORD(size_of(v))
+	err := windows.RegGetValueW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(key), windows.utf8_to_wstring(value), windows.RRF_RT_REG_DWORD, nil, &v, &size)
+	return u32(v), err == 0
+}
+
+@(private = "file") RRF_RT_REG_BINARY :: windows.DWORD(0x00000008)
+@(private = "file") COLOR_HIGHLIGHT :: windows.INT(13)
+@(private = "file") COLOR_HIGHLIGHTTEXT :: windows.INT(14)
+
+// The platform's appearance, now.
+read_os_appearance :: proc() -> style.Os_Appearance {
+	a := style.Os_Appearance{known = true}
+	a.dark = platform.dark_mode_preferred()   // (the toolkit reads the app mode, AppsUseLightTheme)
+	// accent: 0xAABBGGRR
+	abgr, ok := reg_dword(LOOK_KEYS[1], "AccentColor")
+	if !ok { abgr, ok = reg_dword(LOOK_KEYS[2], "AccentColorMenu") }
+	if ok {
+		a.has_accent = true
+		c := css.Color{f32(abgr & 0xff) / 255, f32((abgr >> 8) & 0xff) / 255, f32((abgr >> 16) & 0xff) / 255, 1}
+		a.accent = {.Light = c, .Dark = c}
+	}
+	// the shades Windows derives from it (UISettings: AccentLight3..AccentDark3, as RGBA): controls use Dark1 on light
+	// surfaces and Light2 on dark ones
+	palette: [32]u8
+	size := windows.DWORD(len(palette))
+	if windows.RegGetValueW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(LOOK_KEYS[2]), windows.utf8_to_wstring("AccentPalette"), RRF_RT_REG_BINARY, nil, &palette, &size) == 0 && size >= 28 {
+		shade := proc(p: [32]u8, i: int) -> css.Color { return {f32(p[i * 4]) / 255, f32(p[i * 4 + 1]) / 255, f32(p[i * 4 + 2]) / 255, 1} }
+		a.has_accent = true
+		a.accent = {.Light = shade(palette, 4), .Dark = shade(palette, 1)}
+	}
+	bgr := proc(c: windows.DWORD) -> css.Color { return {f32(c & 0xff) / 255, f32((c >> 8) & 0xff) / 255, f32((c >> 16) & 0xff) / 255, 1} }
+	a.has_highlight = true
+	a.highlight = bgr(GetSysColor(COLOR_HIGHLIGHT))
+	a.highlight_text = bgr(GetSysColor(COLOR_HIGHLIGHTTEXT))
+	return a
+}
+
+appearance_watch_start :: proc(app: ^App) {
+	app.look_watch.app = app
+	app.look_watch.stop = windows.CreateEventW(nil, true, false, nil)
+	if app.look_watch.stop == nil { return }
+	app.look_watch.thread = thread.create_and_start_with_data(rawptr(&app.look_watch), look_watch_run)
+}
+
+appearance_watch_stop :: proc(app: ^App) {
+	if app.look_watch.stop == nil { return }
+	windows.SetEvent(app.look_watch.stop)
+	if app.look_watch.thread != nil { thread.join(app.look_watch.thread); thread.destroy(app.look_watch.thread) }
+	windows.CloseHandle(app.look_watch.stop)
+	app.look_watch = {}
+}
+
+@(private = "file")
+look_watch_run :: proc(data: rawptr) {
+	w := (^Look_Watch)(data)
+	keys: [4]windows.HKEY
+	events: [len(LOOK_KEYS) + 1]windows.HANDLE
+	events[0] = w.stop
+	defer for k, i in keys {
+		if k != nil { windows.RegCloseKey(k) }
+		if events[i + 1] != nil { windows.CloseHandle(events[i + 1]) }
+	}
+	FILTER :: windows.REG_NOTIFY_CHANGE_LAST_SET | windows.REG_NOTIFY_CHANGE_NAME
+	arm :: proc(k: windows.HKEY, ev: windows.HANDLE) { RegNotifyChangeKeyValue(k, false, FILTER, ev, true) }
+	for path, i in LOOK_KEYS {
+		if windows.RegOpenKeyExW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(path), 0, windows.KEY_NOTIFY, &keys[i]) != 0 { keys[i] = nil; continue }
+		events[i + 1] = windows.CreateEventW(nil, false, false, nil)
+		arm(keys[i], events[i + 1])
+	}
+	handles := collections.array_alloc_make(context.temp_allocator, windows.HANDLE, len(events))
+	slot := collections.array_alloc_make(context.temp_allocator, int, len(events))
+	collections.array_alloc_append(&handles, events[0]); collections.array_alloc_append(&slot, -1)
+	for i in 0 ..< len(keys) { if keys[i] != nil && events[i + 1] != nil { collections.array_alloc_append(&handles, events[i + 1]); collections.array_alloc_append(&slot, i) } }
+	for {
+		r := windows.WaitForMultipleObjects(windows.DWORD(handles.count), handles.data, false, windows.INFINITE)
+		idx := int(r - windows.WAIT_OBJECT_0)
+		if idx <= 0 || idx >= handles.count { return }   // stop, or a failure
+		k := slot.data[idx]
+		arm(keys[k], events[k + 1])   // notifications are one-shot
+		appearance_post(w.app)
+	}
+}
+
+// ======== console_launcher_windows.fm ========
+// wren.com, the console launcher (src/tools/wrencom), travels inside wren.exe so that the release stays one file. Setup
+// writes it beside the installed wren.exe when "Add Wren to PATH" is on and takes it away when it is off or when Wren is
+// uninstalled (package desktop, launcher.odin: it is part of the PATH option, never written anywhere else). build.bat builds
+// it before the browser; the bytes below are that build.
+CONSOLE_LAUNCHER :: #load("../../build/wren.com")
+
+// What an integration writes beside the executable (desktop_shell.odin, setup.odin).
+console_launcher :: proc() -> []byte { return CONSOLE_LAUNCHER }
+
+// ======== crash_recovery_windows.fm ========
+// The process queries the crash-recovery markers use (crash_recovery.odin): whether a recorded process id still runs and
+// when it began, and this process's id. Windows asks the kernel; the Linux counterpart reads /proc.
+
+
+current_pid :: proc() -> u32 { return u32(win.GetCurrentProcessId()) }
+
+// Whether process `pid` runs, and when it began (FILETIME, 100 ns since 1601; 0 when the system would not say: another
+// user's process).
+process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
+	h := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if h == nil { return 0, win.GetLastError() == win.ERROR_ACCESS_DENIED }
+	defer win.CloseHandle(h)
+	code: win.DWORD
+	if !win.GetExitCodeProcess(h, &code) || code != 259 { return 0, false }   // STILL_ACTIVE
+	c, e, k, u: win.FILETIME
+	if !win.GetProcessTimes(h, &c, &e, &k, &u) { return 0, true }
+	return u64(c.dwHighDateTime) << 32 | u64(c.dwLowDateTime), true
+}
+
+// ======== date_display_windows.fm ========
+// What a date or time field shows when it is not being edited: its value in the user's own short format, as Chromium
+// and Edge show it (they format with the operating system's locale, not the page's language): 2026-09-21 is
+// "21/09/2026" for a French user, "9/21/2026" for an American one. The value itself (and what is typed while the field
+// has focus) stays the HTML form (yyyy-mm-dd, hh:mm, yyyy-mm, yyyy-Www, yyyy-mm-ddThh:mm). Win32 does the formatting:
+// GetDateFormatEx / GetTimeFormatEx with LOCALE_NAME_USER_DEFAULT.
+
+
+kernel32 :: #foreign "system:Kernel32.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32 {
+	GetDateFormatEx :: proc(locale: win.LPCWSTR, flags: win.DWORD, date: ^win.SYSTEMTIME, format: win.LPCWSTR, out: win.LPWSTR, out_len: i32, calendar: win.LPCWSTR) -> i32 ---
+	GetTimeFormatEx :: proc(locale: win.LPCWSTR, flags: win.DWORD, time: ^win.SYSTEMTIME, format: win.LPCWSTR, out: win.LPWSTR, out_len: i32) -> i32 ---
+}
+
+@(private = "file") DATE_SHORTDATE :: 0x1
+@(private = "file") DATE_YEARMONTH :: 0x8
+@(private = "file") TIME_NOSECONDS :: 0x2
+
+// The user's short form of `value` for an input of type `t` ("" when the value is not one of that type: the field then
+// shows it as it is). Temp allocator.
+date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
+	v := strings.trim_space(value)
+	if v == "" { return "" }
+	num :: proc(s: string) -> (int, bool) {
+		if len(s) == 0 { return 0, false }
+		for c in transmute([]u8)s { if c < '0' || c > '9' { return 0, false } }
+		return strconv.parse_int(s, 10)
+	}
+	st: win.SYSTEMTIME
+	date_part :: proc(st: ^win.SYSTEMTIME, s: string, with_day: bool) -> bool {
+		parts := strings.split_alloc(context.temp_allocator, s, "-")
+		if len(parts) != (with_day ? 3 : 2) { return false }
+		y, ok1 := num(parts[0])
+		m, ok2 := num(parts[1])
+		if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 { return false }   // (SYSTEMTIME's range)
+		st.wYear, st.wMonth, st.wDay = u16(y), u16(m), 1
+		if with_day {
+			d, ok3 := num(parts[2])
+			if !ok3 || d < 1 || d > 31 { return false }
+			st.wDay = u16(d)
+		}
+		return true
+	}
+	time_part :: proc(st: ^win.SYSTEMTIME, s: string) -> bool {
+		hm := strings.split_alloc(context.temp_allocator, s, ":")
+		if len(hm) < 2 || len(hm) > 3 { return false }
+		h, ok1 := num(hm[0])
+		m, ok2 := num(hm[1])
+		if !ok1 || !ok2 || h > 23 || m > 59 { return false }
+		st.wHour, st.wMinute = u16(h), u16(m)
+		if len(hm) == 3 {
+			sec := hm[2]
+			if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
+			sv, ok3 := num(sec)
+			if !ok3 || sv > 59 { return false }
+			st.wSecond = u16(sv)
+		}
+		return true
+	}
+	#partial switch t {
+	case .Date:
+		if !date_part(&st, v, true) { return "" }
+		return format_date(&st, DATE_SHORTDATE)
+	case .Month:
+		if !date_part(&st, v, false) { return "" }
+		return format_date(&st, DATE_YEARMONTH)
+	case .Time:
+		if !time_part(&st, v) { return "" }
+		return format_time(&st, st.wSecond == 0 ? TIME_NOSECONDS : 0)
+	case .Datetime_Local:
+		i := strings.index_any(v, "T ")
+		if i < 0 || !date_part(&st, v[:i], true) || !time_part(&st, v[i + 1:]) { return "" }
+		d := format_date(&st, DATE_SHORTDATE)
+		tm := format_time(&st, st.wSecond == 0 ? TIME_NOSECONDS : 0)
+		if d == "" || tm == "" { return "" }
+		return (strings.concatenate(context.temp_allocator, []string{d, " ", tm}) or_else "")
+	}
+	return ""   // (week: shown as it is, Windows has no week format)
+}
+
+@(private = "file")
+format_date :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
+	buf: [128]u16
+	n := GetDateFormatEx(nil, flags, st, nil, &buf[0], i32(len(buf)), nil)
+	return utf16_string(buf[:max(n - 1, 0)])
+}
+
+@(private = "file")
+format_time :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
+	buf: [128]u16
+	n := GetTimeFormatEx(nil, flags, st, nil, &buf[0], i32(len(buf)))
+	return utf16_string(buf[:max(n - 1, 0)])
+}
+
+@(private = "file")
+utf16_string :: proc(w: []u16) -> string {
+	out := memory.allocator_make_slice(context.temp_allocator, u8, len(w) * 3)
+	n, _ := utf16.utf16_decode_to_utf8(out, w)
+	return string(out[:n])
+}
+
+// ======== desktop_icons_windows.fm ========
+// The icons of the theme on freedesktop.org desktops: none on Windows, which uses the executable's own.
+desktop_icons :: proc() -> []desktop.Icon { return nil }
+
+// ======== devtools_net_media_windows.fm ========
+// The system's media control interface for the developer-tools media preview (devtools_net_media.odin): formats the
+// browser's own player cannot demux (MP3, WAV, WMA, ...) play through Windows' MCI from a temporary file. The Linux
+// counterpart (devtools_net_media_other.odin) answers "unsupported".
+
+
+winmm :: #foreign "system:winmm.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign winmm {
+	mciSendStringW :: proc(command: win.LPCWSTR, ret: win.LPWSTR, ret_len: win.UINT, hwnd: win.HWND) -> win.DWORD ---
+}
+
+@(private)
+mci :: proc(cmd: string) -> (result: string, ok: bool) {
+	buf: [128]u16
+	rc := mciSendStringW(win.utf8_to_wstring(cmd, context.temp_allocator), raw_data(buf[:]), len(buf), nil)
+	s, _ := win.utf16_to_utf8(buf[:], context.temp_allocator)
+	return strings.trim_right(s, "\x00"), rc == 0
+}
+
+// ======== download_move_windows.fm ========
+// Moving a finished download's temporary file to its destination (download.odin's download_finish), on the blocking
+// pool. The destination may be on another volume than the download folder (the Save dialog can send it anywhere), so
+// Windows uses MoveFileExW with MOVEFILE_COPY_ALLOWED — identical to the path the shell used before it was made neutral.
+
+
+download_move :: proc(from, to: string) -> (ok: bool, why: string) {
+	src := win.utf8_to_wstring(from, context.temp_allocator)
+	dst := win.utf8_to_wstring(to, context.temp_allocator)
+	if win.MoveFileExW(src, dst, win.MOVEFILE_REPLACE_EXISTING | win.MOVEFILE_COPY_ALLOWED | win.MOVEFILE_WRITE_THROUGH) {
+		return true, ""
+	}
+	return false, fmt.printf_alloc(context.temp_allocator, "error %d", fmt.value(win.GetLastError()))
+}
+
+// ======== forms_shell_windows.fm ========
+// Windows services the form shell asks the system for (forms_shell.odin has the neutral callers): the MIME type of a
+// file from the registry, the common colour dialog for <input type=color>, and the caret-blink and double-click times.
+// The Linux counterpart is forms_shell_other.odin.
+
+
+user32_fs :: #foreign "system:User32.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign user32_fs {
+	GetCaretBlinkTime :: proc() -> u32 ---
+	GetDoubleClickTime :: proc() -> u32 ---
+}
+
+// The MIME type for a file from the registry (HKCR\.ext "Content Type"), or "" when the system does not know it.
+system_mime_of_path :: proc(path: string) -> string {
+	dot := strings.last_index_byte(path, '.')
+	slash := strings.last_index_any(path, "\\/")
+	if dot > slash && dot >= 0 {
+		ext := win.utf8_to_wstring(path[dot:], context.temp_allocator)
+		buf: [128]u16
+		size := u32(size_of(buf))
+		if win.RegGetValueW(win.HKEY_CLASSES_ROOT, ext, win.L("Content Type"), win.RRF_RT_REG_SZ, nil, &buf, &size) == 0 {
+			n := 0
+			for n < len(buf) && buf[n] != 0 { n += 1 }
+			if s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator); err == nil && s != "" { return strings.clone_or_empty(context.allocator, s) }
+		}
+	}
+	return ""
+}
+
+// Opens the Windows common colour dialog on a dialog thread (forms_shell.odin).
+shell_open_color_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle) { start_picker(app, p, input, true) }
+
+@(private = "file") CC_RGBINIT :: win.DWORD(0x00000001)
+@(private = "file") CC_FULLOPEN :: win.DWORD(0x00000002)
+
+@(private = "file")
+CHOOSECOLORW :: struct {
+	lStructSize:    win.DWORD,
+	hwndOwner:      win.HWND,
+	hInstance:      win.HWND,
+	rgbResult:      win.COLORREF,
+	lpCustColors:   ^win.COLORREF,
+	Flags:          win.DWORD,
+	lCustData:      win.LPARAM,
+	lpfnHook:       rawptr,
+	lpTemplateName: win.LPCWSTR,
+}
+#assert(size_of(CHOOSECOLORW) == 72)
+
+comdlg32_forms :: #foreign "system:Comdlg32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign comdlg32_forms {
+	ChooseColorW :: proc(cc: ^CHOOSECOLORW) -> win.BOOL ---
+}
+
+// The system colour picker (the common colour dialog). `initial` / the result are 0x00BBGGRR (COLORREF). Runs on a
+// worker thread (it blocks until the user answers), so it initialises COM for this thread.
+system_pick_color :: proc(owner: ^platform.Window, initial: u32) -> (result: u32, ok: bool) {
+	_ = win.CoInitializeEx(nil, .APARTMENTTHREADED)
+	defer win.CoUninitialize()
+	custom: [16]win.COLORREF
+	hwnd := owner != nil ? owner.hwnd : nil
+	cc := CHOOSECOLORW{lStructSize = size_of(CHOOSECOLORW), hwndOwner = hwnd, rgbResult = win.COLORREF(initial), lpCustColors = &custom[0], Flags = CC_RGBINIT | CC_FULLOPEN}
+	if ChooseColorW(&cc) { return u32(cc.rgbResult), true }
+	return 0, false
+}
+
+system_caret_blink_ms :: proc() -> int {
+	sys := GetCaretBlinkTime()
+	if sys == 0xFFFFFFFF { return -1 }   // INFINITE: the user turned blinking off
+	return int(max(sys, 100))
+}
+
+system_double_click_ms :: proc() -> f64 { return f64(GetDoubleClickTime()) }
+
+// ======== local_paths_windows.fm ========
+// Windows: paths with drive letters (`C:\dir\page.html`, `S:/site`, `C:`), UNC shares (`\\server\share\doc.html`,
+// `\\?\C:\...`), Explorer's quoted "Copy as path", and `~\Documents` (%USERPROFILE%). Plus the WM_DROPFILES hook for the
+// elevated browser, where the OLE drop target is refused by UIPI: the shell subclasses the native window (comctl32),
+// takes the paths in the window procedure and posts them to the loop, which opens them between frames like any navigation.
+
+
+@(private = "file")
+is_letter :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+// The file: URL of a local path, or ok = false when `input` is not one (a URL, words, a relative path).
+local_path_url :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
+	s := strings.trim_space(input)
+	if len(s) >= 2 && s[0] == '"' && s[len(s) - 1] == '"' { s = strings.trim_space(s[1:len(s) - 1]) }
+	switch {
+	case len(s) == 2 && is_letter(s[0]) && s[1] == ':':                                           // C:
+	case len(s) >= 3 && is_letter(s[0]) && s[1] == ':' && (s[2] == '\\' || s[2] == '/'):          // C:\dir, C:/dir
+	case len(s) > 2 && strings.has_prefix(s, `\\`) && s[2] != '\\' && s[2] != '/':                 // \\server\share, \\?\C:\...
+	case s == "~" || strings.has_prefix(s, `~\`) || strings.has_prefix(s, "~/"):
+		home := user_home()
+		if home == "" { return "", false }
+		s = (strings.concatenate(context.temp_allocator, []string{home, "\\", s[min(2, len(s)):]}) or_else "")
+	case:
+		return "", false
+	}
+	if strings.contains_any(s, "\x00<>|*\"") { return "", false }   // not a path Windows could name (? is the \\?\ prefix)
+	directory := strings.has_suffix(s, "\\") || strings.has_suffix(s, "/")
+	return fetch.file_url_from_path(s, directory, allocator), true
+}
+
+// The address given on the command line: a relative path that names an existing file or folder (`wren.exe demos`,
+// `wren.exe page.html`) is taken from the current folder, as other browsers do; anything else is an address.
+command_line_address :: proc(arg: string) -> string {
+	s := strings.trim_space(arg)
+	if s == "" || strings.contains(s, ":") { return s }   // a URL, about:, a drive path (local_path_url takes those)
+	ws := win.utf8_to_wstring(s)
+	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES { return s }
+	buf: [1024]u16
+	n := win.GetFullPathNameW(ws, u32(len(buf)), raw_data(buf[:]), nil)
+	if n == 0 || int(n) >= len(buf) { return s }
+	full, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	if err != nil { return s }
+	return fetch.file_url_from_path(full, false, context.temp_allocator)
+}
+
+// %USERPROFILE%, without a final separator ("" when unknown).
+@(private = "file")
+user_home :: proc() -> string {
+	buf: [win.MAX_PATH_WIDE]u16
+	n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE"), raw_data(buf[:]), u32(len(buf)))
+	if n == 0 || int(n) >= len(buf) { return "" }
+	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	if err != nil { return "" }
+	return strings.trim_right(s, "\\/")
+}
+
+////////////////////////////////
+// WM_DROPFILES (the elevated browser)
+
+user32_drop :: #foreign "system:User32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign user32_drop {
+	ChangeWindowMessageFilterEx :: proc(hwnd: win.HWND, message: win.UINT, action: win.DWORD, filter: rawptr) -> win.BOOL ---
+}
+
+shell32_drop :: #foreign "system:Shell32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign shell32_drop {
+	DragAcceptFiles :: proc(hwnd: win.HWND, accept: win.BOOL) ---
+	DragFinish      :: proc(hdrop: win.HDROP) ---
+}
+
+@(private = "file") DROP_SUBCLASS_ID :: 0x5752_4450   // "WRDP"
+@(private = "file") WM_DROPFILES :: win.UINT(0x0233)
+@(private = "file") WM_COPYGLOBALDATA :: 0x0049
+@(private = "file") MSGFLT_ALLOW :: 1
+
+@(private = "file")
+Dropped :: struct { app: ^App, paths: collections.Array(string) }
+
+drop_files_platform_init :: proc(app: ^App) {
+	hwnd := active_window(app).win.hwnd
+	if hwnd == nil { return }
+	SetWindowSubclass(hwnd, drop_subclass, DROP_SUBCLASS_ID, win.DWORD_PTR(uintptr(app)))   // (the subclass's data: the App the files go to)
+	app.native.drop_hwnd = hwnd
+	// an elevated browser still takes drops from Explorer (UIPI lets these three messages through). Only an elevated one: a normal
+	// browser keeps the default, which refuses them from processes of a lower integrity (a sandbox would otherwise open any path)
+	if instance.is_elevated() { for m in ([]win.UINT{WM_DROPFILES, win.WM_COPYDATA, WM_COPYGLOBALDATA}) { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, nil) } }
+}
+
+drop_files_platform_destroy :: proc(app: ^App) {
+	if app.native.drop_hwnd == nil { return }
+	DragAcceptFiles(app.native.drop_hwnd, false)
+	RemoveWindowSubclass(app.native.drop_hwnd, drop_subclass, DROP_SUBCLASS_ID)
+	app.native.drop_hwnd = nil
+}
+
+// Whether the shell asks the window for WM_DROPFILES: only when the toolkit drop target is off (an elevated browser) and
+// the preference allows it. Called by drop_files_apply (local_paths.odin) on start-up and when the preference changes.
+drop_files_platform_apply :: proc(app: ^App) {
+	if app.native.drop_hwnd != nil { DragAcceptFiles(app.native.drop_hwnd, win.BOOL(app.dnd.cfg.open_files && !platform.drop_target_enabled(active_window(app).win))) }
+}
+
+@(private = "file")
+drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
+	if msg != WM_DROPFILES { return DefSubclassProc(hwnd, msg, wparam, lparam) }
+	context = base.process_context()
+	hdrop := win.HDROP(wparam)
+	d := memory.allocator_new(context.allocator, Dropped)
+	d.app = (^App)(uintptr(ref))
+	count := win.DragQueryFileW(hdrop, 0xFFFF_FFFF, nil, 0)
+	for i in 0 ..< count {
+		n := win.DragQueryFileW(hdrop, i, nil, 0)
+		if n == 0 { continue }
+		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
+		buf := memory.allocator_make_slice(context.allocator, u16, int(n + 1))
+		got := win.DragQueryFileW(hdrop, i, raw_data(buf), n + 1)
+		if s, err := win.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.array_alloc_append(&d.paths, s) }
+		memory.allocator_free_slice(context.allocator, buf)
+	}
+	DragFinish(hdrop)
+	if d.paths.count > 0 {
+		host.post(&d.app.loop, drop_open, d, .Input)
+	} else {
+		dropped_free(d)
+	}
+	return 0
+}
+
+@(private = "file")
+dropped_free :: proc(d: ^Dropped) {
+	for p in collections.array_alloc_slice(&d.paths) { memory.allocator_free_string(context.allocator, p) }
+	collections.array_alloc_destroy(&d.paths)
+	memory.allocator_free_ptr(context.allocator, d)
+}
+
+@(private = "file")
+drop_open :: proc(data: rawptr) {
+	d := (^Dropped)(data)
+	defer dropped_free(d)
+	app := d.app
+	if !app.dnd.cfg.open_files { return }
+	open_dropped_paths(app, collections.array_alloc_slice(&d.paths))
+}
+
+// ======== memcheck_report_windows.fm ========
+// The two heap / virtual-memory diagnostics of the memory-check driver (memcheck.odin's `vmmap` step): they walk the
+// process's Windows heaps and committed regions, which has no portable equivalent, so they are a Windows-only file with
+// an honest stub beside it (memcheck_report_other.odin). Each writes a report file for the endurance run to read.
+
+
+kernel32_mem :: #foreign "system:Kernel32.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32_mem {
+	@(link_name = "GetProcessHeaps") mem_GetProcessHeaps :: proc(n: u32, heaps: [^]win.HANDLE) -> u32 ---
+	@(link_name = "HeapLock") mem_HeapLock :: proc(heap: win.HANDLE) -> win.BOOL ---
+	@(link_name = "HeapUnlock") mem_HeapUnlock :: proc(heap: win.HANDLE) -> win.BOOL ---
+	@(link_name = "HeapWalk") mem_HeapWalk :: proc(heap: win.HANDLE, e: ^Mem_Heap_Entry) -> win.BOOL ---
+	@(link_name = "VirtualQuery") mem_VirtualQuery :: proc(address: uintptr, info: ^Mem_Basic_Info, length: uint) -> uint ---
+}
+
+ntdll_mem :: #foreign "system:ntdll.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign ntdll_mem {
+	@(link_name = "NtQueryInformationThread") mem_NtQueryInformationThread :: proc(thread: win.HANDLE, class: u32, info: rawptr, length: u32, returned: ^u32) -> i32 ---
+}
+
+@(private = "file") MEM_COMMIT :: 0x1000
+@(private = "file") MEM_PRIVATE :: 0x20000
+@(private = "file") MEM_MAPPED :: 0x40000
+@(private = "file") MEM_IMAGE :: 0x1000000
+@(private = "file") MEM_WRITABLE :: 0xCC   // PAGE_READWRITE, PAGE_WRITECOPY and their executable forms
+@(private = "file") MEM_IMAGE_SHOWN_FROM :: 1 << 20
+@(private = "file") MEM_THREAD_QUERY :: 0x0040   // THREAD_QUERY_INFORMATION
+// Only a Wasm linear memory reserves this much at once (wasm.wasmtime.static_memory_bytes).
+@(private = "file") WASM_RESERVE_FROM :: 1 << 30
+
+// The start of a thread's environment block: NT_TIB, whose third word is the end of the stack.
+@(private = "file")
+Mem_Teb :: struct { exception_list, stack_base, stack_limit: uintptr }
+
+// THREAD_BASIC_INFORMATION
+@(private = "file")
+Mem_Thread_Info :: struct {
+	exit_status: i32,
+	teb:         ^Mem_Teb,
+	client_id:   [2]uintptr,
+	affinity:    uintptr,
+	priority, base_priority: i32,
+}
+
+@(private = "file")
+Mem_Basic_Info :: struct {
+	base, alloc_base:     uintptr,
+	alloc_protect:        u32,
+	region_size:          uint,
+	state, protect, kind: u32,
+}
+
+@(private = "file")
+Mem_Heap_Entry :: struct {
+	data:             rawptr,
+	size:             u32,
+	overhead, region: u8,
+	flags:            u16,
+	_:                [3]uintptr,   // the block / region union
+}
+
+// The live blocks of the process heaps grouped by exact size (the biggest groups first): what the native libraries
+// hold that the tracker does not see. Slow; a diagnostic for the endurance run.
+memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
+	heaps: [64]win.HANDLE
+	n := min(int(mem_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
+	sizes := collections.map_alloc_make(context.temp_allocator, u32, [2]i64, 4096)   // size -> {count, bytes}
+	for i in 0 ..< n {
+		e: Mem_Heap_Entry
+		mem_HeapLock(heaps[i])
+		for mem_HeapWalk(heaps[i], &e) {
+			if e.flags & 0x4 == 0 { continue }   // PROCESS_HEAP_ENTRY_BUSY
+			v := collections.map_alloc_get_or_zero(&sizes, e.size)
+			v[0] += 1
+			v[1] += i64(e.size)
+			collections.map_alloc_set(&sizes, e.size, v)
+		}
+		mem_HeapUnlock(heaps[i])
+	}
+	Group :: struct { size: u32, count, bytes: i64 }
+	list := collections.array_alloc_make(context.temp_allocator, Group, sizes.count)
+	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; s := _me0.key; v := _me0.value; collections.array_alloc_append(&list, Group{s, v[0], v[1]}) }
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Group) -> bool { return a.bytes > b.bytes })
+	b := strings.allocator_builder_make(context.temp_allocator)
+	total: i64
+	for g in collections.array_alloc_slice(&list) { total += g.bytes }
+	fmt.printf_builder(&b, "total %.2f MB in %d sizes\n", fmt.value(f64(total) / 1048576), fmt.value(list.count))
+	for g, i in collections.array_alloc_slice(&list) {
+		if i >= top { break }
+		fmt.printf_builder(&b, "%d bytes\tx %d\t%.2f MB\n", fmt.value(g.size), fmt.value(g.count), fmt.value(f64(g.bytes) / 1048576))
+	}
+	_ = os.write_entire_file(file, transmute([]byte)strings.allocator_builder_to_string(&b))
+}
+
+// The biggest private committed allocations (one line each: base, committed MB, kind) and what the kinds add up to, to
+// find what a number is made of. A kind: a process heap's segment, a thread's stack, a Wasm linear memory (what reserves
+// WASM_RESERVE_FROM of address space), compiled code, or nothing known.
+memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
+	Kind :: enum u8 { Other, Heap, Stack, Linear, Exec }
+	Region :: struct { base: uintptr, committed: i64, reserved: i64, kind: Kind, heap: int }
+	regions := collections.map_alloc_make(context.temp_allocator, uintptr, Region, 256)
+	images := collections.map_alloc_make(context.temp_allocator, uintptr, i64, 64)   // what each module may write: the system charges it to the process as private bytes
+	mapped: i64
+	mbi: Mem_Basic_Info
+	addr: uintptr
+	for mem_VirtualQuery(addr, &mbi, size_of(mbi)) != 0 {
+		writable := mbi.state == MEM_COMMIT && mbi.protect & MEM_WRITABLE != 0
+		if mbi.kind == MEM_IMAGE && writable { _mk_0 := (mbi.alloc_base); _ = collections.map_alloc_set(&images, _mk_0, collections.map_alloc_get_or_zero(&images, _mk_0) + (i64(mbi.region_size))) }
+		if mbi.kind == MEM_MAPPED && writable { mapped += i64(mbi.region_size) }
+		if mbi.kind == MEM_PRIVATE && mbi.alloc_base != 0 {
+			r := collections.map_alloc_get_or_zero(&regions, mbi.alloc_base)
+			r.base = mbi.alloc_base
+			r.reserved += i64(mbi.region_size)
+			if mbi.state == MEM_COMMIT {
+				r.committed += i64(mbi.region_size)
+				if mbi.protect & 0xF0 != 0 { r.kind = .Exec }
+			}
+			collections.map_alloc_set(&regions, mbi.alloc_base, r)
+		}
+		next := mbi.base + uintptr(mbi.region_size)
+		if next <= addr { break }
+		addr = next
+	}
+	mark :: proc(regions: ^collections.Map(uintptr, Region), at: uintptr, kind: Kind, heap: int = 0) {
+		m: Mem_Basic_Info
+		if mem_VirtualQuery(at, &m, size_of(m)) == 0 { return }
+		if r, ok := collections.map_alloc_get_ptr(regions, m.alloc_base); ok { r.kind, r.heap = kind, heap }
+	}
+	heaps: [64]win.HANDLE
+	n := min(int(mem_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
+	for i in 0 ..< n {
+		e: Mem_Heap_Entry
+		mem_HeapLock(heaps[i])
+		for mem_HeapWalk(heaps[i], &e) { if e.data != nil { mark(&regions, uintptr(e.data), .Heap, i + 1) } }
+		mem_HeapUnlock(heaps[i])
+	}
+	if snap := win.CreateToolhelp32Snapshot(win.TH32CS_SNAPTHREAD, 0); snap != win.INVALID_HANDLE_VALUE {
+		defer win.CloseHandle(snap)
+		te := win.THREADENTRY32{dwSize = size_of(win.THREADENTRY32)}
+		for ok := win.Thread32First(snap, &te); ok; ok = win.Thread32Next(snap, &te) {
+			if te.th32OwnerProcessID != win.GetCurrentProcessId() { continue }
+			h := win.OpenThread(MEM_THREAD_QUERY, false, te.th32ThreadID)
+			if h == nil { continue }
+			info: Mem_Thread_Info
+			if mem_NtQueryInformationThread(h, 0, &info, size_of(info), nil) == 0 && info.teb != nil {
+				mark(&regions, info.teb.stack_limit, .Stack)
+			}
+			win.CloseHandle(h)
+		}
+	}
+	list := collections.array_alloc_make(context.temp_allocator, Region, regions.count)
+	totals: [Kind]i64
+	counts: [Kind]int
+	for _me0 in regions.entries { if _me0.state != .Occupied do continue; r := _me0.value;
+		if r.committed == 0 { continue }
+		x := r
+		if x.kind == .Other && x.reserved >= WASM_RESERVE_FROM { x.kind = .Linear }
+		totals[x.kind] += x.committed
+		counts[x.kind] += 1
+		collections.array_alloc_append(&list, x)
+	}
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Region) -> bool { return a.committed > b.committed })
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for total, k in totals { fmt.printf_builder(&b, "%v\t%.2f MB\t%d\n", fmt.value(int(k)), fmt.value(f64(total) / 1048576), fmt.value(counts[k])) }
+	fmt.printf_builder(&b, "Mapped\t%.2f MB\n", fmt.value(f64(mapped) / 1048576))
+	for _me1 in images.entries { if _me1.state != .Occupied do continue; base := _me1.key; bytes := _me1.value;
+		if bytes < MEM_IMAGE_SHOWN_FROM { continue }
+		name: [win.MAX_PATH]u16
+		n := win.GetModuleFileNameW(win.HMODULE(base), &name[0], len(name))
+		text, _ := win.utf16_to_utf8(name[:n], context.temp_allocator)
+		fmt.printf_builder(&b, "Image\t%.2f MB\t%s\n", fmt.value(f64(bytes) / 1048576), fmt.value(text))
+	}
+	for r, i in collections.array_alloc_slice(&list) {
+		if i >= top { break }
+		fmt.printf_builder(&b, "%x\t%.2f MB committed\t%.2f MB reserved\t%v %d\n", fmt.value(r.base), fmt.value(f64(r.committed) / 1048576), fmt.value(f64(r.reserved) / 1048576), fmt.value(int(r.kind)), fmt.value(r.heap))
+	}
+	_ = os.write_entire_file(file, transmute([]byte)strings.allocator_builder_to_string(&b))
+}
+
+// ======== memory_trim_windows.fm ========
+// Giving memory back on Windows (memory_trim.odin has the neutral part): compacts the process heaps' free blocks
+// (HeapCompact). Direct3D 12 and Vulkan drivers manage their own pools. memory_trim_other.odin is the Linux counterpart.
+
+
+kernel32_trim :: #foreign "system:Kernel32.lib"
+
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32_trim {
+	@(link_name = "GetProcessHeaps") trim_GetProcessHeaps :: proc(n: u32, heaps: [^]windows.HANDLE) -> u32 ---
+	@(link_name = "HeapCompact") trim_HeapCompact :: proc(heap: windows.HANDLE, flags: u32) -> uint ---
+}
+
+memory_trim_native :: proc(app: ^App) {
+	heaps: [64]windows.HANDLE
+	n := min(int(trim_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
+	for i in 0 ..< n { trim_HeapCompact(heaps[i], 0) }
+}
+
+// ======== pacing_timer_windows.fm ========
+// The timing of timed frames on Windows (pacing.odin): a high-resolution waitable timer the pacer arms for the time it
+// means to wait, then waits on while the window keeps taking input (platform.wait_handle). pacing_timer_other.odin is
+// the Linux counterpart, where there is no such object and the FIFO vblank does the fine pacing.
+
+
+// How much longer than the timer's own delay its wait may take before it gives up (a timer that never fired).
+PACER_TIMER_SLACK_MS :: 50
+
+pacer_timer_create :: proc() -> rawptr {
+	CREATE_WAITABLE_TIMER_HIGH_RESOLUTION :: 0x2
+	h := win.CreateWaitableTimerExW(nil, nil, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, win.TIMER_ALL_ACCESS)
+	if h == nil { h = win.CreateWaitableTimerExW(nil, nil, 0, win.TIMER_ALL_ACCESS) }   // before Windows 10 1803
+	return rawptr(h)
+}
+
+pacer_timer_destroy :: proc(timer: rawptr) {
+	if timer != nil { win.CloseHandle(win.HANDLE(timer)) }
+}
+
+// Arms the timer for `wait_ns` from now.
+pacer_timer_arm :: proc(timer: rawptr, wait_ns: i64) -> bool {
+	due := win.LARGE_INTEGER(-(wait_ns / 100))   // relative, in 100 ns units
+	return bool(win.SetWaitableTimerEx(win.HANDLE(timer), &due, 0, nil, nil, nil, 0))
+}
+
+// Waits on the timer armed for `wait_ns` while the window takes its input, time-stamped as it arrives.
+pacer_timer_wait :: proc(w: ^platform.Window, timer: rawptr, wait_ns: i64) {
+	platform.wait_handle(w, timer, int(wait_ns / NS_PER_MS) + PACER_TIMER_SLACK_MS)
+}
+
+// The armed timer goes off now (any thread): its wait ends.
+pacer_timer_fire :: proc(timer: rawptr) {
+	now := win.LARGE_INTEGER(-1)   // relative: 100 ns
+	win.SetWaitableTimerEx(win.HANDLE(timer), &now, 0, nil, nil, nil, 0)
+}
+
+// ======== prof_windows.fm ========
+// The Windows half of the frame measurement (prof.odin): the clock is QueryPerformanceCounter; the profiler's sampler
+// suspends threads and reads their context, and its report names the addresses through DbgHelp and the PDB.
+
+
+dbghelp :: #foreign "system:dbghelp.lib"
+kernel32_prof :: #foreign "system:Kernel32.lib"
+ntdll_prof :: #foreign "system:ntdll.lib"
+
+@(default_calling_convention = "system")
+#foreign ntdll_prof {
+	NtQuerySystemInformation :: proc(class: u32, buffer: rawptr, size: u32, returned: ^u32) -> i32 ---
+}
+
+@(default_calling_convention = "system")
+#foreign kernel32_prof {
+	GetModuleHandleExW :: proc(flags: u32, address: rawptr, out: ^win.HMODULE) -> win.BOOL ---
+	GetThreadDescription :: proc(thread: win.HANDLE, description: ^win.wstring) -> win.HRESULT ---
+}
+
+CONTEXT_CONTROL_AMD64 :: 0x100001
+CONTEXT_FULL_AMD64 :: 0x10000B
+
+// QueryPerformanceCounter: its ticks are converted with qpc_frequency.
+qpc :: proc "contextless" () -> i64 {
+	v: win.LARGE_INTEGER
+	win.QueryPerformanceCounter(&v)
+	return i64(v)
+}
+
+qpc_frequency :: proc "contextless" () -> f64 {
+	f: win.LARGE_INTEGER
+	win.QueryPerformanceFrequency(&f)
+	return f64(f)
+}
+
+#if PROFILE {
+
+SYM_OPTIONS :: 0x2 | 0x4 | 0x10   // undecorate, defer loads, line numbers
+
+SYMBOL_INFO :: struct {
+	SizeOfStruct, TypeIndex: u32,
+	Reserved:   [2]u64,
+	Index, Size: u32,
+	ModBase:    u64,
+	Flags:      u32,
+	Value, Address: u64,
+	Register, Scope, Tag, NameLen, MaxNameLen: u32,
+	Name:       [1]u8,
+}
+
+@(default_calling_convention = "system")
+#foreign dbghelp {
+	SymInitialize :: proc(process: win.HANDLE, search_path: cstring, invade: win.BOOL) -> win.BOOL ---
+	SymSetOptions :: proc(options: u32) -> u32 ---
+	SymFromAddr :: proc(process: win.HANDLE, address: u64, displacement: ^u64, symbol: ^SYMBOL_INFO) -> win.BOOL ---
+	SymGetLineFromAddr64 :: proc(process: win.HANDLE, address: u64, displacement: ^u32, line: ^IMAGEHLP_LINE64) -> win.BOOL ---
+}
+
+IMAGEHLP_LINE64 :: struct {
+	SizeOfStruct: u32,
+	Key:          rawptr,
+	LineNumber:   u32,
+	FileName:     cstring,
+	Address:      u64,
+}
+
+// The UI thread, for the sampler (a real handle: GetCurrentThread's pseudo handle means the caller).
+@(private = "file")
+sampler_target: win.HANDLE
+
+// The name of a code address. A public symbol has no size and SymFromAddr gives the nearest one before the address, however
+// far: every procedure the PDB names no symbol for read as the public symbol before it. Those are named by their source line.
+sym_name :: proc(proc_h: win.HANDLE, addr: u64, buf: []u8) -> (name: string, ok: bool) {
+	info := (^SYMBOL_INFO)(raw_data(buf))
+	info^ = {}
+	info.SizeOfStruct = size_of(SYMBOL_INFO)
+	info.MaxNameLen = u32(len(buf) - size_of(SYMBOL_INFO))
+	disp: u64
+	if !SymFromAddr(proc_h, addr, &disp, info) { return }
+	if info.Size == 0 || disp >= u64(info.Size) {
+		line := IMAGEHLP_LINE64{SizeOfStruct = size_of(IMAGEHLP_LINE64)}
+		line_disp: u32
+		if SymGetLineFromAddr64(proc_h, addr, &line_disp, &line) {
+			file := string(line.FileName)
+			if i := strings.last_index_any(file, "\\/"); i >= 0 { file = file[i + 1:] }
+			return fmt.printf_alloc(context.temp_allocator, "%s:%d", fmt.value(file), fmt.value(line.LineNumber)), true
+		}
+	}
+	return strings.clone_or_empty(context.temp_allocator, string(cstring(&info.Name[0]))), true
+}
+
+filetime_u64 :: proc(ft: win.FILETIME) -> u64 { return u64(ft.dwHighDateTime) << 32 | u64(ft.dwLowDateTime) }
+
+process_cpu :: proc() -> (user, kernel: u64) {
+	c, e, k, u: win.FILETIME
+	win.GetProcessTimes(win.GetCurrentProcess(), &c, &e, &k, &u)
+	return filetime_u64(u), filetime_u64(k)   // 100 ns units
+}
+
+// WREN_SAMPLE=1 (prof_init): the sampler of the UI thread, and with WREN_SAMPLE_THREADS=1 the one of the other threads.
+prof_sampling_start :: proc(app: ^App) {
+	win.timeBeginPeriod(1)
+	h: win.HANDLE
+	win.DuplicateHandle(win.GetCurrentProcess(), win.GetCurrentThread(), win.GetCurrentProcess(), &h, 0, false, win.DUPLICATE_SAME_ACCESS)
+	sampler_target = h
+	prof.clock = &app.phase_clock
+	prof.samples = memory.allocator_make_slice(context.allocator, Sample, 400_000)
+	if os.get_env(context.temp_allocator, "WREN_SAMPLE_STACK") == "1" || os.get_env(context.temp_allocator, "WREN_SAMPLE_STACKS") == "1" {   // (the second spelling is the one the DuckDuckGo audit used)
+		prof.stacks = true
+		m := win.GetModuleHandleW(nil)
+		prof.exe_lo = u64(uintptr(m))
+		nt := uintptr(m) + uintptr((^u32)(uintptr(m) + 0x3c)^)
+		prof.exe_hi = prof.exe_lo + u64((^u32)(nt + 0x50)^)
+	}
+	prof.sampling = true
+	prof.sampler = thread.create(sampler_proc)
+	thread.start(prof.sampler)
+	if os.get_env(context.temp_allocator, "WREN_SAMPLE_THREADS") == "1" {
+		prof.main_tid = win.GetCurrentThreadId()
+		prof.osamples = memory.allocator_make_slice(context.allocator, Osample, 600_000)
+		prof.osampler = thread.create(other_sampler_proc)
+		thread.start(prof.osampler)
+	}
+}
+
+// The return addresses that lie in the executable (the system's frames between are skipped; the unwind uses the unwind tables the system knows, JIT code's
+// included). In the copy made while the thread was stopped, once it runs again (stacks.Stack_Copy: a walk in place ended the browser on cnn.com, code without tables
+// sends it through nonsense, and the lookup of the tables takes a lock the stopped thread may hold).
+callers_in_exe :: proc(stack: ^stacks.Stack_Copy, ctx: ^win.CONTEXT) -> (out: [SAMPLE_DEPTH]u64) {
+	pcs: [SAMPLE_WALK_MOST]u64
+	n := 0
+	for pc in pcs[:stacks.stack_walk(stack, ctx, pcs[:])] {
+		if pc < prof.exe_lo || pc >= prof.exe_hi { continue }
+		out[n] = pc
+		n += 1
+		if n == SAMPLE_DEPTH { return }
+	}
+	return
+}
+
+// A sampler's millisecond, on a high-resolution timer: a Sleep(1) lasts the system's timer period, 5 to 16 ms in a process
+// without a window to show, and one load of a page was a few samples.
+sample_tick :: proc(timer: rawptr) {
+	if timer == nil || !pacer_timer_arm(timer, SAMPLE_PERIOD_NS) { win.Sleep(1); return }
+	win.WaitForSingleObject(win.HANDLE(timer), win.INFINITE)
+}
+
+sampler_proc :: proc(_: ^thread.Thread) {
+	sync.atomic_store(&sampler_tid, win.GetCurrentThreadId())   // (the other threads' sampler leaves it out)
+	timer := pacer_timer_create()
+	defer pacer_timer_destroy(timer)
+	stack: stacks.Stack_Copy
+	if prof.stacks { stacks.stack_copy_init(&stack) }
+	defer stacks.stack_copy_destroy(&stack)
+	for !sync.atomic_load(&prof.stop) {
+		sample_tick(timer)
+		if win.SuspendThread(sampler_target) == ~u32(0) { continue }
+		ctx: win.CONTEXT
+		ctx.ContextFlags = prof.stacks ? CONTEXT_FULL_AMD64 : CONTEXT_CONTROL_AMD64
+		got := win.GetThreadContext(sampler_target, &ctx)
+		if got && prof.stacks { stacks.stack_copy_take(&stack, ctx.Rsp) }
+		phase := prof.clock.cur
+		win.ResumeThread(sampler_target)
+		if got && prof.n_samples < len(prof.samples) {
+			sm := Sample{u64(ctx.Rip), phase, qpc(), {}}
+			if prof.stacks { sm.from = callers_in_exe(&stack, &ctx) }
+			prof.samples[prof.n_samples] = sm
+			prof.n_samples += 1
+		}
+	}
+}
+
+module_of :: proc(addr: u64) -> string {
+	h: win.HMODULE
+	if !GetModuleHandleExW(0x4 | 0x2, rawptr(uintptr(addr)), &h) { return "?" }
+	buf: [260]u16
+	n := win.GetModuleFileNameW(h, raw_data(buf[:]), 260)
+	name, _ := win.wstring_to_utf8(win.wstring(raw_data(buf[:])), int(n), context.temp_allocator)
+	if i := strings.last_index_any(name, "\\/"); i >= 0 { name = name[i + 1:] }
+	return name
+}
+
+// The system's list of the processes and their threads: what a thread is doing right now. (Its layout is the one the system's headers give for 64 bits.)
+@(private = "file") SYSTEM_PROCESS_INFORMATION :: 5
+@(private = "file") SYSTEM_LIST_BYTES :: 8 << 20
+@(private = "file") LIST_NEXT_ENTRY :: 0x0
+@(private = "file") LIST_THREAD_COUNT :: 0x4
+@(private = "file") LIST_PROCESS_ID :: 0x50
+@(private = "file") LIST_THREADS :: 0x100
+@(private = "file") LIST_THREAD_BYTES :: 0x50
+@(private = "file") LIST_THREAD_ID :: 0x30
+@(private = "file") LIST_THREAD_STATE :: 0x44
+@(private = "file") THREAD_READY :: 1
+@(private = "file") THREAD_RUNNING :: 2
+@(private = "file") THREAD_STANDBY :: 3
+@(private = "file") THREAD_SAMPLED_RIGHTS :: 0x2 | 0x8 | 0x800   // SUSPEND_RESUME | GET_CONTEXT | QUERY_LIMITED_INFORMATION
+@(private = "file") SYSCALL_OPCODE :: [2]u8{0x0F, 0x05}
+
+// WREN_SAMPLE_THREADS=1: the other threads of the process that are on a processor or waiting for one are stopped in turn, their instruction pointers read, their stacks copied (the main thread
+// has its own sampler). Which threads those are comes from the system's list, which is exact and slow (30 ms on a machine with many processes, the list being all of theirs): each thread it
+// names is then followed every millisecond, for as long as the list took, until it goes back into the system.
+// What was tried before, in order: the thread whose cycle counter moved most, then every thread that ran in the last second. The counter moves when a thread leaves the processor, and a list of
+// the threads read twice a second never saw one that lived for a load: the samples were of threads that had just gone back to their wait (0 of 44 807 samples running on repeated loads of p10k,
+// docs/performance.md round 25), and stopping a sleeping thread woke it for nothing.
+other_sampler_proc :: proc(_: ^thread.Thread) {
+	pid := uintptr(win.GetCurrentProcessId())
+	me := win.GetCurrentThreadId()
+	handles := collections.map_alloc_make(context.allocator, u32, win.HANDLE, 0)
+	followed := collections.array_alloc_make(context.allocator, u32, 64)
+	list := memory.allocator_make_slice(context.allocator, u8, int(SYSTEM_LIST_BYTES))
+	defer memory.allocator_free_slice(context.allocator, list)
+	timer := pacer_timer_create()
+	defer pacer_timer_destroy(timer)
+	stack: stacks.Stack_Copy
+	stacks.stack_copy_init(&stack)
+	defer stacks.stack_copy_destroy(&stack)
+	for !sync.atomic_load(&prof.stop) {
+		began := qpc()
+		collections.array_alloc_clear(&followed)
+		size: u32
+		if NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, raw_data(list), u32(len(list)), &size) >= 0 {
+			entry := uintptr(raw_data(list))
+			for entry != 0 && (^uintptr)(entry + LIST_PROCESS_ID)^ != pid {
+				next := (^u32)(entry + LIST_NEXT_ENTRY)^
+				entry = next == 0 ? 0 : entry + uintptr(next)
+			}
+			for i in 0 ..< (entry == 0 ? 0 : uintptr((^u32)(entry + LIST_THREAD_COUNT)^)) {
+				row := entry + LIST_THREADS + i * LIST_THREAD_BYTES
+				state := (^u32)(row + LIST_THREAD_STATE)^
+				tid := u32((^uintptr)(row + LIST_THREAD_ID)^)
+				if state != THREAD_RUNNING && state != THREAD_READY && state != THREAD_STANDBY { continue }
+				if tid == me || tid == prof.main_tid || tid == sync.atomic_load(&sampler_tid) { continue }
+				collections.array_alloc_append(&followed, tid)
+			}
+		}
+		took := qpc() - began
+		until := qpc() + took
+		for {
+			for i := followed.count - 1; i >= 0; i -= 1 {
+				if !other_sample(followed.data[i], &handles, &stack) { collections.array_alloc_unordered_remove(&followed, i) }
+			}
+			sample_tick(timer)
+			if followed.count == 0 || qpc() >= until || sync.atomic_load(&prof.stop) { break }
+		}
+	}
+	for _me0 in handles.entries { if _me0.state != .Occupied do continue; h := _me0.value; win.CloseHandle(h) }
+	collections.map_alloc_destroy(&handles)
+	collections.array_alloc_destroy(&followed)
+}
+
+// A sample of a thread. False: it has left user code, or the process.
+@(private = "file")
+other_sample :: proc(tid: u32, handles: ^collections.Map(u32, win.HANDLE), stack: ^stacks.Stack_Copy) -> bool {
+	h, known := collections.map_alloc_get(handles, tid)
+	if !known {
+		h = win.OpenThread(THREAD_SAMPLED_RIGHTS, false, tid)
+		if h == nil { return false }
+		collections.map_alloc_set(handles, tid, h)
+		collections.map_alloc_set(&prof.names, tid, thread_name(h))
+	}
+	if win.SuspendThread(h) == ~u32(0) {   // (it ended, and its id may come back)
+		win.CloseHandle(h)
+		collections.map_alloc_delete_key(handles, tid)
+		return false
+	}
+	ctx: win.CONTEXT
+	ctx.ContextFlags = CONTEXT_FULL_AMD64
+	got := win.GetThreadContext(h, &ctx)
+	if got { stacks.stack_copy_take(stack, ctx.Rsp) }
+	win.ResumeThread(h)
+	if !got { return false }
+	rip := u64(ctx.Rip)
+	if prof.n_osamples < len(prof.osamples) {
+		s := Osample{tid = tid, rip = rip}
+		s.from = callers_in_exe(stack, &ctx)
+		prof.osamples[prof.n_osamples] = s
+		prof.n_osamples += 1
+	}
+	before: [2]u8
+	read: uint
+	win.ReadProcessMemory(win.GetCurrentProcess(), rawptr(uintptr(rip - len(before))), &before, len(before), &read)
+	return before != SYSCALL_OPCODE
+}
+
+
+// The name a thread gave itself ("": none).
+@(private = "file")
+thread_name :: proc(h: win.HANDLE) -> string {
+	w: win.wstring
+	if GetThreadDescription(h, &w) < 0 || w == nil { return "" }
+	defer win.LocalFree(rawptr(w))
+	name, _ := win.wstring_to_utf8(w, -1, context.allocator)
+	return name
+}
+
+@(private = "file")
+sampler_tid: u32
+
+// The other threads' samples: per thread, how much of it was spent waiting and the functions it was in when it was not, with who
+// called them. A thread that spins in the kernel (a yield, a zero-timeout wait) shows as "running" in a system call.
+report_threads :: proc(sb: ^strings.Allocator_Builder) {
+	proc_h := win.GetCurrentProcess()
+	SymSetOptions(SYM_OPTIONS)
+	SymInitialize(proc_h, ".;build", true)
+	buf: [768]u8
+	cache := collections.map_alloc_make(context.temp_allocator, u64, string, 0)
+	sym :: proc(addr: u64, proc_h: win.HANDLE, buf: []u8, cache: ^collections.Map(u64, string)) -> string {
+		if s, ok := collections.map_alloc_get(cache, addr); ok { return s }
+		name, ok := sym_name(proc_h, addr, buf)
+		r := ok ? fmt.printf_alloc(context.temp_allocator, "%s!%s", fmt.value(module_of(addr)), fmt.value(name)) : fmt.printf_alloc(context.temp_allocator, "%s+0x%x", fmt.value(module_of(addr)), fmt.value(addr & 0xffff))
+		r = strings.clone_or_empty(context.temp_allocator, r)
+		collections.map_alloc_set(cache, addr, r)
+		return r
+	}
+	waiting :: proc(name: string) -> bool {
+		for w in ([]string{"WaitForAlertByThread", "WaitForSingleObject", "WaitForMultipleObjects", "RemoveIoCompletion", "WaitForWorkViaWorkerFactory", "WaitOnAddress", "MsgWaitForMultipleObjects", "GetMessage", "WaitForKeyedEvent", "ZwWaitForAlertByThreadId", "SleepEx"}) {
+			if strings.contains(name, w) { return true }
+		}
+		return false
+	}
+	Thread_Row :: struct { tid: u32, total, wait: int, by: collections.Map(string, int), incl: collections.Map(string, int) }   // incl: by function anywhere on the stack
+	rows := collections.map_alloc_make(context.temp_allocator, u32, ^Thread_Row, 0)
+	for s in prof.osamples[:prof.n_osamples] {
+		r, ok := collections.map_alloc_get(&rows, s.tid)
+		if !ok {
+			r = memory.allocator_new(context.temp_allocator, Thread_Row)
+			r.tid = s.tid
+			r.by = collections.map_alloc_make(context.temp_allocator, string, int, 0)
+			r.incl = collections.map_alloc_make(context.temp_allocator, string, int, 0)
+			collections.map_alloc_set(&rows, s.tid, r)
+		}
+		r.total += 1
+		top := sym(s.rip, proc_h, buf[:], &cache)
+		if waiting(top) { r.wait += 1; continue }
+		key := top
+		for j in 0 ..< 3 {
+			a := s.from[j]
+			if a == 0 { break }
+			key = fmt.printf_alloc(context.temp_allocator, "%s <- %s", fmt.value(key), fmt.value(sym(a, proc_h, buf[:], &cache)))
+		}
+		_mk_0 := (key); _ = collections.map_alloc_set(&r.by, _mk_0, collections.map_alloc_get_or_zero(&r.by, _mk_0) + (1))
+		// inclusive: each function once per sample (recursion counted once)
+		seen: [SAMPLE_DEPTH + 1]string
+		n := 0
+		frames: for j in 0 ..= SAMPLE_DEPTH {
+			addr := j == 0 ? s.rip : s.from[j - 1]
+			if addr == 0 { break }
+			name := sym(addr, proc_h, buf[:], &cache)
+			for k in 0 ..< n { if seen[k] == name { continue frames } }
+			seen[n] = name
+			n += 1
+			_mk_1 := (name); _ = collections.map_alloc_set(&r.incl, _mk_1, collections.map_alloc_get_or_zero(&r.incl, _mk_1) + (1))
+		}
+	}
+	list := collections.array_alloc_make(context.temp_allocator, ^Thread_Row, 0)
+	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; collections.array_alloc_append(&list, r) }
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: ^Thread_Row) -> bool { return a.total - a.wait > b.total - b.wait })
+	fmt.printf_builder(sb, "\n=== the other threads (WREN_SAMPLE_THREADS=1): %d samples of %d threads; the busiest first (running = not in a wait) ===\n", fmt.value(prof.n_osamples), fmt.value(list.count))
+	running_all := 0
+	for r in collections.array_alloc_slice(&list) { running_all += r.total - r.wait }
+	fmt.printf_builder(sb, "all threads: %d of %d samples were not in a wait (%.1f %%)\n", fmt.value(running_all), fmt.value(prof.n_osamples), fmt.value(f64(running_all) * 100 / f64(max(prof.n_osamples, 1))))
+	for r, i in collections.array_alloc_slice(&list) {
+		if i >= 12 { break }
+		fmt.printf_builder(sb, "\n  thread %d %s: %d samples, running %d (%.0f %%)\n", fmt.value(r.tid), fmt.value(collections.map_alloc_get_or_zero(&prof.names, r.tid)), fmt.value(r.total), fmt.value(r.total - r.wait), fmt.value(f64(r.total - r.wait) * 100 / f64(max(r.total, 1))))
+		Row :: struct { k: string, v: int }
+		items := collections.array_alloc_make(context.temp_allocator, Row, 0)
+		for _me1 in r.by.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.array_alloc_append(&items, Row{k, v}) }
+		slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
+		for it, j in collections.array_alloc_slice(&items) {
+			if j >= 7 { break }
+			fmt.printf_builder(sb, "    %5.1f %%  %s\n", fmt.value(f64(it.v) * 100 / f64(max(r.total - r.wait, 1))), fmt.value(it.k))
+		}
+		collections.array_alloc_clear(&items)
+		for _me2 in r.incl.entries { if _me2.state != .Occupied do continue; k := _me2.key; v := _me2.value; collections.array_alloc_append(&items, Row{k, v}) }
+		slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
+		fmt.printf_builder(sb, "    on the stack (inclusive):\n")
+		for it, j in collections.array_alloc_slice(&items) {
+			if j >= THREAD_INCLUSIVE_ROWS { break }
+			fmt.printf_builder(sb, "    %5.1f %%  %s\n", fmt.value(f64(it.v) * 100 / f64(max(r.total - r.wait, 1))), fmt.value(it.k))
+		}
+	}
+}
+
+// The functions on the stack listed for each of the busiest other threads.
+@(private = "file") THREAD_INCLUSIVE_ROWS :: 30
+
+// Start-up moments since the process was created (its creation time, brought into the QPC time line).
+report_startup :: proc(sb: ^strings.Allocator_Builder) {
+	c, e, k, u: win.FILETIME
+	win.GetProcessTimes(win.GetCurrentProcess(), &c, &e, &k, &u)
+	now_ft: win.FILETIME
+	win.GetSystemTimePreciseAsFileTime(&now_ft)
+	now_q := qpc()
+	since_ms := f64(filetime_u64(now_ft) - filetime_u64(c)) / 1e4
+	created := f64(now_q) - since_ms * prof.freq / 1000   // QPC of the process creation
+	at :: proc(q: i64, created, freq: f64) -> f64 { return (f64(q) - created) * 1000 / freq }
+	fmt.printf_builder(sb, "\n-- start-up (ms since the process was created)\n")
+	for m in Startup_Mark {
+		if startup_marks[m] == 0 { fmt.printf_builder(sb, "  %-17v        -\n", fmt.value((proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m))); continue }
+		fmt.printf_builder(sb, "  %-17v %8.1f\n", fmt.value((proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m)), fmt.value("<Page_Cursor>"))
+	}
+	if startup_marks[.Navigation] != 0 && startup_marks[.First_Page_Paint] != 0 {
+		fmt.printf_builder(sb, "  navigation -> first page paint: %.1f ms\n", fmt.value(f64(startup_marks[.First_Page_Paint] - startup_marks[.Navigation]) * 1000 / prof.freq))
+	}
+	// the page as it ends up: the first frame that paints as many layout items as the last one
+	if n := prof.frames.count; n > 0 && prof.frames.data[n - 1].items > 0 {
+		final := prof.frames.data[n - 1].items
+		for f in collections.array_alloc_slice(&prof.frames) {
+			if f.items < final { continue }
+			t := at(prof.t0, created, prof.freq) + f64(f.t_ms)
+			fmt.printf_builder(sb, "  first frame with the page's final content (%d items): %.1f ms", fmt.value(final), fmt.value(t))
+			if startup_marks[.Navigation] != 0 { fmt.printf_builder(sb, " (navigation + %.1f ms)", fmt.value(t - at(startup_marks[.Navigation], created, prof.freq))) }
+			strings.allocator_builder_append_byte(sb, '\n')
+			break
+		}
+	}
+}
+
+report_samples :: proc(sb: ^strings.Allocator_Builder) {
+	proc_h := win.GetCurrentProcess()
+	SymSetOptions(SYM_OPTIONS)
+	SymInitialize(proc_h, ".;build", true)
+
+	// resolve each distinct address once
+	Sym :: struct { name, module: string }
+	cache := collections.map_alloc_make(context.temp_allocator, u64, Sym, 0)
+	buf: [768]u8
+	resolve :: proc(addr: u64, proc_h: win.HANDLE, buf: []u8) -> Sym {
+		mod := module_of(addr)
+		if name, ok := sym_name(proc_h, addr, buf); ok { return {strings.clone_or_empty(context.temp_allocator, name), mod} }
+		return {fmt.printf_alloc(context.temp_allocator, "%s+0x%x", fmt.value(mod), fmt.value(addr & 0xffff)), mod}
+	}
+
+	total := prof.n_samples
+	idle := 0
+	by_symbol := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	by_module := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	by_phase_symbol := collections.map_alloc_make(context.temp_allocator, Phase, collections.Map(string, int), 0)
+	by_phase := collections.map_alloc_make(context.temp_allocator, Phase, int, 0)
+	for s in prof.samples[:prof.n_samples] {
+		sym, ok := collections.map_alloc_get(&cache, s.rip)
+		if !ok { sym = resolve(s.rip, proc_h, buf[:]); collections.map_alloc_set(&cache, s.rip, sym) }
+		key := fmt.printf_alloc(context.temp_allocator, "%s!%s", fmt.value(sym.module), fmt.value(sym.name))
+		_mk_0 := (key); _ = collections.map_alloc_set(&by_symbol, _mk_0, collections.map_alloc_get_or_zero(&by_symbol, _mk_0) + (1))
+		_mk_1 := (sym.module); _ = collections.map_alloc_set(&by_module, _mk_1, collections.map_alloc_get_or_zero(&by_module, _mk_1) + (1))
+		_mk_2 := (s.phase); _ = collections.map_alloc_set(&by_phase, _mk_2, collections.map_alloc_get_or_zero(&by_phase, _mk_2) + (1))
+		m, has := collections.map_alloc_get(&by_phase_symbol, s.phase)
+		if !has { m = collections.map_alloc_make(context.temp_allocator, string, int, 0) }
+		_mk_3 := (key); _ = collections.map_alloc_set(&m, _mk_3, collections.map_alloc_get_or_zero(&m, _mk_3) + (1))
+		collections.map_alloc_set(&by_phase_symbol, s.phase, m)
+		if s.phase == .Idle { idle += 1 }
+	}
+
+	top :: proc(sb: ^strings.Allocator_Builder, m: collections.Map(string, int), n: int, total: int, indent: string) {
+		Row :: struct { k: string, v: int }
+		rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_append(&rows, Row{k, v}) }
+		slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
+		for r, i in collections.array_alloc_slice(&rows) { if i >= n { break }; fmt.printf_builder(sb, "%s%5.1f %%  %6d  %s\n", fmt.value(indent), fmt.value(f64(r.v) * 100 / f64(max(total, 1))), fmt.value(r.v), fmt.value(r.k)) }
+	}
+
+	fmt.printf_builder(sb, "\n=== sampling: %d samples (1 ms), %d while idle-waiting (%.1f %%) ===\n", fmt.value(total), fmt.value(idle), fmt.value(f64(idle) * 100 / f64(max(total, 1))))
+	fmt.printf_builder(sb, "\n-- by phase (share of all samples)\n")
+	phases := collections.array_alloc_make(context.temp_allocator, Phase, 0)
+	for _me0 in by_phase.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.array_alloc_append(&phases, p) }
+	slice.sort_by(collections.array_alloc_slice(&phases), proc(a, b: Phase) -> bool { return prof.n_samples > 0 && a < b })
+	for p in collections.array_alloc_slice(&phases) { fmt.printf_builder(sb, "  %5.1f %%  %6d  %v\n", fmt.value(f64(collections.map_alloc_get_or_zero(&by_phase, p)) * 100 / f64(max(total, 1))), fmt.value(collections.map_alloc_get_or_zero(&by_phase, p)), fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p))) }
+	fmt.printf_builder(sb, "\n-- by module\n")
+	top(sb, by_module, 12, total, "  ")
+	fmt.printf_builder(sb, "\n-- hottest functions overall\n")
+	top(sb, by_symbol, 35, total, "  ")
+	for p in collections.array_alloc_slice(&phases) {
+		if p == .Idle || p == .None || collections.map_alloc_get_or_zero(&by_phase, p) < 20 { continue }
+		fmt.printf_builder(sb, "\n-- hottest functions in phase %v (%d samples)\n", fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), fmt.value(collections.map_alloc_get_or_zero(&by_phase, p)))
+		top(sb, collections.map_alloc_get_or_zero(&by_phase_symbol, p), 15, collections.map_alloc_get_or_zero(&by_phase, p), "  ")
+	}
+
+	// With WREN_SAMPLE_STACK=1: the samples of work (not waiting) by the functions anywhere on the stack, and what ran below
+	// WREN_SAMPLE_UNDER=<function> (its callees, self and inclusive).
+	if prof.stacks {
+		incl := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+		under_name := os.get_env(context.temp_allocator, "WREN_SAMPLE_UNDER")
+		under_self := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+		under_incl := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+		under_total, active := 0, 0
+		names := collections.array_alloc_make(context.temp_allocator, string, int(SAMPLE_DEPTH + 2))
+		for s in prof.samples[:prof.n_samples] {
+			if s.phase == .Idle || s.phase == .Wait || s.phase == .None { continue }
+			active += 1
+			collections.array_alloc_clear(&names)
+			collections.array_alloc_append(&names, collections.map_alloc_get_or_zero(&cache, s.rip).name)
+			for a in s.from {
+				if a == 0 { break }
+				cs, ok := collections.map_alloc_get(&cache, a)
+				if !ok { cs = resolve(a, proc_h, buf[:]); collections.map_alloc_set(&cache, a, cs) }
+				collections.array_alloc_append(&names, cs.name)
+			}
+			at := -1
+			for nm, i in collections.array_alloc_slice(&names) {
+				dup := false
+				for j in 0 ..< i { if names.data[j] == nm { dup = true; break } }
+				if dup { continue }
+				_mk_4 := (nm); _ = collections.map_alloc_set(&incl, _mk_4, collections.map_alloc_get_or_zero(&incl, _mk_4) + (1))
+				if under_name != "" && at < 0 && nm == under_name { at = i }
+			}
+			if at >= 0 {
+				under_total += 1
+				_mk_5 := (names.data[0]); _ = collections.map_alloc_set(&under_self, _mk_5, collections.map_alloc_get_or_zero(&under_self, _mk_5) + (1))
+				for i in 0 ..< at {
+					dup := false
+					for j in 0 ..< i { if names.data[j] == names.data[i] { dup = true; break } }
+					if !dup { _mk_6 := (names.data[i]); _ = collections.map_alloc_set(&under_incl, _mk_6, collections.map_alloc_get_or_zero(&under_incl, _mk_6) + (1)) }
+				}
+			}
+		}
+		fmt.printf_builder(sb, "\n-- functions on the stack of the samples of work, inclusive (%d samples; the executable's frames only)\n", fmt.value(active))
+		top(sb, incl, 45, active, "  ")
+		if under_name != "" && under_total > 0 {
+			fmt.printf_builder(sb, "\n-- below %s (%d samples): what ran, self\n", fmt.value(under_name), fmt.value(under_total))
+			top(sb, under_self, 25, under_total, "  ")
+			fmt.printf_builder(sb, "\n-- below %s: callees, inclusive\n", fmt.value(under_name))
+			top(sb, under_incl, 30, under_total, "  ")
+		}
+	}
+
+	// the frames whose CPU work (without the wait for the screen) ran past WREN_SLOW_MS (30): what they spent it in. The
+	// averages above bury a script that takes 85 ms once in 5 s.
+	slow_ms := 30.0
+	if v := os.get_env(context.temp_allocator, "WREN_SLOW_MS"); v != "" { if f, ok := strconv.parse_f64(v); ok { slow_ms = f } }
+	from_ms := 0.0   // (WREN_SLOW_FROM_MS: not the load)
+	if v := os.get_env(context.temp_allocator, "WREN_SLOW_FROM_MS"); v != "" { if f, ok := strconv.parse_f64(v); ok { from_ms = f } }
+	slow := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	slow_total, slow_frames := 0, 0
+	next := 0
+	for f in collections.array_alloc_slice(&prof.frames) {
+		work := f64(f.dur[.Frame] - f.dur[.Wait] - f.dur[.Present])
+		if work <= slow_ms || f64(f.t_ms) < from_ms { continue }
+		slow_frames += 1
+		end := f64(f.t_ms)
+		start := end - f64(f.dur[.Frame])
+		for next < prof.n_samples && f64(prof.samples[next].t - prof.t0) * 1000 / prof.freq < start { next += 1 }
+		for j := next; j < prof.n_samples; j += 1 {
+			s := prof.samples[j]
+			ms := f64(s.t - prof.t0) * 1000 / prof.freq
+			if ms > end { break }
+			if s.phase == .Wait || s.phase == .Idle || s.phase == .Present { continue }
+			sym := collections.map_alloc_get_or_zero(&cache, s.rip)
+			key := fmt.printf_alloc(context.temp_allocator, "%s!%s [%v]", fmt.value(sym.module), fmt.value(sym.name), fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(s.phase)))
+			if s.from[0] != 0 {
+				for a in s.from[:2] {
+					if a == 0 { break }
+					cs, ok := collections.map_alloc_get(&cache, a)
+					if !ok { cs = resolve(a, proc_h, buf[:]); collections.map_alloc_set(&cache, a, cs) }
+					key = fmt.printf_alloc(context.temp_allocator, "%s <- %s", fmt.value(key), fmt.value(cs.name))
+				}
+			}
+			_mk_7 := (key); _ = collections.map_alloc_set(&slow, _mk_7, collections.map_alloc_get_or_zero(&slow, _mk_7) + (1))
+			slow_total += 1
+		}
+	}
+	if slow_frames > 0 {
+		fmt.printf_builder(sb, "\n-- hottest functions in the %d frames with more than %.0f ms of CPU work (%d samples)\n", fmt.value(slow_frames), fmt.value(slow_ms), fmt.value(slow_total))
+		top(sb, slow, 25, slow_total, "  ")
+	}
+}
+
+}
+
+// ======== remote_window_windows.fm ========
+// The window-manager operations of the remote control that still speak straight to the native window (remote_methods.odin
+// made the rest neutral): simulating a DPI change, setting an outer rectangle from a client size, restoring to normal,
+// reading the HWND for a UI Automation client, and the show / raise / minimize choices a capture makes without taking
+// focus. All Windows-specific; remote_window_other.odin is the Linux counterpart (best effort, Wayland cannot position).
+
+
+// Simulates a DPI change on a real window (WM_DPICHANGED with a scaled rectangle), the way a monitor move would.
+window_native_simulate_dpi :: proc(w: ^platform.Window, dpi: int) {
+	hwnd := w.hwnd
+	rc: win.RECT
+	win.GetWindowRect(hwnd, &rc)
+	old := max(w.dpi_scale, 0.25) * 96
+	k := f32(dpi) / old
+	r := win.RECT{rc.left, rc.top, rc.left + i32(f32(rc.right - rc.left) * k + 0.5), rc.top + i32(f32(rc.bottom - rc.top) * k + 0.5)}
+	win.SendMessageW(hwnd, win.WM_DPICHANGED, win.WPARAM(uint(dpi) | uint(dpi) << 16), win.LPARAM(uintptr(&r)))
+}
+
+// Sets the window's bounds from a client size (turned into the outer rectangle the frame needs) and / or a position.
+window_native_set_bounds :: proc(w: ^platform.Window, left, top, cw, ch: int, size, move: bool) {
+	hwnd := w.hwnd
+	rc: win.RECT
+	win.GetWindowRect(hwnd, &rc)
+	dpi := win.GetDpiForWindow(hwnd)
+	frame := win.RECT{0, 0, i32(max(cw, 1)), i32(max(ch, 1))}
+	win.AdjustWindowRectExForDpi(&frame, win.WS_OVERLAPPEDWINDOW, false, 0, dpi)
+	if platform.is_integrated_title(w) { frame.top = 0 }
+	flags: win.UINT = win.SWP_NOZORDER | win.SWP_NOACTIVATE
+	if !size { flags |= win.SWP_NOSIZE }
+	if !move { flags |= win.SWP_NOMOVE }
+	win.SetWindowPos(hwnd, nil, i32(left), i32(top), frame.right - frame.left, frame.bottom - frame.top, flags)
+}
+
+// Restores a window to the normal state (not maximized, not minimized), without taking the focus.
+window_native_restore :: proc(w: ^platform.Window) {
+	win.ShowWindow(w.hwnd, win.SW_SHOWNOACTIVATE)
+	if platform.is_maximized(w) || platform.is_minimized(w) { win.ShowWindow(w.hwnd, win.SW_RESTORE) }
+}
+
+// The native window handle a UI Automation client reads (0 for a headless window).
+window_native_handle :: proc(w: ^platform.Window) -> u64 {
+	if w == nil || platform.is_offscreen(w) { return 0 }
+	return u64(uintptr(w.hwnd))
+}
+
+// Above the other windows, without taking the system's focus (a drag across windows finds it on top).
+window_native_raise_top :: proc(w: ^platform.Window) {
+	win.SetWindowPos(w.hwnd, win.HWND_TOP, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE)
+}
+
+// Shows a minimized window again without taking the focus (a capture needs it drawn, not in front).
+window_native_show_no_activate :: proc(w: ^platform.Window) {
+	win.ShowWindow(w.hwnd, win.SW_SHOWNOACTIVATE)
+}
+
+// Minimizes a window again without taking the focus (after a capture that had to restore it).
+window_native_minimize_no_activate :: proc(w: ^platform.Window) {
+	win.ShowWindow(w.hwnd, win.SW_SHOWMINNOACTIVE)
+}
+
+// Up with the keyboard when another program hands Wren an address: through the instance's handover (the foreground
+// right it was given).
+window_native_raise_handed :: proc(w: ^platform.Window, token: string) { instance.raise_window(rawptr(w.hwnd)) }
+
+// The state a headless window says it is in (window_apply, remote_methods.odin): the Win32 window keeps it in off_state.
+window_emulated_state :: proc(w: ^platform.Window, state: string) {
+	switch state {
+	case "normal":     w.off_state = .Normal
+	case "minimized":  w.off_state = .Minimized
+	case "maximized":  w.off_state = .Maximized
+	case "fullscreen": w.off_state = .Fullscreen
+	}
+}
+
+// ======== selection_colors_windows.fm ========
+// The default text-selection colors on Windows: the system highlight (COLOR_HIGHLIGHT / COLOR_HIGHLIGHTTEXT), used when
+// the preference is not a colour. selection_colors_other.odin has the Linux defaults.
+
+
+@(private = "file")
+sys_color :: proc(index: i32) -> draw.Color {
+	c := GetSysColor(index)
+	return draw.srgb(f32(c & 0xff) / 255, f32((c >> 8) & 0xff) / 255, f32((c >> 16) & 0xff) / 255, 1)
+}
+
+system_selection_bg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHT) }
+system_selection_fg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHTTEXT) }
+
+// ======== shell_frames_windows.fm ========
+// Reading the thread's message queue to pace the chrome frames inside the system's modal loops (live resize, a menu,
+// where WM_PAINT drives frames): what input and repaints wait, and whether genuine user input (not another thread's
+// wake-up) is pending so a frame is shown at once. Windows only (the Win32 queue); shell_frames_other.odin answers
+// false off Windows, where the toolkit's event loop drives frames and there is no such modal pump.
+
+
+user32_shell :: #foreign "system:User32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign user32_shell {
+	GetQueueStatus :: proc(flags: u32) -> u32 ---
+	PeekMessageW   :: proc(msg: ^win.MSG, hwnd: win.HWND, filter_min, filter_max, remove: u32) -> win.BOOL ---
+	GetTopWindow   :: proc(hwnd: win.HWND) -> win.HWND ---
+}
+
+// Messages wait in the thread's queue (input, posted or sent messages, a repaint), without taking them.
+shell_input_pending :: proc() -> bool {
+	QS_KEY :: 0x0001; QS_MOUSEMOVE :: 0x0002; QS_MOUSEBUTTON :: 0x0004; QS_POSTMESSAGE :: 0x0008
+	QS_PAINT :: 0x0020; QS_SENDMESSAGE :: 0x0040
+	status := GetQueueStatus(QS_KEY | QS_MOUSEMOVE | QS_MOUSEBUTTON | QS_POSTMESSAGE | QS_PAINT | QS_SENDMESSAGE)
+	return status >> 16 != 0   // (the high word: kinds of messages now in the queue)
+}
+
+// The user's input waits in the thread's queue: keys, pointer, buttons, touch, raw input, hot keys. Not the messages
+// other threads post to wake the loop (a network chunk, a decoded picture, a timer): those are work for the next frame,
+// not a hand on the keyboard, and counting them made every frame of a busy page "answer input" (shown at once, the
+// screen's slot not waited for: twice the display's rate while a video played).
+shell_user_input_pending :: proc() -> bool {
+	QS_KEY :: 0x0001; QS_MOUSEMOVE :: 0x0002; QS_MOUSEBUTTON :: 0x0004; QS_POSTMESSAGE :: 0x0008; QS_HOTKEY :: 0x0080
+	QS_RAWINPUT :: 0x0400; QS_TOUCH :: 0x0800; QS_POINTER :: 0x1000
+	status := GetQueueStatus(QS_KEY | QS_MOUSEMOVE | QS_MOUSEBUTTON | QS_POSTMESSAGE | QS_HOTKEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER)
+	if status >> 16 & (QS_KEY | QS_MOUSEMOVE | QS_MOUSEBUTTON | QS_HOTKEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER) != 0 { return true }
+	if status >> 16 & QS_POSTMESSAGE == 0 { return false }
+	// only posted messages wait: other threads' wake-ups, or input posted to the window (an automation driver, a remote
+	// desktop): look through them for keys, pointer and touch
+	WM_KEYFIRST :: 0x0100; WM_KEYLAST :: 0x0109; WM_MOUSEFIRST :: 0x0200; WM_MOUSELAST :: 0x020E
+	WM_TOUCH :: 0x0240; WM_POINTERFIRST :: 0x0245; WM_POINTERLAST :: 0x0258
+	PM_NOREMOVE :: 0x0000; PM_NOYIELD :: 0x0002
+	msg: win.MSG
+	for r in ([4][2]u32{{WM_KEYFIRST, WM_KEYLAST}, {WM_MOUSEFIRST, WM_MOUSELAST}, {WM_TOUCH, WM_TOUCH}, {WM_POINTERFIRST, WM_POINTERLAST}}) {
+		if PeekMessageW(&msg, nil, r[0], r[1], PM_NOREMOVE | PM_NOYIELD) { return true }
+	}
+	return false
+}
+
+// ======== shell_native_windows.fm ========
+// What the shell asks of the Win32 windows themselves, beside the toolkit: the windows it hooks (app_commands_windows.odin,
+// local_paths_windows.odin), a window hidden at once, the size of a window before its first size event, a window raised
+// above another. shell_native_other.odin is the same names off Windows, where the toolkit does these or nothing needs them.
+
+
+// The windows the shell subclassed, kept so that it can undo it (App.native).
+Native_Hooks :: struct {
+	cmd_hwnd:  win.HWND,   // app_commands_windows.odin: the window the system's app commands reach
+	drop_hwnd: win.HWND,   // local_paths_windows.odin: the window files are dropped on
+}
+
+// Every window of the App off the screen at once (app_stop): the compositor removes a window only once it is destroyed,
+// and the teardown before that can take seconds.
+native_hide_all :: proc(app: ^App) {
+	for w in collections.array_alloc_slice(&app.windows) { if w.win.hwnd != nil { win.ShowWindow(win.HWND(w.win.hwnd), win.SW_HIDE) } }
+}
+
+// A new window's size while its first size event is still to come: the system's client rectangle (at least 1 x 1).
+native_size_now :: proc(w: ^platform.Window) {
+	cr: win.RECT
+	win.GetClientRect(win.HWND(w.hwnd), &cr)
+	w.size = {max(int(cr.right - cr.left), 1), max(int(cr.bottom - cr.top), 1)}
+}
+
+// The developer tools' window above the browser window it came from. `placed`: a saved placement keeps its position
+// (SWP_NOMOVE only when it has none, so that the system's place near the browser window stays).
+native_raise :: proc(w: ^platform.Window, placed: bool) {
+	flags := win.SWP_NOSIZE | (placed ? win.UINT(0) : win.SWP_NOMOVE)
+	win.SetWindowPos(win.HWND(w.hwnd), win.HWND_TOP, 0, 0, 0, 0, flags)
+}
+
+// ======== start_error_windows.fm ========
+// A program built with -subsystem:windows has no standard error: what start_error_report wrote there is lost, so the
+// person gets a message box. A program with a console (a terminal, a test runner, CI) has read the line: no box, which
+// would otherwise block until someone closes it.
+start_error_has_stderr :: proc() -> bool {
+	err := win.GetStdHandle(win.STD_ERROR_HANDLE)
+	return err != nil && err != win.INVALID_HANDLE_VALUE
+}
+
+start_error_box :: proc(title, why: string) {
+	if start_error_has_stderr() { return }
+	win.MessageBoxW(nil, win.utf8_to_wstring(why, context.temp_allocator), win.utf8_to_wstring(title, context.temp_allocator), win.MB_OK | win.MB_ICONERROR)
+}
+
+// ======== tab_drag_windows.fm ========
+// The window-manager queries of tab tear-off on Windows (tab_drag.odin has the neutral drag logic): the pointer's
+// absolute position, the virtual-screen bounds that keep a torn-off window on a monitor, and the windows in the system's
+// z-order so the drop lands on the topmost window under the pointer. tab_drag_other.odin is the Linux counterpart.
+
+
+// Where the pointer is on the screen, read from the system. (A position of an event plus the origin of the window read
+// NOW is wrong while the window that took the press is the one that moves, a tab alone in its window: the origin has
+// moved since the event was made, and each move added its error to the next: the window ran away off the screen.)
+pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 {
+	pt: win.POINT
+	if win.GetCursorPos(&pt) { return {f32(pt.x), f32(pt.y)} }
+	return fallback
+}
+
+@(private = "file") SM_XVIRTUALSCREEN :: win.INT(76)
+@(private = "file") SM_YVIRTUALSCREEN :: win.INT(77)
+@(private = "file") SM_CXVIRTUALSCREEN :: win.INT(78)
+@(private = "file") SM_CYVIRTUALSCREEN :: win.INT(79)
+
+// A window position that keeps part of the window on some monitor: a title bar's width and height of it, at least.
+keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) {
+	vx, vy := int(win.GetSystemMetrics(SM_XVIRTUALSCREEN)), int(win.GetSystemMetrics(SM_YVIRTUALSCREEN))
+	vw, vh := int(win.GetSystemMetrics(SM_CXVIRTUALSCREEN)), int(win.GetSystemMetrics(SM_CYVIRTUALSCREEN))
+	if vw <= 0 || vh <= 0 { return x, y }
+	r := platform.outer_rect(w.win)
+	margin := int(80 * max(w.win.dpi_scale, 0.5))
+	return clamp(x, vx + margin - r[2], vx + vw - margin), clamp(y, vy, vy + vh - margin)
+}
+
+// The browser windows from the topmost down (the system's z-order; a window it does not list, last).
+windows_by_z :: proc(app: ^App) -> []^Browser_Window {
+	out := collections.array_alloc_make(context.temp_allocator, ^Browser_Window, app.windows.count)
+	for h := GetTopWindow(nil); h != nil && out.count < app.windows.count; h = win.GetWindow(h, win.GW_HWNDNEXT) {
+		for w in collections.array_alloc_slice(&app.windows) { if w.win != nil && w.win.hwnd == h { collections.array_alloc_append(&out, w) } }
+	}
+	for w in collections.array_alloc_slice(&app.windows) { if !slice_has_window(collections.array_alloc_slice(&out), w) { collections.array_alloc_append(&out, w) } }
+	return collections.array_alloc_slice(&out)
+}
+
+@(private = "file")
+slice_has_window :: proc(s: []^Browser_Window, w: ^Browser_Window) -> bool {
+	for x in s { if x == w { return true } }
+	return false
+}
+
+// ======== updates_windows.fm ========
+// Wren's Windows release is a program the updater can replace (update-windows-x64.json in each release).
+UPDATES_SELF :: true
+
+// After the first window's interface exists (the installed copy's manifest is written on a task of its State). Nothing is
+// asked before updates_frame finds the copy installed and update.auto on, or before Check now.
+updates_start :: proc(app: ^App) {
+	if IS_DEV_BUILD || APP_VERSION_LABEL != "" { return }
+	prefs_page.updates_start(&app.updates, {
+		product = wren_update.PRODUCT, repository = UPDATE_REPOSITORY, version = APP_VERSION,
+		prefs = &app.prefs, install = app.install.prefs != nil ? &app.install : nil, state = active_window(app).ui,
+		news = updates_news, user = app,
+	})
+}
+
+// ======== warp_preload_windows.fm ========
+// Tests that copy wren.exe into a throwaway folder (policy, wren.com, Setup install/uninstall, portable, single-instance)
+// cannot place d3d10warp.dll beside the copy without changing what the folder holds (Setup's uninstall checks every file
+// in its install folder). Preloading the test WARP 1.0.22 DLL into the process's module table makes DXGI's later
+// LoadLibrary("d3d10warp.dll") reuse it before falling through to System32's older WARP. Never compiled into release builds.
+preload_test_warp_dll :: proc() {
+	#if IS_DEV_BUILD {
+		path, ok := os.lookup_env(context.temp_allocator, "WREN_TEST_WARP_DLL")
+		if !ok || path == "" { return }
+		norm, _ := strings.replace_all(context.temp_allocator, path, "/", "\\")
+		_ = win.LoadLibraryW(win.utf8_to_wstring(norm, context.temp_allocator))
+	}
+}

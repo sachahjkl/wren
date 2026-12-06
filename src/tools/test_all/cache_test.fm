@@ -1,0 +1,320 @@
+#module test_all
+
+#import "base:runtime"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:memory"
+#import "std:threads"
+
+// Of cache.odin: the inputs of a step (against the compiler's own import graph), and that a change of an input, and of nothing else, changes a key.
+
+SPIN_FOR_NEW_STAMP :: 15 * time.Millisecond
+
+@(private = "file")
+Fixture :: struct {
+	root: string,
+	c:    Cache,
+	step: Step,
+}
+
+@(private = "file")
+put :: proc(f: ^Fixture, rel, text: string) {
+	path := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(f.root), fmt.value(rel))
+	_ = os.make_directory_all_err(path[:strings.last_index_byte(path, '/')])
+	_ = os.write_entire_file(path, transmute([]u8)(text))
+}
+
+@(private = "file")
+fixture :: proc(t: ^testing.T, name: string) -> ^Fixture {
+	f := memory.allocator_new(context.allocator, Fixture)
+	f.root = fmt.printf_alloc(context.allocator, "%s/cache_test_%s_%d", fmt.value(TEMP_DIR), fmt.value(name), fmt.value(os.get_pid()))
+	_ = os.remove_tree(f.root)
+	put(f, "src/app/main.fm", "#module app\nfmt :: #import \"std:format\"\n#import \"wb:lib\"\nD :: #load(\"data.txt\")\nmain :: proc() { fmt.println(lib.x, \"tools/fixture.ps1\") }\n")
+	put(f, "src/app/data.txt", "one")
+	put(f, "src/app/app_test.fm", "#module app\n")
+	put(f, "src/lib/lib.fm", "#module lib\nx := 1\n")
+	put(f, "src/other/other.fm", "#module other\n")
+	put(f, "tools/fixture.ps1", "# fixture")
+	put(f, "tools/unrelated.ps1", "# unrelated")
+	put(f, "docs/page.md", "doc")
+	put(f, "examples/site/page.html", "page")
+	put(f, "examples/site/guest.wasm", "output of a build")
+	put(f, "flake.lock", "x")
+	cache_init(&f.c, f.root, "flags")
+	f.step = Step{name = "app", actions = slice_of(Command{argv = strs("formula", "test", "src/app"), pkg = "src/app"})}
+	return f
+}
+
+@(private = "file")
+drop :: proc(f: ^Fixture) { _ = os.remove_tree(f.root) }
+
+// A change of `rel` to `text`: does the key move? (The stamp is compared: the clock must have moved.)
+@(private = "file")
+changes_key :: proc(f: ^Fixture, before, rel, text: string) -> bool {
+	full := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(f.root), fmt.value(rel))
+	old, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, full)
+	threads.sleep_milliseconds(i64(SPIN_FOR_NEW_STAMP) / 1_000_000)
+	put(f, rel, text)
+	cache_look_again(&f.c)
+	moved := step_key(&f.c, &f.step) != before
+	threads.sleep_milliseconds(i64(SPIN_FOR_NEW_STAMP) / 1_000_000)
+	_ = os.write_entire_file(full, old)
+	cache_look_again(&f.c)
+	return moved
+}
+
+@(test)
+inputs_of_a_package :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "inputs")
+	defer drop(f)
+	inputs := step_inputs(&f.c, &f.step)
+	for rel in ([]string{"src/app/main.fm", "src/app/data.txt", "src/app/app_test.fm", "src/lib/lib.fm", "tools/fixture.ps1", "examples/site/page.html"}) {
+		testing.expectf(t, slice.contains(inputs, rel), "an input of the package: %s", fmt.value(rel))
+	}
+	for rel in ([]string{"src/other/other.fm", "tools/unrelated.ps1", "docs/page.md", "examples/site/guest.wasm"}) {
+		testing.expectf(t, !slice.contains(inputs, rel), "not an input of the package: %s", fmt.value(rel))
+	}
+}
+
+@(test)
+a_key_follows_its_inputs_and_nothing_else :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "key")
+	defer drop(f)
+	k0 := step_key(&f.c, &f.step)
+	testing.expect(t, k0 == step_key(&f.c, &f.step), "the same inputs: the same key")
+	moves := [][2]string{{"src/app/main.fm", "#module app\n#import \"wb:lib\"\nD :: #load(\"data.txt\")\nmain :: proc() { _ = lib.x; _ = \"tools/fixture.ps1\" }\n"}, {"src/lib/lib.fm", "#module lib\nx := 2\n"}, {"src/app/data.txt", "two"}, {"tools/fixture.ps1", "# changed"}, {"examples/site/page.html", "changed"}, {"flake.lock", "y"}}
+	for m in moves { testing.expectf(t, changes_key(f, k0, m[0], m[1]), "changes the key: %s", fmt.value(m[0])) }
+	stays := [][2]string{{"src/other/other.fm", "#module other\nz := 1\n"}, {"docs/page.md", "changed"}, {"examples/site/guest.wasm", "another output"}}
+	for m in stays { testing.expectf(t, !changes_key(f, k0, m[0], m[1]), "leaves the key: %s", fmt.value(m[0])) }
+
+	other := f.step
+	other.name = "app 2"
+	testing.expect(t, step_key(&f.c, &other) != k0, "another step: another key")
+	other = f.step
+	other.actions = slice_of(Command{argv = strs("formula", "test", "src/app", "--define", "X=1"), pkg = "src/app"})
+	testing.expect(t, step_key(&f.c, &other) != k0, "another flag: another key")
+	saved := f.c.prefix
+	f.c.prefix = "another formula version"
+	testing.expect(t, step_key(&f.c, &f.step) != k0, "another version of Formula or other flags of the run: another key")
+	f.c.prefix = saved
+}
+
+// A subject of the test program: its file and what that imports, not what the other files of its package do.
+@(test)
+a_step_on_some_files_of_a_package_follows_those_files :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "sources")
+	defer drop(f)
+	put(f, "src/mixed/one.fm", "#module mixed\n#import \"wb:lib\"\nA :: lib.x\n")
+	put(f, "src/mixed/two.fm", "#module mixed\n#import \"wb:other\"\nB :: 1\n")
+	cache_look_again(&f.c)
+	f.step = Step{name = "one", actions = slice_of(Command{argv = strs("program", "-tests:a")}), sources = strs("src/mixed/one.fm")}
+	inputs := step_inputs(&f.c, &f.step)
+	for rel in ([]string{"src/mixed/one.fm", "src/lib/lib.fm", "examples/site/page.html"}) { testing.expectf(t, slice.contains(inputs, rel), "an input: %s", fmt.value(rel)) }
+	for rel in ([]string{"src/mixed/two.fm", "src/other/other.fm"}) { testing.expectf(t, !slice.contains(inputs, rel), "not an input: %s", fmt.value(rel)) }
+	k0 := step_key(&f.c, &f.step)
+	testing.expect(t, changes_key(f, k0, "src/lib/lib.fm", "#module lib\nx := 2\n"), "what the file imports changes the key")
+	testing.expect(t, !changes_key(f, k0, "src/mixed/two.fm", "#module mixed\n#import \"wb:other\"\nB :: 2\n"), "another file of the package leaves it")
+}
+
+@(test)
+what_cannot_be_resolved_takes_the_whole_tree :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "wide")
+	defer drop(f)
+	threads.sleep_milliseconds(i64(SPIN_FOR_NEW_STAMP) / 1_000_000)
+	put(f, "src/lib/lib.fm", "#module lib\n#import \"shared:nowhere\"\n")
+	cache_look_again(&f.c)
+	testing.expect(t, slice.contains(step_inputs(&f.c, &f.step), "src/other/other.fm"), "an unknown collection: the whole tree")
+	script := Step{name = "s", inputs = .Tree}
+	testing.expect(t, slice.contains(step_inputs(&f.c, &script), "src/other/other.fm"), "a script: the whole tree")
+	testing.expect(t, !slice.contains(step_inputs(&f.c, &script), "docs/page.md"), "a script: not the documentation")
+	docs := Step{name = "d", inputs = .Everything}
+	testing.expect(t, slice.contains(step_inputs(&f.c, &docs), "docs/page.md"), "the documentation step: the documentation")
+}
+
+@(test)
+a_result_needs_the_program_it_built :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "result")
+	defer drop(f)
+	step := Step{name = "tool", outs = strs("build/tool.exe")}
+	_, found := result_of(&f.c, "nokey", &step)
+	testing.expect(t, !found, "no result for an unknown key")
+	put(f, "build/tool.exe", "program")
+	result_save(&f.c, "k1", &step, 3, 7)
+	r, again := result_of(&f.c, "k1", &step)
+	testing.expect(t, again && r.seconds == 3 && r.checks == 7, "a saved result comes back")
+	put(f, "build/tool.exe", "another program!")
+	_, stale := result_of(&f.c, "k1", &step)
+	testing.expect(t, !stale, "another program on the disk: no result")
+	_ = os.remove(fmt.printf_alloc(context.temp_allocator, "%s/build/tool.exe", fmt.value(f.root)))
+	_, gone := result_of(&f.c, "k1", &step)
+	testing.expect(t, !gone, "no program on the disk: no result")
+}
+
+// The packages found are those the compiler imports (at least), for packages of each kind.
+@(test)
+closure_against_the_compilers_import_graph :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	c: Cache
+	c.root = "."
+	cache_look_again(&c)
+	for pkg in ([]string{"src/url", "src/page", "src/tools/wpt", "ext/gui_toolkit/tests/keyboard"}) {
+		mine, ok := closure_packages(&c, {pkg})
+		testing.expectf(t, ok && len(mine) > 0, "%s: its packages are found", fmt.value(pkg))
+		testing.expectf(t, slice.contains(mine, pkg), "%s: closure contains root package", fmt.value(pkg))
+	}
+}
+
+@(test)
+tests_of_a_file_are_read_from_its_declarations :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	root := fmt.printf_alloc(context.temp_allocator, "%s/cache_test_tests_%d", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	_ = os.make_directory_all_err(root)
+	defer os.remove_tree(root)
+	path := fmt.printf_alloc(context.temp_allocator, "%s/subject.fm", fmt.value(root))
+	_ = os.write_entire_file(path, transmute([]u8)("#+private file\n#module p\n\n#import \"std:testing\"\n\n// @(test)\n// commented_out :: proc(t: ^testing.T) {}\n\n@(test)\nfirst :: proc(t: ^testing.T) {}\n\nhelper :: proc() {}\n\n@(test, private)\nsecond :: proc(t: ^testing.T) { s := `@(test)\nin_a_string :: proc`; _ = s }\n"))
+	names, why := declared_tests(path)
+	testing.expect_value(t, why, "")
+	testing.expect_value(t, names.count, 2)
+	testing.expect_value(t, names.data[0], "first")
+	testing.expect_value(t, names.data[1], "second")
+	_ = os.write_entire_file(path, transmute([]u8)("#module p\n"))
+	_, none := declared_tests(path)
+	testing.expect(t, none != "", "a file with no test says so")
+}
+
+@(test)
+the_globals_are_the_mutable_declarations_of_the_top_level :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	root := fmt.printf_alloc(context.temp_allocator, "%s/lint_test_%d", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	_ = os.make_directory_all_err(root)
+	defer os.remove_tree(root)
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/a.fm", fmt.value(root)), transmute([]u8)("#module p\nCONSTANT :: 1\nglobal := 2\nmany, more: int\n@(private)\nmarked: bool\nfunction :: proc() { inside := 1; _ = inside }\n#if true {\n\tin_when: int\n}\nText := `{`\nafter_text: int\n@(thread_local)\nper_thread: int\n@(private = \"file\", thread_local)\nalso_per_thread: int\n"))
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/b_test.fm", fmt.value(root)), transmute([]u8)("#module p\nof_a_test: int\n"))
+	names: collections.Array(string)
+	test_names: collections.Array(string)
+	thread_names: collections.Array(string)
+	for g in find_globals(root) {
+		if g.test { collections.array_alloc_append(&test_names, g.name) } else { collections.array_alloc_append(&names, g.name) }
+		if g.thread_local { collections.array_alloc_append(&thread_names, g.name) }
+	}
+	want := []string{"global", "many", "more", "marked", "in_when", "Text", "after_text", "per_thread", "also_per_thread"}   // (a `#if` block's too)
+	testing.expect_value(t, names.count, len(want))
+	for w in want { testing.expectf(t, slice.contains(collections.array_alloc_slice(&names), w), "a global: %s", fmt.value(w)) }
+	testing.expect_value(t, test_names.count, 1)
+	// (the lint holds a @(thread_local) global to the class thread, and that class to the attribute)
+	testing.expect_value(t, thread_names.count, 2)
+	testing.expect(t, slice.contains(collections.array_alloc_slice(&thread_names), "per_thread") && slice.contains(collections.array_alloc_slice(&thread_names), "also_per_thread"), "the thread-local globals, with the attribute alone or among others")
+}
+
+@(test)
+the_code_a_test_file_runs_at_every_start_is_found :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	root := fmt.printf_alloc(context.temp_allocator, "%s/lint_inits_test_%d", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/sub", fmt.value(root)))
+	defer os.remove_tree(root)
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/sub/a_test.fm", fmt.value(root)), transmute([]u8)("#module p\n@(init)\nfirst :: proc \"contextless\" () {}\n@(private = \"file\", init)\nsecond :: proc \"contextless\" () {}\n@fini\nthird :: proc \"contextless\" () {}\ncalled := make_it()\nnested := Thing{f = g(1)}\n#if true {\n\tin_when := h()\n}\nCONSTANT :: 3\ndata := [2]int{1, 2}\nlater := proc() { make_it() }\ntyped: int\n@(test)\nits_test :: proc(t: ^testing.T) { inside := make_it(); _ = inside }\n"))
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/b.fm", fmt.value(root)), transmute([]u8)("#module p\n@(init)\nof_the_product :: proc \"contextless\" () {}\nalso := make_it()\n"))
+	names: collections.Array(string)
+	for f in find_test_inits({root}) {
+		collections.array_alloc_append(&names, f.name)
+		if f.name == "called" { testing.expect_value(t, f.line, 8) }
+	}
+	want := []string{"first", "second", "third", "called", "nested", "in_when"}
+	testing.expect_value(t, names.count, len(want))
+	for w in want { testing.expectf(t, slice.contains(collections.array_alloc_slice(&names), w), "found: %s", fmt.value(w)) }
+}
+
+@(test)
+a_sleep_of_a_test_is_counted_and_a_listed_one_says_why :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	TEXT :: "\ttime." + "sleep(x)\n\twin." + "Sleep(1); windows." + "Sleep(2)\n\ty := 1 // time." + "sleep(x) is gone\n"   // (in pieces: this file is counted too)
+	testing.expect_value(t, count_test_sleeps(TEXT), 3)
+	// (the waits that are a time, not a state: a spin, a timeout, e2e's real time)
+	SPINS :: "\tfor !done { thread." + "yield() }\n\tbase." + "await(&x, ready)\n\tsync.sema_wait_" + "with_timeout(&s, d)\n\te2e.busy_" + "wait(90), e2e.wait_at_" + "rest(s)\n"
+	testing.expect_value(t, count_test_sleeps(SPINS), 5)
+	allowed, bad := parse_test_sleeps_allowed("# a comment\nsrc/a_test.fm 2  # why\nsrc/b_test.fm 1\nsrc/c_test.fm two  # why\n")
+	testing.expect_value(t, allowed.count, 1)
+	testing.expect_value(t, collections.map_alloc_get_or_zero(&allowed, "src/a_test.fm"), 2)
+	testing.expect_value(t, len(bad), 2)
+}
+
+@(test)
+a_unicode_case_call_passes_only_listed :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	testing.expect(t, calls_unicode_case("\tif strings.equal_fold(a, b) {"), "a call")
+	testing.expect(t, calls_unicode_case("x := unicode.to_upper(r)"), "a rune's")
+	testing.expect(t, !calls_unicode_case("x := base.ascii_equal_fold(a, b)"), "ASCII")
+	testing.expect(t, !calls_unicode_case("x := mystrings.to_lower(a)"), "another package")
+	testing.expect(t, !calls_unicode_case("y := 1 // strings.to_lower(s) lowers by Unicode"), "a comment")
+	testing.expect(t, !calls_unicode_case("say(\"no strings.to_lower(s) here\", 'x')"), "a string")
+	root := fmt.printf_alloc(context.temp_allocator, "%s/lint_case_test_%d", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/src/page", fmt.value(root)))
+	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/src/tools/x", fmt.value(root)))
+	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/tools", fmt.value(root)))
+	defer os.remove_tree(root)
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/src/page/a.fm", fmt.value(root)), transmute([]u8)("#module page\n// strings.to_lower: a comment\nis_div :: proc(s: string) -> bool { return strings.equal_fold(s, \"div\") }\n"))
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/src/tools/x/x.fm", fmt.value(root)), transmute([]u8)("#module x\nlow :: proc(s: string) -> string { return strings.to_lower(s) }\n"))
+	uses := find_unicode_case(root, {"src"}, {"src/tools"})
+	testing.expect_value(t, len(uses), 1)
+	if len(uses) == 1 { testing.expect_value(t, uses[0].path, "src/page/a.fm"); testing.expect_value(t, uses[0].line, 3) }
+	list := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(UNICODE_CASE_LIST))
+	testing.expect(t, !lint_unicode_case(root = root), "a call the list does not name fails")
+	_ = os.write_entire_file(list, transmute([]u8)("# a comment\nsrc/page/a.fm strings.equal_fold(s, \"div\")  # a test's\n"))
+	testing.expect(t, lint_unicode_case(root = root), "listed, it passes")
+	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm strings.equal_fold(s, \"div\")  # a test's\nsrc/page/gone.fm strings.to_lower(x)  # gone\n"))
+	testing.expect(t, !lint_unicode_case(root = root), "an entry that matches nothing fails")
+	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm strings.equal_fold(s, \"div\")\n"))
+	testing.expect(t, !lint_unicode_case(root = root), "an entry without why fails")
+}
+
+// What another package reaches outside the walk, or names among the outputs of a build, changes nothing of a key computed before or after it.
+@(test)
+a_key_does_not_depend_on_the_packages_read_before_it :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
+	f := fixture(t, "order")
+	defer drop(f)
+	put(f, "build/native/extra.lib", "a library")
+	put(f, "src/names/names.fm", "#module names\nA :: \"examples/site/guest.wasm\"\nx :: #foreign \"../../build/native/extra.lib\"\n")
+	script := Step{name = "script", inputs = .Tree}
+	k_package := step_key(&f.c, &f.step)
+	k_script := step_key(&f.c, &script)
+	other := Step{name = "names", actions = slice_of(Command{argv = strs("formula", "test", "src/names"), pkg = "src/names"})}
+	inputs := step_inputs(&f.c, &other)
+	testing.expect(t, slice.contains(inputs, "build/native/extra.lib"), "its library is an input of what links it")
+	testing.expect(t, !slice.contains(inputs, "examples/site/guest.wasm"), "an output of a build is no input")
+	testing.expect_value(t, step_key(&f.c, &f.step), k_package)
+	testing.expect_value(t, step_key(&f.c, &script), k_script)
+}
+
+@(test)
+address_and_prefs_lints_scan_formula_ast :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	addr_src := "#module browser\naddress_sync :: proc() { ui.line_edit_set(&w.address, u) }\nbad_writer :: proc() { ui.line_edit_set(&w.address, u) }\nother_edit :: proc() { ui.line_edit_set(&w.search, u) }\n"
+	writers := address_writers("src/browser/test.fm", addr_src)
+	testing.expect_value(t, len(writers), 1)
+	if len(writers) == 1 { testing.expect_value(t, writers[0], "bad_writer") }
+
+	prefs_src := "#module browser\nfoo_settings_from_prefs :: proc() { _ = config.bool_of(\"a\") }\napply_prefs :: proc() {}\nbad_reader :: proc() {\n\t_ = config.int_of(\"b\")\n}\n"
+	parse_buf: []u8
+	hits, forbidden, ok := prefs_file_scan("src/browser/test.fm", prefs_src, &parse_buf)
+	testing.expect(t, ok, "prefs_src parses")
+	testing.expect_value(t, len(forbidden), 1)
+	if len(forbidden) == 1 { testing.expect_value(t, forbidden[0], "apply_prefs") }
+	testing.expect_value(t, len(hits), 1)
+	if len(hits) == 1 {
+		testing.expect_value(t, hits[0].proc_name, "bad_reader")
+		testing.expect_value(t, hits[0].call, "int_of")
+		testing.expect_value(t, hits[0].line, 5)
+	}
+}

@@ -10,10 +10,10 @@
 
 <p align="center"><b>Web browser</b></p>
 
-Wren is a browser written in [Odin](https://odin-lang.org) where **WebAssembly is the only execution engine**. Pages
+Wren is a browser written in [Formula](https://github.com/sachahjkl/formula) where **WebAssembly is the only execution engine**. Pages
 can be written two ways, and both run inside the same Wasm sandbox:
 
-- **Ordinary JavaScript.** The scripts of a page run in an engine written in Odin, compiled to a WebAssembly module and
+- **Ordinary JavaScript.** The scripts of a page run in an engine (`native/js/odin`) written in Odin, compiled to a WebAssembly module and
   run by Wasmtime, one instance per page and per worker, with a memory cap and a deadline like any other module. Its DOM
   and web APIs are bindings generated from the official Web IDL of the specifications
   ([webref](https://github.com/w3c/webref)). There is no native JavaScript engine in the browser.
@@ -24,9 +24,9 @@ can be written two ways, and both run inside the same Wasm sandbox:
 
 Everything else is a real browser engine: HTML parsed by Lexbor, a CSS engine with the modern cascade, shadow DOM,
 block, inline, flex, grid and table layout, incremental and parallel, painted by a retained GPU compositor on
-Direct3D 11, with text shaped by Fontations, HarfRust and ICU4X. The window and its chrome are built with
-[gui_toolkit](https://github.com/sachahjkl/gui_toolkit), an immediate-mode UI toolkit by the same author. The
-network stack and the image decoders are built in too (Rust, the same on every system); the platform gives Direct3D 11,
+Direct3D 12 (Windows) or Vulkan (Linux), with text shaped by Fontations, HarfRust and ICU4X. The window and its chrome are built with
+[Trame](https://github.com/sachahjkl/trame) (`ext/gui_toolkit`), an immediate-mode UI toolkit in Formula by the same author. The
+network stack and the image decoders are built in too (Rust, the same on every system); Windows provides Direct3D 12,
 Media Foundation, WASAPI, UI Automation and BCrypt.
 
 ![Wren rendering the CSS effects demo: filters, backdrop-filter, mix-blend-mode](docs/screenshots/css-effects.png)
@@ -86,7 +86,7 @@ own render of its window. These are of Wren 0.6.25.
 Everything below exists in the code today and is covered by the tests of [`src/tools/test_all`](src/tools/test_all).
 
 **WebAssembly, the only execution engine**
-- **A content blocker, built in** ([docs/blocker.md](docs/blocker.md)): advertising, tracking and malware are stopped before the request leaves the machine, in a few microseconds each (a filter engine in Odin for the Adblock Plus / uBlock Origin / AdGuard syntax, compiled to a compact index that loads in milliseconds), the elements ads leave behind are hidden before the first paint, scriptlets defuse anti-blocker scripts, and the interface is native: a shield at the end of the address bar with its panel and bout:blocker. Lists are downloaded, never shipped; nothing is reported anywhere.
+- **A content blocker, built in** ([docs/blocker.md](docs/blocker.md)): advertising, tracking and malware are stopped before the request leaves the machine, in a few microseconds each (a filter engine in Formula for the Adblock Plus / uBlock Origin / AdGuard syntax, compiled to a compact index that loads in milliseconds), the elements ads leave behind are hidden before the first paint, scriptlets defuse anti-blocker scripts, and the interface is native: a shield at the end of the address bar with its panel and bout:blocker. Lists are downloaded, never shipped; nothing is reported anywhere.
 - [Wasmtime](https://wasmtime.dev) 49 (official C API, statically linked; Cranelift, or Winch via
   `wasm.wasmtime.compiler`). Any number of modules per document, fetched concurrently, run in document order, each in
   its own instance sharing the DOM; memory64 modules supported.
@@ -96,7 +96,7 @@ Everything below exists in the code today and is covered by the tests of [`src/t
 - Dedicated **workers**: a module on a thread of its own with its own store, messages and transferable buffers.
 
 **JavaScript, inside WebAssembly** ([`native/js`](native/js/README.md))
-- **An engine written in Odin** (the toolkit's `gt:js`, in `ext/gui_toolkit/src/js`: parser, bytecode interpreter, a JIT for hot code, ES2023 and later;
+- **An engine written in Odin** (`native/js/odin`: parser, bytecode interpreter, a JIT for hot code, ES2023 and later;
   99.92 % of the test262 tests it runs pass), compiled to a WebAssembly module linked by Odin's own `wasm-ld` (no C
   compiler, no C library) and pre-initialized at build time: the interfaces and prototypes of the web platform are
   already built in the image (5.8 MiB, embedded in `wren.exe`), so a new realm starts in about 1.3 ms.
@@ -248,54 +248,55 @@ Ctrl+B status bar, Ctrl+Shift+B frame statistics, F11 full screen. The tabs sit 
 
 ## Building from source
 
-Requirements (CI installs the same: [.github/actions/setup](.github/actions/setup/action.yml)):
+Requirements (CI installs the same: [.github/actions/setup](.github/actions/setup/action.yml); on Linux, `nix develop` provides the pinned Formula compiler, Rust, C compiler, and build tools):
 
 | Tool | Version | Used for |
 |---|---|---|
-| Windows | 10 or 11, x64 | the only platform |
-| [Odin](https://github.com/odin-lang/Odin/releases/tag/dev-2026-11) | **`dev-2026-11`** (`dev-2026-11-nightly:9a69916`) | the browser and its tools |
-| Visual Studio 2022 or later (or its Build Tools) | "Desktop development with C++": MSVC x64 and a Windows SDK (CI: the runner's Visual Studio) | Odin's linker, Lexbor and the C shims |
-| [Rust](https://rustup.rs) | 1.99.1 (CI's pinned version; any recent stable works), `x86_64-pc-windows-msvc` | the built-in image and font decoders, the network stack, the text backend and the accessibility adapter (`native/`) |
+| Windows or Linux | Windows 10/11 x64 or Linux x86-64 | supported build targets |
+| [Formula](https://github.com/sachahjkl/formula) | pinned in `flake.nix` and CI | the browser and its tools (`.fm`) |
+| Visual Studio 2022 or later (Windows) / Clang + `lld` (Linux) | MSVC x64 + Windows SDK + `lld-link` on Windows; provided by `nix develop` on Linux | linking Formula objects, Lexbor, and the C shims |
+| [Rust](https://rustup.rs) | 1.99.1 (pinned in `flake.nix` and CI) | image and font decoders, the network stack, the text backend, and the accessibility adapter (`native/`) |
+| [Odin](https://odin-lang.org) | `dev-2026-11` | only the JavaScript engine Wasm guest (`native/js/odin`) and Wasm guest examples (`examples/`) |
 | [Go](https://go.dev/dl/) | ≥ 1.25.6 | only the test server (`tools/testserver`) |
 | Git | any | submodules, the commit shown in About |
 
-NASM is downloaded by the build itself, pinned by SHA-256 (the JavaScript engine is linked by the `wasm-ld` that ships with Odin).
+NASM is downloaded by the build itself, pinned by SHA-256 (the JavaScript engine Wasm guest is linked by the `wasm-ld` that ships with Odin).
 
 ```bat
 git clone --recurse-submodules https://github.com/sachahjkl/wren.git
 cd wren
 build.bat            &:: optimized build -> build\wren.exe
+build.bat quick      &:: fastest unoptimized build -> build\wren_quick.exe
 build.bat debug      &:: debug build
 build.bat profile    &:: optimized + PDB + the built-in profiler -> build\wren_prof.exe
 build.bat check      &:: debug build tracking every allocation, a leak report at exit -> build\wren_check.exe
 build.bat release    &:: optimized build of the release channel (what the release workflow packages)
 ```
 
-Every build but `build.bat release` is a development build: a blueprint icon instead of the amber one (exe, window,
+On Linux, enter `nix develop` first, then run `./build.sh` with the same variants (`./build.sh deps`, `./build.sh quick`, `./build.sh`, `./build.sh check`).
+
+Every build except `release` is a development build: a blueprint icon instead of the amber one (exe, window,
 taskbar, tab strip), and "development build" with the commit on the start page and in the menu.
 
-`build.bat` only runs `wrentool build` (`src/tools/wrentool/builder`; `build\wrentool build help` lists the variants and the
+`build.bat` and `./build.sh` compile `src/tools/wrentool` with `formula build --emit-obj` (collections `wb=src`, `trame=ext/gui_toolkit/src`, `vendor=ext/gui_toolkit/vendor`) and run `wrentool build` (`src/tools/wrentool/builder`; `build/wrentool build help` lists the variants and the
 environment variables it reads). What it does, each step skipped when it is already up to date:
 
 1. `wrentool fetch wasmtime` downloads the official **Wasmtime 49.0.3** C API release (SHA-256 pinned) into
-   `build\wasmtime`; its static `wasmtime.lib` is linked into the exe.
-2. `wrentool build lexbor` compiles **Lexbor v3.0.1** (`ext/lexbor`) and the C shims of `src/shim` with MSVC into
-   `build\lexbor\lexbor.lib`.
+   `build/wasmtime`; its static library is linked into the binary.
+2. `wrentool build lexbor` compiles **Lexbor v3.0.1** (`ext/lexbor`) and the C shims of `src/shim` into
+   `build/lexbor` (Windows) or `build/lexbor-linux` (Linux).
 3. `wrentool build native` builds the Cargo workspace `native/` with Cargo (`--locked`, every crate pinned by version
-   and hash), downloads **NASM 2.16.03** (SHA-256 pinned) for rav1d's assembly, adds the `llvm-tools` rustup component
-   on first use, and produces `build\native\wren_native.lib`, the one Rust library of `wren.exe`: the image and font
-   decoders (`native/media`), the network stack (`native/net`) and the toolkit's text backend and accessibility adapter (about 1 minute the first time;
-   `build.bat release` and `profile` link it with fat LTO, 2 minutes; see `docs/architecture.md`, "The Rust library").
-4. `src/tools/bindgen` regenerates the web API bindings, SDK and docs from `api/*.widl`, and the JavaScript bindings
+   and hash), downloads **NASM 2.16.03** (SHA-256 pinned) for rav1d's assembly, and produces `wren_native`: the image and font
+   decoders (`native/media`), the network stack (`native/net`), and Trame's text backend and accessibility adapter (see `docs/architecture.md`, "The Rust library").
+4. `src/tools/bindgen` regenerates the web API bindings, SDK, and docs from `api/*.widl`, and the JavaScript bindings
    and their coverage from the Web IDL of `native/js/webref` (only what changed).
-5. `src\tools\buildjs` compiles the engine and the browser's bindings (Odin) to one wasm32 object, links it with Odin's
-   `wasm-ld` and pre-initializes it into `build\js\wren_js.wasm`.
-6. `odin build src/tools/wrencom` builds `build\wren.com`, the console launcher that makes `wren ctl ...` behave in a
+5. `src/tools/buildjs` compiles the JavaScript engine and bindings (`native/js/odin`) to one wasm32 object, links it with
+   `wasm-ld`, and pre-initializes it into `build/js/wren_js.wasm`.
+6. On Windows, `formula build --emit-obj --target windows src/tools/wrencom` builds `build\wren.com`, the console launcher that makes `wren ctl ...` behave in a
    terminal ([docs/console-launcher.md](docs/console-launcher.md)); `wren.exe` embeds it.
-7. `odin build src/browser` links everything into one self-contained `build\wren.exe`, the JavaScript engine
-   included (no DLL beyond the system's and the Visual C++ runtime that Windows ships).
+7. `formula build --emit-obj src/browser` compiles and links everything into one self-contained `build\wren.exe` (Windows) or `build/wren` (Linux), with the JavaScript engine embedded.
 
-Run it with `build\wren.exe [URL]`. For the demo pages that need a server, build and start the test server first:
+Run it with `build\wren.exe [URL]` (Windows) or `ulimit -s 65536 && ./build/wren [URL]` (Linux). For the demo pages that need a server, build and start the test server first:
 
 ```bat
 cd tools\testserver && go build -o ..\..\build\testserver.exe ./cmd/testserver && cd ..\..
@@ -304,31 +305,39 @@ build\testserver.exe
 
 ## Tests
 
-```powershell
-odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all.exe
-build\test_all.exe -Quick   # every suite but the long network stress
-build\test_all.exe          # everything
-build\test_all.exe -CI      # what continuous integration runs (see below)
+```sh
+# Linux (inside nix develop):
+formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o
+cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o
+./build/test_all -Quick     # every suite except the long network stress
+./build/test_all            # everything
+./build/test_all -CI        # what continuous integration runs (see below)
 ```
 
-The suite runs the unit tests of every package (`odin test src/<package> -vet`), checks that the generated web API and
-JavaScript bindings are up to date (`bindgen -check`), runs the generated API conformance cases, the graphics
-toolkit's pixel tests on an offscreen WARP renderer, and end-to-end tests that drive real pages, Wasm guests and
+Type-check any single package directly with `formula check`:
+
+```sh
+formula check --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/browser
+formula check --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/browser
+```
+
+The suite runs `formula check` and the unit tests of every package, checks that the generated web API and
+JavaScript bindings are up to date (`bindgen -check`), runs the generated API conformance cases, Trame's pixel tests on an offscreen renderer, and end-to-end tests that drive real pages, Wasm guests, and
 scripts against the local test server (network policy, DOM and events, web platform APIs, forms, workers, EventSource
 and WebSocket, style animations, images and image formats, local files, the JavaScript engine, its DOM, script
-loading and web APIs). None of them needs the internet, and with `-Quick` none opens a window.
+loading, and web APIs). None of them needs the internet, and with `-Quick` none opens a window.
 
-**Memory.** Every unit test fails on a leak or a bad free (Odin's test runner, `ODIN_TEST_FAIL_ON_BAD_MEMORY`). The
-end-to-end tools are built with `-define:WREN_TRACK_MEMORY=true`: every allocation of the process, whatever the thread
-(the Wasm host calls and the network callbacks included), goes through one tracker (`src/base/memory.odin`), and a
-tool fails when anything is still allocated once it has shut down (`src/testenv/memory.odin`). Code without an
-Odin context of its own starts from `base.process_context()`; what is kept for the life of the process on purpose
-comes from `base.permanent_allocator()` and is never reported. `build.bat check` builds the browser the same way,
-with a script driver (`WREN_MEMCHECK_SCRIPT`, `src/browser/memcheck.odin`) that runs whole sessions without the
-desktop's input: [`src\tools\e2e\memcheck.odin`](src/tools/e2e/memcheck.odin) (tabs, scripts, images, forms, the
+**Memory.** Every unit test fails on a leak or a bad free. The
+end-to-end tools are built with `-D WREN_TRACK_MEMORY=true`: every allocation of the process, whatever the thread
+(the Wasm host calls and the network callbacks included), goes through one tracker (`src/base/memory.fm`), and a
+tool fails when anything is still allocated once it has shut down (`src/testenv/memory.fm`). Code without a
+Formula context of its own starts from `base.process_context()`; what is kept for the life of the process on purpose
+comes from `base.permanent_allocator()` and is never reported. `build.bat check` (or `./build.sh check`) builds the browser the same way,
+with a script driver (`WREN_MEMCHECK_SCRIPT`, `src/browser/memcheck.fm`) that runs whole sessions without the
+desktop's input: [`src/tools/e2e/memcheck.fm`](src/tools/e2e/memcheck.fm) (tabs, scripts, images, forms, the
 back/forward cache, the palette, history, then a normal exit with nothing left) and
 [`src/tools/endurance`](src/tools/endurance) (400 tabs and 2,000 navigations: the tracked bytes, the private bytes
-and the kernel, GDI and USER handles must stop growing). [`src/tools/test_all/asan.odin`](src/tools/test_all/asan.odin) builds the unit tests
+and the kernel, GDI and USER handles must stop growing). [`src/tools/test_all/asan.fm`](src/tools/test_all/asan.fm) builds the unit tests
 and the browser with AddressSanitizer. `-CI` and full runs include the check build's session and a short endurance
 run. The check build and the end-to-end tools also poison what is freed and keep it out of the heap, arenas and the C
 heap included: a read of it ends the run with a crash report ([docs/testing.md](docs/testing.md#freed-memory-made-loud)).
@@ -417,9 +426,9 @@ assets/         logo and icon
 docs/api/       generated API reference (with the ABI)        docs/architecture.md: design rules and security model
 docs/js/        generated coverage of the JavaScript bindings
 examples/       Wasm guest pages (counter, forms, workers, conformance...), JavaScript test pages, site/: the demo pages
-ext/            submodules: gui_toolkit (window, UI, renderer, text), lexbor (HTML, URLs, encodings)
-native/js/      the JavaScript engine module: the engine layer, hand-written members, preludes,
-                generated bindings, the Web IDL of webref
+ext/            submodules: gui_toolkit (Trame: window, UI, renderer, text), lexbor (HTML, URLs, encodings)
+native/js/      the JavaScript engine Wasm guest (`native/js/odin`, compiled with Odin): engine layer, hand-written members,
+                preludes, generated bindings, the Web IDL of webref
 native/         Cargo workspace of the one Rust static library of wren.exe (native/wren_native, the assembly crate,
                 picks native/media, native/net and the toolkit's native/text and native/a11y)
 native/media/   raster images (image), SVG (resvg), WebP (image-webp), AVIF (rav1d), color (qcms), WOFF2 (brotli)
@@ -500,8 +509,9 @@ noncommercial purposes (personal use, charities, schools, public bodies, researc
 or make changes or new works from it, and commercial use needs the author's agreement (contact@froment.software). The libraries below keep their own licenses. Wren stands
 on:
 
-- [Odin](https://odin-lang.org) by Ginger Bill and contributors;
-- [gui_toolkit](https://github.com/sachahjkl/gui_toolkit) (MIT), whose design follows the UI layers of the
+- [Formula](https://github.com/sachahjkl/formula), the language of the browser and its tools;
+- [Odin](https://odin-lang.org) by Ginger Bill and contributors, used to compile the JavaScript engine Wasm guest (`native/js/odin`) and Wasm guest SDK (`sdk/odin`);
+- [Trame](https://github.com/sachahjkl/trame) (MIT, `ext/gui_toolkit`), whose design follows the UI layers of the
   [RAD Debugger](https://github.com/EpicGamesExt/raddebugger) (MIT, Epic Games Tools);
 - [Wasmtime](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with LLVM exception, Bytecode Alliance);
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT), after Fabrice Bellard's QuickJS: the engine in Odin ports its
@@ -526,7 +536,7 @@ on:
   tests, not shipped).
 
 - [Slug](https://github.com/EricLengyel/Slug) by Eric Lengyel (MIT; the patent is in the public domain): the shaders and the
-  algorithm of the optional `text.renderer = slug` (glyphs drawn from their outlines on the GPU), through gui_toolkit.
+  algorithm of the optional `text.renderer = slug` (glyphs drawn from their outlines on the GPU), through Trame.
 
 - [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (COLR v1, Google; SIL OFL 1.1), the built-in emoji font (unless `appearance.text.emoji_font` names another), compiled into `wren.exe`; and Unicode's `emoji-data.txt` (Unicode License v3), which tells emoji characters from the others.
 Fonts used by the demo pages and tests come with their licenses next to them (`examples/site/fonts`,

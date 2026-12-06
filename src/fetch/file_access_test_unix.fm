@@ -1,0 +1,40 @@
+#+build linux, darwin, freebsd, openbsd, netbsd
+#module fetch
+
+#import "std:strings"
+#import "std:sys/posix"
+#import "std:testing"
+#import "wb:url"
+#import "std:os"
+fmt :: #import "std:format"
+#import "std:sys/linux"
+
+@(private)
+make_folder_link :: proc(link, target: string) {
+	(proc "contextless" (_o: cstring, _n: cstring) -> posix.Result { return .OK if linux.file_symlink(([^]u8)(_o), ([^]u8)(_n)) == 0 else .FAIL })(strings.clone_to_cstring(context.temp_allocator, target), strings.clone_to_cstring(context.temp_allocator, link))
+}
+
+// On POSIX only "." and ".." segments and control characters are refused: '\', ':', CON and trailing dots are names.
+@(test)
+file_urls_on_posix :: proc(t: ^testing.T) {
+	path_of :: proc(s: string) -> (string, bool) {
+		u, ok := url.parse_absolute(s, context.temp_allocator)
+		if !ok { return "", false }
+		return file_path_from_url(u, context.temp_allocator)
+	}
+	for s in ([]string{"file:///site/a%2F..%2F..%2Fsecret.txt", "file:///site/a%01b", "file://server/share/f.txt"}) {
+		p, ok := path_of(s)
+		testing.expectf(t, !ok, "%s refused (got %q)", fmt.value(s), fmt.value(p))
+	}
+	allowed := []struct { url, path: string }{
+		{"file:///site/a%5C..%5Csecret.txt", `/site/a\..\secret.txt`},   // one name: '\' separates nothing here
+		{"file:///site/CON", "/site/CON"},
+		{"file:///site/page.html:x", "/site/page.html:x"},
+		{"file:///site/.hidden", "/site/.hidden"},
+		{"file://localhost/etc/hosts", "/etc/hosts"},
+	}
+	for a in allowed {
+		p, ok := path_of(a.url)
+		testing.expectf(t, ok && p == a.path, "%s -> %q (%v), want %q", fmt.value(a.url), fmt.value(p), fmt.value(ok), fmt.value(a.path))
+	}
+}

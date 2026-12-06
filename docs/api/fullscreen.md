@@ -19,9 +19,9 @@ FullscreenOptions.navigationUI: whether the browser's interface (address bar, ta
 
 | member | value | |
 |---|---:|---|
-| `Auto` | 0 |  |%!(EXTRA false)
-| `Show` | 1 |  |%!(EXTRA false)
-| `Hide` | 2 |  |%!(EXTRA false)
+| `Auto` | 0 |  |
+| `Show` | 1 |  |
+| `Hide` | 2 |  |
 
 ## Functions
 

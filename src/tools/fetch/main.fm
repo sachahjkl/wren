@@ -1,0 +1,136 @@
+// Headless network harness for the whole stack (net + fetch policy layer + host loop), no window.
+//
+//   fetch.exe [--collect] [--many N] [--cancel-ms MS] [--slow-ms MS] [--max-body BYTES] [--print]
+//             [--method M] [--body TEXT] [--header "Name: value"] URL...
+//
+// Requests are browser-initiated navigations (cookies on, redirects followed), the way the address bar behaves.
+#module fetch_tool
+
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:text/strconv"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:embed"
+#import "wb:fetch"
+#import "wb:host"
+#import "std:collections"
+#import "std:memory"
+#import "std:threads"
+
+Stats :: struct {
+	url:     string,
+	started: time.Tick,
+	bytes:   int,
+	unslept: int,
+	chunks:  int,
+	status:  int,
+	done:    bool,
+}
+
+world:    embed.World
+opts:     struct { collect: bool, many: int, cancel_ms: f64, slow_ms: int, max_body: int, print: bool, method, body, header: string }
+pending:  int
+failures: int
+
+on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	s := (^Stats)(user)
+	switch ev.kind {
+	case .Response:
+		s.status = ev.response.status
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] %d  final=%s\n", fmt.value(s.url), fmt.value(ev.response.status), fmt.value(ev.response.url)))
+	case .Data:
+		s.bytes += len(ev.data)
+		s.chunks += 1
+		// slow consumer: one pause of slow_ms per 256 KB handled, whatever the chunk size WinHTTP produces
+		s.unslept += len(ev.data)
+		if opts.slow_ms > 0 && s.unslept >= 256 << 10 {
+			s.unslept = 0
+			threads.sleep_milliseconds(i64(time.Duration(opts.slow_ms) * time.Millisecond) / 1_000_000)
+		}
+	case .Done:
+		if opts.collect { s.bytes = len(ev.data) }
+		if opts.print { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s\n", fmt.value(string(ev.data[:min(len(ev.data), 300)])))) }
+		s.done = true
+		pending -= 1
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] done: %d bytes in %d chunks, %.0f ms\n", fmt.value(s.url), fmt.value(s.bytes), fmt.value(s.chunks), fmt.value(time.duration_milliseconds(os.tick_since(s.started)))))
+	case .Failed:
+		pending -= 1
+		failures += 1
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] FAILED: %s (%d)\n", fmt.value(s.url), fmt.value(ev.detail), fmt.value(int(ev.error))))
+	}
+}
+
+cancel_task :: proc(data: rawptr) {
+	h := (^base.Handle)(data)^
+	ok := fetch.cancel(&world.loader, h)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "cancel -> %v, in flight now: %d\n", fmt.value(ok), fmt.value(fetch.in_flight(&world.loader))))
+	if ok { pending -= 1 }
+}
+
+main :: proc() {
+	urls: collections.Array(string)
+	opts.many = 1
+	args := os.args[1:]
+	for i := 0; i < len(args); i += 1 {
+		switch args[i] {
+		case "--collect":   opts.collect = true
+		case "--many":      i += 1; opts.many, _ = strconv.parse_int(args[i])
+		case "--cancel-ms": i += 1; opts.cancel_ms, _ = strconv.parse_f64(args[i])
+		case "--slow-ms":   i += 1; opts.slow_ms, _ = strconv.parse_int(args[i])
+		case "--max-body":  i += 1; opts.max_body, _ = strconv.parse_int(args[i])
+		case "--print":     opts.print = true; opts.collect = true
+		case "--method":    i += 1; opts.method = args[i]
+		case "--body":      i += 1; opts.body = args[i]
+		case "--header":    i += 1; opts.header = args[i]
+		case:               collections.array_alloc_append(&urls, args[i])
+		}
+	}
+	if urls.count == 0 { _ = os.write_standard_error("usage: fetch [--collect] [--many N] [--cancel-ms MS] [--slow-ms MS] [--max-body B] [--print] [--method M] [--body T] [--header \"N: v\"] URL...\n"); os.exit_process(2) }
+
+	if !embed.world_init(&world, {network_only = true, blocking_threads = 2}) {
+		_ = os.write_standard_error("world_init failed\n")
+		os.exit_process(1)
+	}
+
+	pairs: collections.Array(fetch.Header_Pair)
+	if opts.header != "" {
+		if colon := strings.index_byte(opts.header, ':'); colon > 0 {
+			collections.array_alloc_append(&pairs, fetch.Header_Pair{strings.trim_space(opts.header[:colon]), strings.trim_space(opts.header[colon + 1:])})
+		}
+	}
+
+	scope := base.scope_make("session", world.process)
+	handles: collections.Array(base.Handle)
+	for u in collections.array_alloc_slice(&urls) {
+		for _ in 0 ..< opts.many {
+			s := memory.allocator_new(context.allocator, Stats)
+			s.url = u
+			s.started = os.tick_now()
+			h := fetch.start(&world.loader, {
+				request = {
+					url = u, method = opts.method, headers = collections.array_alloc_slice(&pairs), body = transmute([]byte)opts.body,
+					mode = .Navigate, credentials = .Include, destination = .Document, max_body = opts.max_body,
+				},
+				on_event = on_event, user = s, collect = opts.collect, scope = scope,
+			})
+			collections.array_alloc_append(&handles, h)
+			pending += 1
+		}
+	}
+	if opts.cancel_ms > 0 {
+		for &h in collections.array_alloc_slice(&handles) { host.set_timer(&world.loop, opts.cancel_ms, 0, cancel_task, &h) }
+	}
+
+	deadline := os.tick_now()
+	for pending > 0 && time.duration_seconds(os.tick_since(deadline)) < 120 { host.loop_wait(&world.loop, 100) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "pending=%d in_flight=%d failures=%d\n", fmt.value(pending), fmt.value(fetch.in_flight(&world.loader)), fmt.value(failures)))
+
+	// Closing the scope must leave nothing behind, even for requests that are still running.
+	base.scope_close(scope)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "after scope close: in_flight=%d\n", fmt.value(fetch.in_flight(&world.loader))))
+	embed.world_destroy(&world)
+	os.exit_process(failures > 0 ? 1 : 0)
+}

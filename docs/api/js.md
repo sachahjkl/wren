@@ -19,11 +19,11 @@ The level of a console message.
 
 | member | value | |
 |---|---:|---|
-| `Log` | 0 |  |%!(EXTRA false)
-| `Info` | 1 |  |%!(EXTRA false)
-| `Warn` | 2 |  |%!(EXTRA false)
-| `Error` | 3 |  |%!(EXTRA false)
-| `Debug` | 4 |  |%!(EXTRA false)
+| `Log` | 0 |  |
+| `Info` | 1 |  |
+| `Warn` | 2 |  |
+| `Error` | 3 |  |
+| `Debug` | 4 |  |
 
 ### struct `WrappedNode`
 
@@ -31,8 +31,8 @@ A new node of the realm's own document with what its wrapper needs (Node_wrap's 
 
 | field | type | |
 |---|---|---|
-| `node` | `u64` | The new node, pinned. |%!(EXTRA false)
-| `iface` | `u32` | Its wrapper's interface, as Node_wrap gives it; past the engine's table (not pinned) for another module. |%!(EXTRA false)
+| `node` | `u64` | The new node, pinned. |
+| `iface` | `u32` | Its wrapper's interface, as Node_wrap gives it; past the engine's table (not pinned) for another module. |
 
 ## Functions
 

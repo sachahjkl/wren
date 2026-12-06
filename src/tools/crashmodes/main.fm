@@ -1,0 +1,85 @@
+#module crashmodes
+
+// Makes the process die in one of the ways a Wren has died, to see which leave a crash report (gt:crash): the report goes to the folder
+// given as the second argument. Run by src\tools\e2e\crash_reports.odin wrentool crash-e2e (Linux).
+//   crashmodes <mode> <dir>     modes: access, assert, bounds, overflow, overflow_thread, heap (a double free), failfast, clean, exit, terminate, two_threads, pool, timer, window_procedure, wild_stack, freed_read, arena_read, double_free, freed_write, freed_number
+
+#import "base:intrinsics"
+#import "std:os"
+#import "wb:base"
+crash :: #import "trame:crash"
+#import "wb:host"
+#import "std:memory"
+
+Record :: struct { value: ^int }
+
+recurse :: proc(n: int) -> int {
+	buf: [256]u8
+	for i in 0 ..< len(buf) { buf[i] = u8(n + i) }
+	return recurse(n + 1) + int(buf[n % 256])
+}
+
+// An index out of range in a procedure of a known name, kept out of line: what the crash of 26/10 was (an Odin bounds check,
+// 0xC000008C). symbols_test.odin (wrentool) builds this tool as a release is built (no PDB, a map) and names the frame from the map.
+index_out_of_range :: #force_no_inline proc(s: []int, i: int) -> int {
+	return s[i]
+}
+
+die :: proc(mode: string) {
+	switch mode {
+	case "bounds":
+		s := []int{1, 2, 3}
+		_ = index_out_of_range(s, len(os.args) + 5)
+	case "access":
+		// (volatile: a plain store through nil is undefined behaviour, which an optimized build may drop)
+		intrinsics.volatile_store((^int)(nil), 1)
+	case "assert":
+		panic("a Wren assertion")
+	case "overflow":
+		_ = recurse(0)
+	case "overflow_thread":
+		// a thread as the browser starts them (host.thread_start): the room it gives each thread for the report of an
+		// overflow (a stack guarantee on Windows, an alternate signal stack on Linux) is what this mode tests
+		host.thread_join(host.thread_start(proc(_: rawptr) { _ = recurse(0) }, nil, name = "crashmodes-overflow"))
+	// (a build with -define:WREN_POISON_MEMORY=true: test_all's crashmodes_poison)
+	case "freed_read":
+		// a record holding a pointer, freed: what a stale ^Computed of a paint reads
+		kept := memory.allocator_new(context.allocator, Record)
+		kept.value = memory.allocator_new(context.allocator, int)
+		value := kept.value
+		memory.allocator_free_ptr(context.allocator, kept)
+		memory.allocator_free_ptr(context.allocator, value)
+		_ = intrinsics.volatile_load(kept.value)
+	case "arena_read":
+		// the same in an arena emptied by a new pass
+		arena: base.Arena
+		_ = base.arena_init_growing(&arena)
+		kept := memory.allocator_new(base.arena_allocator(&arena), Record)
+		kept.value = memory.allocator_new(base.arena_allocator(&arena), int)
+		base.arena_free_all(&arena)
+		_ = intrinsics.volatile_load(kept.value)
+	case "freed_number":
+		// a plain number of a freed block: a fault with WREN_POISON_PAGES only
+		p := memory.allocator_new(context.allocator, int)
+		memory.allocator_free_ptr(context.allocator, p)
+		_ = intrinsics.volatile_load(p)
+	case "double_free":
+		p := memory.allocator_new(context.allocator, int)
+		memory.allocator_free_ptr(context.allocator, p)
+		memory.allocator_free_ptr(context.allocator, p)
+	case "freed_write":
+		p := memory.allocator_new(context.allocator, int)
+		memory.allocator_free_ptr(context.allocator, p)
+		intrinsics.volatile_store(p, 1)
+		base.mem_report("crashmodes")
+	case:
+		die_system(mode)   // heap, failfast, clean, exit: the system's ways (die_<os>.odin)
+	}
+}
+
+main :: proc() {
+	if len(os.args) < 3 { os.exit_process(2) }
+	crash.install({program = "crashmodes", version = "1.0", report_dir = os.args[2], minidump = true})
+	crash.begin_session()
+	die(os.args[1])
+}

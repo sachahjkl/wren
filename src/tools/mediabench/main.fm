@@ -1,0 +1,56 @@
+// Decoding times of image files on one thread (the work one decoding thread does per image), whatever the format:
+//   mediabench.exe FILE... [-n RUNS] [-w WIDTH -h HEIGHT]
+// Prints, per file: format, natural size, best and mean time of a full decode (SVG: a render at its natural size, or at
+// -w x -h), and of a probe (headers only).
+#module mediabench
+
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:text/strconv"
+time :: #import "std:temporal"
+#import "wb:images"
+#import "std:collections"
+#import "std:memory"
+
+main :: proc() {
+	files := collections.array_alloc_make(context.allocator, string, 0)
+	runs, w, h := 10, 0, 0
+	for i := 1; i < len(os.args); i += 1 {
+		a := os.args[i]
+		switch a {
+		case "-n": i += 1; runs, _ = strconv.parse_int(os.args[i])
+		case "-w": i += 1; w, _ = strconv.parse_int(os.args[i])
+		case "-h": i += 1; h, _ = strconv.parse_int(os.args[i])
+		case: collections.array_alloc_append(&files, a)
+		}
+	}
+	c: images.Codec_Context
+	if !images.codec_init(&c) { _ = os.write_standard_error("WIC unavailable\n"); os.exit_process(1) }
+	defer images.codec_destroy(&c)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-24s %-5s %-11s %9s %9s %9s\n", fmt.value("file"), fmt.value("fmt"), fmt.value("size"), fmt.value("best ms"), fmt.value("mean ms"), fmt.value("probe ms")))
+	for f in collections.array_alloc_slice(&files) {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, f)
+		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cannot read"), fmt.value(f))); continue }
+		o := images.Decode_Options{limits = images.LIMITS_DEFAULT, target_w = w, target_h = h, first_frame_only = true}
+		best, total := max(f64), 0.0
+		info: images.Info
+		e: images.Error
+		for _ in 0 ..< max(runs, 1) {
+			t := os.tick_now()
+			img: ^images.Image
+			img, info, e = images.decode_with(&c, data, o)
+			ms := time.duration_milliseconds(os.tick_since(t))
+			images.image_destroy(img)
+			best = min(best, ms)
+			total += ms
+		}
+		t := os.tick_now()
+		_, _ = images.probe_with(&c, data, o)
+		pms := time.duration_milliseconds(os.tick_since(t))
+		if e != .None { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-24s error %d\n", fmt.value(filepath.base_name(f)), fmt.value(int(e)))); continue }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-24s %-5s %-11s %9.2f %9.2f %9.2f\n", fmt.value(filepath.base_name(f)), fmt.value(images.format_name(info.format)), fmt.value(fmt.printf_alloc(context.temp_allocator, "%vx%v", fmt.value(info.width), fmt.value(info.height))), fmt.value(best), fmt.value(total / f64(max(runs, 1))), fmt.value(pms)))
+		memory.allocator_free_slice(context.allocator, data)
+	}
+}

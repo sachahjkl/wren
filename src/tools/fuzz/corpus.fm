@@ -1,0 +1,59 @@
+#module fuzz
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "std:collections"
+#import "std:memory"
+
+// A seed file larger than this makes every input of the target slow, and a fuzzer finds more with many small inputs.
+MAX_SEED_BYTES :: 256 << 10
+// Files of the repository per target, after the sort: a corpus of thousands only dilutes the mutations.
+MAX_SEED_FILES :: 300
+
+// The folders that never hold seeds and are deep: a walk into them costs seconds.
+SKIPPED_DIRS :: [4]string{".git", "node_modules", "target", "build"}
+
+// A target's seeds: its inline ones, the ones it makes, the files of the repository it names (sorted, capped), then every
+// file of build/fuzz/<target>/corpus, uncapped: what a person put there on purpose.
+load_corpus :: proc(t: ^Target) -> [][]u8 {
+	out := collections.array_alloc_make(context.allocator, []u8, 0)
+	// (cloned: a parser that wrote into its input must not fault on a string literal's read-only page and look like a crash)
+	for s in t.seeds { collections.array_alloc_append(&out, slice.clone_or_nil(context.allocator, transmute([]u8)s)) }
+	if t.make_seeds != nil { t.make_seeds(&out) }
+
+	paths := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for f in t.files { collect(f.dir, f.suffixes, &paths) }
+	slice.sort(collections.array_alloc_slice(&paths))
+	if paths.count > MAX_SEED_FILES { _ = collections.array_alloc_resize(&paths, MAX_SEED_FILES) }
+	own := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collect(fmt.printf_alloc(context.temp_allocator, "%s/%s/corpus", fmt.value(FUZZ_DIR), fmt.value(t.name)), nil, &own)
+	slice.sort(collections.array_alloc_slice(&own))
+	collections.array_alloc_append_slice(&paths, collections.array_alloc_slice(&own))
+
+	for p in collections.array_alloc_slice(&paths) {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, p)
+		if err != .None { continue }
+		if len(data) > MAX_SEED_BYTES { memory.allocator_free_slice(context.allocator, data); continue }
+		collections.array_alloc_append(&out, data)
+	}
+	return collections.array_alloc_slice(&out)
+}
+
+// The files under `dir` (recursively) whose name ends with one of `suffixes`; every file when `suffixes` is empty.
+collect :: proc(dir: string, suffixes: []string, out: ^collections.Array(string)) {
+	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	if err != .None { return }
+	walk: for e in entries {
+		if e.type == .Directory {
+			for s in SKIPPED_DIRS { if e.name == s { continue walk } }
+			collect(e.fullpath, suffixes, out)
+			continue
+		}
+		if len(suffixes) == 0 { collections.array_alloc_append(out, e.fullpath); continue }
+		for s in suffixes {
+			if strings.has_suffix(e.name, s) { collections.array_alloc_append(out, e.fullpath); break }
+		}
+	}
+}

@@ -19,8 +19,8 @@ A lock mode (LockMode).
 
 | member | value | |
 |---|---:|---|
-| `Shared` | 0 |  |%!(EXTRA false)
-| `Exclusive` | 1 |  |%!(EXTRA false)
+| `Shared` | 0 |  |
+| `Exclusive` | 1 |  |
 
 ## Functions
 

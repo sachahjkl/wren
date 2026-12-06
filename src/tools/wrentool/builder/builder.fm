@@ -1,0 +1,370 @@
+// Package builder: Wren's build on Windows and Linux, from the sources to build/wren(.exe) (build.bat and build.sh only hand their arguments to `wrentool build`).
+//   wrentool build [dev|debug|profile|check|release|bench]  the browser (dev by default; `wrentool build help` lists the variants and the environment)
+//   wrentool build lexbor|native|tracy [-Force] [-Profile p]  one dependency (package deps)
+//   wrentool build deps  everything a build or the tests need on this system, the JavaScript engine's image included
+//
+// Channel: every build is a *development* build (blueprint icon, "development build" in about:home and the menu) but `release` (amber icon). It goes in as --define WREN_CHANNEL=... (about.fm:
+// APP_CHANNEL) with its icon, and in build\wren.channel, which wrentool package checks before packaging.
+//
+// Steps: 1. checks   2. dependencies   3. generated code   4. common flags   5. the build itself
+#module builder
+
+fmt :: #import "std:format"
+rand :: #import "std:random"
+#import "std:os"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/deps"
+toolbox :: #import "trame:toolbox"
+#import "std:collections"
+#import "base:target"
+
+EXIT_USAGE :: 2
+ABOUT_FILE :: "src/browser/about.fm"
+VERSION_MARK :: "APP_VERSION"
+VERSION_H :: "build/wren_version.h"
+TOOLKIT_DEFAULT :: "ext/gui_toolkit"
+TOOLKIT_PROBE :: "ext/gui_toolkit/src/ui"   // empty when the submodule was not checked out
+CHANNEL_FILE :: "build/wren.channel"
+LAUNCHER :: "build/wren.com"
+LAUNCHER_SOURCES :: "src/tools/wrencom"
+// 64 MiB of stack for the window thread: Wasm calls run on it (wasm.wasmtime.max_stack_bytes + host_stack_reserve_bytes)
+STACK_BYTES :: 64 << 20
+// every thread's temporary allocator keeps its first block for life: 64 KiB (at 1 MiB each it was 70 MB of private bytes on a page with a video, mostly never touched); the threads of a frame's passes ask for more (host.thread_temp_hot)
+TEMP_ALLOCATOR_BACKING_BYTES :: 64 << 10
+
+Variant :: enum { Dev, Quick, Debug, Profile, Check, Release, Bench }
+
+Variant_Spec :: struct {
+	name, about:      string,
+	program:          string,     // build/<program><suffix>(.exe)
+	defines:          []string,   // variant-specific Formula --define entries
+	release:          bool,       // formula build --release
+	debug:            bool,       // --define DEBUG=true
+	native_release:   bool,       // the Rust library with Cargo's `release` profile (fat LTO) instead of `quick` (no LTO: a change rebuilds one crate)
+	release_channel:  bool,       // amber icon, the release channel
+	store_symbols:    bool,       // the linker's map also kept in build/symbols (the builds that are handed out: a later crash report names them)
+	channel_file:     bool,       // writes build/wren.channel (the programs named build/wren*(.exe))
+	js_opt:           string,     // the JavaScript engine's optimisation ("": speed, what is measured and shipped)
+	js_dir:           string,     // the folder of build\ its image goes to ("": js, the one every other program embeds)
+}
+
+VARIANTS := [Variant]Variant_Spec{
+	.Dev     = {name = "dev", about = "(default) optimised, debug checks, fast to compile -> build/wren", program = "wren", defines = {"D3D_DEBUG=false"}, release = true, debug = true, channel_file = true},
+	.Quick   = {name = "quick", about = "fastest to build: no optimisation, engine -o:minimal -> build/wren_quick (never for measuring)", program = "wren_quick", defines = {"D3D_DEBUG=false"}, debug = true, js_opt = "minimal", js_dir = "js_quick"},
+	.Debug   = {name = "debug", about = "debug checks, no optimisation                      -> build/wren", program = "wren", debug = true, channel_file = true},
+	.Profile = {name = "profile", about = "optimised, the built-in profiler (bench perf)      -> build/wren_prof", program = "wren_prof", defines = {"PROFILE=true", "D3D_DEBUG=false"}, release = true, debug = true, native_release = true},
+	.Check   = {name = "check", about = "debug, allocations tracked, freed memory poisoned  -> build/wren_check", program = "wren_check", defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, debug = true},
+	.Release = {name = "release", about = "what the release packages (optimised, amber icon)  -> build/wren", program = "wren", release = true, native_release = true, release_channel = true, store_symbols = true, channel_file = true},
+	.Bench   = {name = "bench", about = "release code with the bench's hooks, dev channel   -> build/wren_bench", program = "wren_bench", release = true, native_release = true},
+}
+
+// What a build is made with. The command line takes them from the environment (options_from_env); wrentool experimental sets the label and the licence itself.
+Options :: struct {
+	variant:          Variant,
+	toolkit:          string,   // WREN_TOOLKIT: another gui_toolkit checkout, to compare two toolkits with the same browser sources
+	dwrite:           bool,     // WREN_TEXT=dwrite: DirectWrite's shaper and analyzers instead of the toolkit's native text backend
+	tracy:            bool,     // WREN_TRACY=1: the Tracy client linked (package trace; -> wren_prof_tracy.exe...)
+	formula_extra:    string,   // WREN_FORMULA_EXTRA: more Formula flags, space-separated ("--define GT_ELEVATED_UNRESTRICTED=true")
+	tag:              string,   // WREN_TAG: a suffix for the output name, to keep several builds side by side
+	label:            string,   // WREN_VERSION_LABEL: shown after the version number (about:wren, the menu, the file's Details)
+	accept_dev_key:   bool,     // WREN_ACCEPT_DEV_LICENSE_KEY: also accepts the licences of the development key pair (public on purpose: wrentool experimental hands a demonstration licence out with it)
+	embedded_license: string,   // WREN_EMBEDDED_LICENSE: the one line of a .wrenlicense, put in the profile the first time it has none (browser/license_shell.fm); needs a label
+	js_odin_flags:    []string, // WREN_ODIN_FLAGS (;-separated): more flags for the wasm32 JavaScript engine glue and engine
+	log:              string,   // where the compilers' output goes ("": here)
+}
+
+options_from_env :: proc(variant: Variant) -> Options {
+	o := Options{variant = variant}
+	o.toolkit = env("WREN_TOOLKIT")
+	o.dwrite = env("WREN_TEXT") == "dwrite"
+	o.tracy = env("WREN_TRACY") == "1"
+	o.formula_extra = env("WREN_FORMULA_EXTRA")
+	o.tag = env("WREN_TAG")
+	o.label = env("WREN_VERSION_LABEL")
+	o.accept_dev_key = env("WREN_ACCEPT_DEV_LICENSE_KEY") != ""
+	o.embedded_license = env("WREN_EMBEDDED_LICENSE")
+	if extra := env("WREN_ODIN_FLAGS"); extra != "" { o.js_odin_flags = strings.split_alloc(context.temp_allocator, extra, ";") }
+	return o
+}
+
+// `wrentool build`: the browser, or one dependency.
+run :: proc(args: []string) -> int {
+	what := len(args) > 0 ? args[0] : VARIANTS[.Dev].name
+	switch what {
+	case "lexbor", "native", "tracy", "vault": return deps.run_build(args)
+	case "jscode": return tooling.build_js_code({}) ? 0 : 1
+	case "deps":   return all_dependencies(options_from_env(.Dev)) ? 0 : 1
+	case "help", "-h", "--help", "/?": usage(); return 0
+	}
+	for spec, v in VARIANTS {
+		if spec.name != what { continue }
+		if len(args) > 1 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool build %s takes no more arguments (the environment says the rest: wrentool build help)\n", fmt.value(what))); return EXIT_USAGE }
+		return browser(options_from_env(v)) ? 0 : 1
+	}
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "unknown build \"%s\"\n\n", fmt.value(what)))
+	usage()
+	return EXIT_USAGE
+}
+
+usage :: proc() {
+	_ = os.write_standard_output("usage: wrentool build [variant]   (or build.bat [variant])\n\n")
+	for spec in VARIANTS { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %-9s %s\n", fmt.value(spec.name), fmt.value(spec.about))) }
+	_ = os.write_standard_output("  lexbor | native | tracy [-Force] [-Profile quick|release]: one dependency\n")
+	_ = os.write_standard_output("  vault [-Profile quick|release]: the Vault's helper wren-vault, from ../wren-vault (WREN_VAULT_SOURCE) -> build/vault\n")
+	_ = os.write_standard_output("  deps      everything a build or the tests need here, the JavaScript engine's image included\n")
+	_ = os.write_standard_output("  help      this text\n\n")
+	_ = os.write_standard_output("environment:\n")
+	_ = os.write_standard_output("  WREN_TEXT=dwrite      DirectWrite's shaper instead of the native text backend (-> wren_dwrite.exe...)\n")
+	_ = os.write_standard_output("  WREN_TRACY=1          the Tracy profiler's client, on demand (-> wren_prof_tracy.exe...; docs\\performance.md, Profilers)\n")
+	_ = os.write_standard_output("  WREN_TAG=_x              a suffix for the output name, to keep several builds side by side\n")
+	_ = os.write_standard_output("  WREN_FORMULA_EXTRA=...   more Formula flags (--define K=V, --release)\n")
+	_ = os.write_standard_output("  WREN_TOOLKIT=path        another gui_toolkit checkout instead of ext/gui_toolkit\n")
+	_ = os.write_standard_output("  WREN_VERSION_LABEL=l     a label after the version number (experimental-2026-10-24)\n")
+	_ = os.write_standard_output("\nthen: ./build/wren [URL]   (Windows: build\\wren.exe [URL])\n")
+}
+
+// The program of a variant (build/wren.exe, build/wren_prof.exe...).
+program_of :: proc(o: Options) -> string {
+	return fmt.printf_alloc(context.temp_allocator, "build/%s%s%s%s%s", fmt.value(VARIANTS[o.variant].program), fmt.value(o.tracy ? "_tracy" : ""), fmt.value(o.tag), fmt.value(o.dwrite ? "_dwrite" : ""), fmt.value(tooling.EXE_SUFFIX))
+}
+
+// The whole build of one variant: each step does nothing when its output is up to date, but the Odin compile (Odin has no incremental build).
+// The dependencies of a variant's build (step 2 of `browser`): nothing to do when their stamps say they are up to date. test_all
+// makes them a step of their own, which every step that links build\native waits for: no program links the library while it is
+// being replaced (a dev and a release build use different profiles of it).
+dependencies :: proc(o: Options) -> bool {
+	// (Linux: the text backend is built into Wren's Rust library; AccessKit is Windows-only)
+	features := target.OS == .Windows ? "" : deps.LINUX_DEFAULT_FEATURES
+	return deps.all({profile = VARIANTS[o.variant].native_release ? "release" : "quick", features = features, tracy = o.tracy, log = o.log})
+}
+
+// What a build and the tests need: the dependencies, and the JavaScript engine's image (its pre-initialization runs Wasm on the
+// calling thread: on Linux the stack limit is raised for it, as /STACK does on Windows).
+all_dependencies :: proc(o: Options) -> bool {
+	if !dependencies(o) { return false }
+	tooling.raise_stack()
+	return tooling.build_js_engine({odin_flags = o.js_odin_flags, log = o.log}) || say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)")
+}
+
+browser :: proc(o: Options) -> bool {
+	spec := VARIANTS[o.variant]
+
+	// 1. Checks
+	if !os.path_exists(TOOLKIT_PROBE) { return say_fail(o, "ext/gui_toolkit is empty: run  git submodule update --init") }
+	if o.embedded_license != "" && o.label == "" { return say_fail(o, "WREN_EMBEDDED_LICENSE needs WREN_VERSION_LABEL: a build with a licence inside is not a release") }
+
+	// 2. Dependencies: Wasmtime (C API), Lexbor (+ the C shims of src/shim), Noto Color Emoji (compiled into the exe), the one Rust library of native/ (image decoders, WOFF2,
+	// the network stack, the toolkit's text backend and accessibility adapter): package deps, each pinned and stamped
+	if !dependencies(o) { return false }
+
+	// 3. Generated code: the web API from its description (api/*.widl: host bindings, guest SDK, docs, conformance tests; only what changed), the JavaScript engine (build/js/wren_js.wasm, embedded in
+	// wren), the console launcher (build/wren.com, embedded in wren.exe)
+	if !bindgen(o) { return false }
+	tooling.raise_stack()
+	if !tooling.build_js_engine({odin_flags = o.js_odin_flags, log = o.log, odin_opt = spec.js_opt, out = spec.js_dir != "" ? fmt.printf_alloc(context.temp_allocator, "build/%s", fmt.value(spec.js_dir)) : ""}) { return say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)") }
+	#if target.OS == .Windows { if !launcher(o.log) { return false } }
+
+	// 4. Common defines and linker flags; on Windows compile the version resource (src/browser/wren*.rc -> build/wren*.res)
+	win_res := ""
+	#if target.OS == .Windows {
+		if !version_h(o.label) { return say_fail(o, fmt.printf_alloc(context.temp_allocator, "%s cannot be written (%s in %s)", fmt.value(VERSION_H), fmt.value(VERSION_MARK), fmt.value(ABOUT_FILE))) }
+		res_ok: bool
+		win_res, res_ok = compile_browser_res(spec.release_channel, o.log)
+		if !res_ok { return say_fail(o, "compiling the Windows resource script failed (rc.exe / llvm-rc)") }
+	}
+	defines, link_flags, extra_release := common_build_args(o)
+
+	// 5. The build
+	program := program_of(o)
+	if !tooling.formula_build_exe({
+		pkg              = "src/browser",
+		out              = program,
+		toolkit          = o.toolkit,
+		defines          = defines,
+		release          = spec.release || extra_release,
+		link_native      = true,
+		link_lexbor      = true,
+		link_tracy       = o.tracy,
+		stack_bytes      = STACK_BYTES,
+		windows_gui      = target.OS == .Windows,
+		windows_res      = win_res,
+		extra_link_flags = link_flags,
+		log              = o.log,
+	}) { return false }
+	// a variant without debug info has no PDB: one left beside it by an earlier build is another program's, and would name its
+	// frames wrong (crash reports, wren ctl stacks)
+	if !spec.debug { _ = os.remove(fmt.printf_alloc(context.temp_allocator, "%s.pdb", fmt.value(strings.trim_suffix(program, ".exe")))) }
+
+	// the linker's map becomes <exe>-<fingerprint>.map beside the exe (toolbox.crash_publish_symbols; wrentool crash-symbolize reads them; Linux: split debug symbols + stripped release)
+	#if target.OS == .Windows {
+		named, ok := deps.publish_symbols(program, spec.store_symbols)
+		if !ok { return say_fail(o, fmt.printf_alloc(context.temp_allocator, "naming the symbols of %s failed: run  wrentool symbols -Publish %s", fmt.value(program), fmt.value(program))) }
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "symbols: %s%s\n", fmt.value(named), fmt.value(spec.store_symbols ? " (and in build/symbols)" : "")))
+	} else {
+		if spec.store_symbols && !finalize_release_symbols(program, o.log) {
+			return say_fail(o, fmt.printf_alloc(context.temp_allocator, "stripping %s failed", fmt.value(program)))
+		}
+	}
+	channel := channel_of(o)
+	if spec.channel_file {
+		if !os.write_entire_file(CHANNEL_FILE, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "%s\r\n", fmt.value(channel)))) { return say_fail(o, fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(CHANNEL_FILE))) }
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s (%s, %s channel)\n", fmt.value(program), fmt.value(spec.name), fmt.value(channel)))
+	} else {
+		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s\n", fmt.value(program)))
+	}
+	return true
+}
+
+channel_of :: proc(o: Options) -> string { return VARIANTS[o.variant].release_channel ? "release" : "dev" }
+
+// Compiles src/browser/wren.rc or wren_dev.rc into build/wren*.res on Windows.
+@(private)
+compile_browser_res :: proc(release_channel: bool, log: string) -> (res: string, ok: bool) {
+	#if target.OS == .Windows {
+		rc_name := release_channel ? "wren.rc" : "wren_dev.rc"
+		res = release_channel ? "build/wren.res" : "build/wren_dev.res"
+		_ = os.make_directory_all_err("build")
+		abs_res, _ := os.path_abs(context.temp_allocator, res)
+		msvc_env := deps.msvc_environment()
+		rc_exe := deps.msvc_tool(msvc_env, "rc.exe")
+		if tooling.run({command = {rc_exe, "/nologo", "/fo", abs_res, rc_name}, dir = "src/browser", env = msvc_env, log = log}) == 0 && os.path_exists(res) {
+			return res, true
+		}
+		if tooling.run({command = {"llvm-rc", "/FO", abs_res, rc_name}, dir = "src/browser", log = log}) == 0 && os.path_exists(res) {
+			return res, true
+		}
+		return "", false
+	} else {
+		return "", true
+	}
+}
+
+// The defines and linker flags every variant shares.
+common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []string, extra_release: bool) {
+	spec := VARIANTS[o.variant]
+	defs := collections.array_alloc_make(context.temp_allocator, string, 16)
+	lflags := collections.array_alloc_make(context.temp_allocator, string, 12)
+
+	collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_CHANNEL=%s", fmt.value(channel_of(o))))
+	collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE=%d", fmt.value(TEMP_ALLOCATOR_BACKING_BYTES)))
+	commit, date := source_commit()
+	collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_COMMIT=%s", fmt.value(commit)))
+	if date != "" { collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_COMMIT_DATE=%s", fmt.value(date))) }
+	if o.label != "" { collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_VERSION_LABEL=%s", fmt.value(o.label))) }
+	if o.accept_dev_key { collections.array_alloc_append(&defs, "WREN_ACCEPT_DEV_LICENSE_KEY=true") }
+	if o.embedded_license != "" { collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_EMBEDDED_LICENSE=%s", fmt.value(o.embedded_license))) }
+	collections.array_alloc_append(&defs, "WREN_SHIPPED_CODE=true")   // (the engine's machine code in the program: src/js/image/code)
+	if o.tracy { collections.array_alloc_append(&defs, "WREN_TRACY=true") }
+	if spec.debug { collections.array_alloc_append(&defs, "DEBUG=true") }
+	for d in spec.defines { collections.array_alloc_append(&defs, d) }
+	if spec.js_dir != "" { collections.array_alloc_append(&defs, fmt.printf_alloc(context.temp_allocator, "WREN_JS_DIR=%s", fmt.value(spec.js_dir))) }
+
+	extra_defs, extra_lflags, rel := tooling.formula_split_extra_flags(o.formula_extra)
+	extra_release = rel
+	for d in extra_defs { collections.array_alloc_append(&defs, d) }
+
+	// text: the toolkit's native text backend (Fontations, HarfRust and ICU4X, built into Wren's Rust library by deps: a program links one Rust static library at most) shapes, breaks and reads the
+	// fonts (the system's fonts and their fallback come from DirectWrite in both)
+	if !o.dwrite { collections.array_alloc_append_slice(&defs, []string{"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"}) }
+	// accessibility: the toolkit's AccessKit adapter (Windows UI Automation: platform/a11y_accesskit.fm), built into the same library (feature `a11y` of native/wren_native)
+	#if target.OS == .Windows { collections.array_alloc_append_slice(&defs, []string{"A11Y_ACCESSKIT=true", "A11Y_NATIVE_LINK=false"}) }
+
+	#if target.OS == .Windows {
+		// /MAP: the linker's map (every function's address) next to the exe, the symbols of a release, which has no PDB (it changes nothing in the exe)
+		collections.array_alloc_append(&lflags, toolbox.CRASH_LINKER_FLAGS)
+		if !spec.debug {
+			collections.array_alloc_append_slice(&lflags, []string{"/OPT:REF", "/OPT:ICF"})
+		}
+	} else {
+		// --build-id: a crash report names the build (wrentool crash-symbolize); -z noexecstack: the stack not executable;
+		// --gc-sections, --icf=safe, -z pack-relative-relocs (DT_RELR), and -O2 (string tail merging) under ld.lld.
+		// (--no-as-needed is scoped to -lpthread so --as-needed applies to the remaining shared libraries.)
+		collections.array_alloc_append(&lflags, toolbox.CRASH_LINKER_FLAGS)
+		if has_lld() {
+			collections.array_alloc_append_slice(&lflags, []string{"-fuse-ld=lld", "-Wl,--icf=safe", "-Wl,-z,pack-relative-relocs", "-Wl,-O2"})
+		}
+		collections.array_alloc_append_slice(&lflags, []string{"-Wl,-z,noexecstack", "-Wl,--no-as-needed", "-lpthread", "-Wl,--as-needed"})
+	}
+	for lf in extra_lflags { collections.array_alloc_append(&lflags, lf) }
+
+	return collections.array_alloc_slice(&defs), collections.array_alloc_slice(&lflags), extra_release
+}
+
+// The version of the sources (about.fm: APP_COMMIT, APP_COMMIT_DATE): g<short hash> as git describe writes it, "+" when the tree has uncommitted
+// changes, and its date; "dev" and no date without git. WREN_SOURCE_COMMIT and WREN_SOURCE_DATE say them for a build that has the
+// sources without git (flake.nix: the flake's revision).
+source_commit :: proc() -> (commit, date: string) {
+	if c := os.get_env(context.temp_allocator, "WREN_SOURCE_COMMIT"); c != "" {
+		return fmt.printf_alloc(context.temp_allocator, "g%s", fmt.value(c)), os.get_env(context.temp_allocator, "WREN_SOURCE_DATE")
+	}
+	hash, code := tooling.capture({"git", "rev-parse", "--short", "HEAD"}, allocator = context.temp_allocator)
+	if code != 0 || strings.trim_space(hash) == "" { return "dev", "" }
+	commit = fmt.printf_alloc(context.temp_allocator, "g%s", fmt.value(strings.trim_space(hash)))
+	if when_text, c := tooling.capture({"git", "log", "-1", "--format=%cs"}, allocator = context.temp_allocator); c == 0 { date = strings.trim_space(when_text) }
+	if _, dirty := tooling.capture({"git", "diff", "--quiet", "HEAD", "--"}, allocator = context.temp_allocator); dirty != 0 { commit = fmt.printf_alloc(context.temp_allocator, "%s+", fmt.value(commit)) }
+	return
+}
+
+// bindgen, as an exe of its own deleted after: two builds at once (test_all in two trees, by hand beside it) would write the same one together and one would be refused (Error(013)).
+bindgen :: proc(o: Options) -> bool {
+	exe := fmt.printf_alloc(context.temp_allocator, "build/bindgen_%d_%d%s", fmt.value(os.get_pid()), fmt.value(rand.next_u32(&_odin2fm_default_rng)), fmt.value(tooling.EXE_SUFFIX))
+	defer _ = os.remove(exe)
+	if !tooling.formula_build_exe({pkg = "src/tools/bindgen", out = exe, toolkit = o.toolkit, log = o.log}) { return false }
+	return tooling.run({command = {exe}, log = o.log}) == 0
+}
+
+// build/wren.com, the console launcher (src/tools/wrencom): cmd and PowerShell prefer it to wren.exe when `wren` is typed; wren.exe embeds it (src/browser/console_launcher.fm)
+// and Setup writes it beside itself with the PATH entry. Built only when a source is newer than it: two builds at once would otherwise both write it, and one of them is refused (Error(013)) when
+// the other, or a test that runs it, holds the file.
+launcher :: proc(log: string) -> bool {
+	fm_source :: proc(path: string) -> bool { return strings.has_suffix(path, ".fm") && !strings.has_suffix(path, "_test.fm") }
+	if built, ok := tooling.modified(LAUNCHER); ok && !tooling.any_newer(LAUNCHER_SOURCES, built, fm_source) { return true }
+	return tooling.formula_build_exe({pkg = LAUNCHER_SOURCES, out = LAUNCHER, release = true, log = log})
+}
+
+// The version the sources say.
+source_version :: proc() -> string {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, ABOUT_FILE)
+	if err != .None { return "" }
+	for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		if !strings.has_prefix(line, VERSION_MARK) { continue }
+		a := strings.index_byte(line, '"')
+		b := strings.last_index_byte(line, '"')
+		if a >= 0 && b > a { return line[a + 1:b] }
+	}
+	return ""
+}
+
+// The label of a build that is not the release (WREN_VERSION_LABEL), as a file's name may carry it: "-<label>", "" without one.
+version_label :: proc(label: string) -> string {
+	if label == "" { return "" }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '-')
+	for c in transmute([]u8)label {
+		good := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
+		strings.allocator_builder_append_byte(&b, good ? c : '-')
+	}
+	return strings.allocator_builder_to_string(&b)
+}
+
+// build/wren_version.h for the version resource: rewritten only when its content changes, to leave the link alone on a build that changes nothing.
+version_h :: proc(label: string) -> bool {
+	v := source_version()
+	parts := strings.split_alloc(context.temp_allocator, v, ".")
+	if len(parts) != 3 { return false }
+	text := fmt.printf_alloc(context.temp_allocator, "// Generated by wrentool build from APP_VERSION (src/browser/about.fm): do not edit.\r\n#define WREN_VER_MAJOR %s\r\n#define WREN_VER_MINOR %s\r\n#define WREN_VER_PATCH %s\r\n#define WREN_VER_STRING \"%s\"\r\n#define WREN_VER_PRODUCT \"%s%s\"\r\n\r\n", fmt.value(parts[0]), fmt.value(parts[1]), fmt.value(parts[2]), fmt.value(v), fmt.value(v), fmt.value(version_label(label)))
+	_ = os.make_directory_all_err("build")
+	if have, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, VERSION_H); err == .None && string(have) == text { return true }
+	return os.write_entire_file(VERSION_H, transmute([]u8)(text))
+}
+
+@(private) env :: proc(name: string) -> string { v, _ := os.lookup_env(context.temp_allocator, name); return v }
+
+@(private) say_fail :: proc(o: Options, text: string) -> bool {
+	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(text)))
+	if o.log != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text))) }
+	return false
+}
+
+@(private = "file") _odin2fm_default_rng: rand.Generator

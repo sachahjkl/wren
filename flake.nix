@@ -1,12 +1,18 @@
 {
   description = "Web browser";
 
+  # The binary cache that the CI fills: nix run and nix develop download what it already built.
+  nixConfig = {
+    extra-substituters = ["https://cache.froment.software"];
+    extra-trusted-public-keys = ["homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg="];
+  };
+
   inputs = {
     # The toolkit and Lexbor, at their submodules' commits: a flake fetched from GitHub is a tarball without submodules
-    # (gui_toolkit docs/toolbox.md, "The flake's toolkit").
+    # (gui_toolkit docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
+    # `native` derivations from https://cache.froment.software.
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/a35b7fe0a0df9eba2489127500ade45b36335122";
-      flake = false;
+      url = "github:sachahjkl/trame/b0b74191b53e671ec841045214adae4324d912d7";
     };
     lexbor = {
       url = "github:lexbor/lexbor/7e278c0188489bfce6b71ced0cc900cbb31e6244";
@@ -43,8 +49,11 @@
     # The Rust of the CI (.github/actions/setup/action.yml).
     rust = pkgs.rust-bin.stable."1.99.1";
 
+    inherit (gui_toolkit.packages.${system}) formula;
+    trameNative = gui_toolkit.packages.${system}.native;
+
     # What the browser opens with dlopen when it makes a window or a GPU device, beside what it links (docs/portability.md).
-    # src/desktop/nixos_linux.odin installs the same list for a downloaded copy (the test nixos_libraries_follow_the_flake).
+    # src/desktop/nixos_linux.fm installs the same list for a downloaded copy (the test nixos_libraries_follow_the_flake).
     runtimeLibs = with pkgs; [
       alsa-lib
       fontconfig
@@ -59,7 +68,7 @@
       libfido2
     ];
 
-    # The compiler this tree is written for (odin.version; the release and SHA-256 of .github/actions/setup/action.yml).
+    # Odin is kept only for native/js/odin (freestanding_wasm32 guest); the browser and tools compile with Formula.
     odinTag = "dev-2026-11a";
     odin = pkgs.stdenv.mkDerivation {
       pname = "odin";
@@ -106,13 +115,13 @@
       hash = "sha256-OXLcl0T2SZ8Pmy2/dmlvKuetivmyPd5m1q+Gyd+zaYY=";
     };
 
-    # APP_VERSION of src/browser/about.odin
+    # APP_VERSION of src/browser/about.fm
     version = let
-      line = lib.findFirst (lib.hasPrefix "APP_VERSION ") "" (lib.splitString "\n" (builtins.readFile ./src/browser/about.odin));
+      line = lib.findFirst (lib.hasPrefix "APP_VERSION ") "" (lib.splitString "\n" (builtins.readFile ./src/browser/about.fm));
     in
       builtins.head (builtins.match ''APP_VERSION[[:space:]]*::[[:space:]]*"([^"]+)".*'' line);
 
-    # The revision the about page shows: g<short hash>, "+" for uncommitted changes (src/tools/wrentool/builder/builder.odin).
+    # The revision the about page shows: g<short hash>, "+" for uncommitted changes (src/tools/wrentool/builder/builder.fm).
     commit = lib.replaceStrings ["-dirty"] ["+"] (self.shortRev or self.dirtyShortRev or "dev");
     commitDate = let
       d = self.lastModifiedDate or "";
@@ -130,7 +139,7 @@
       startupWMClass = "wren";
       categories = ["Network" "WebBrowser"];
       keywords = ["Internet" "WWW" "Browser" "Web" "WebAssembly"];
-      # a launcher's right click (the same as src/desktop/identity.odin DESKTOP_ACTIONS)
+      # a launcher's right click (the same as src/desktop/identity.fm DESKTOP_ACTIONS)
       actions = {
         new-window = {
           name = "New Window";
@@ -141,7 +150,7 @@
           exec = "wren --private";
         };
       };
-      # http(s), the links that open in Wren (src/desktop/links.odin), browser.desktop_integration.file_types
+      # http(s), the links that open in Wren (src/desktop/links.fm), browser.desktop_integration.file_types
       mimeTypes = [
         "x-scheme-handler/http"
         "x-scheme-handler/https"
@@ -157,7 +166,7 @@
     };
 
     # Wren's Rust static library (libwren_native.a, release profile with fat LTO), built in its own derivation so
-    # changes to Odin sources or unrelated toolkit crates do not invalidate Cargo.
+    # changes to Formula sources or unrelated toolkit crates do not invalidate Cargo.
     guiToolkitNativeText = builtins.path {
       name = "gui-toolkit-native-text";
       path = "${gui_toolkit}/native/text";
@@ -219,7 +228,7 @@
       name = "wren-js";
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.intersection (lib.fileset.fileFilter (f: !lib.hasSuffix "_test.odin" f.name) ./.) (lib.fileset.unions [
+        fileset = lib.fileset.intersection (lib.fileset.fileFilter (f: !lib.hasSuffix "_test.fm" f.name && !lib.hasSuffix "_test.odin" f.name) ./.) (lib.fileset.unions [
           ./native/js
           ./src/jscapi
           ./src/wasm
@@ -230,7 +239,6 @@
           ./src/tools/buildjs
           ./src/tools/jsengine
           ./src/tools/tooling
-          ./odin.version
         ]);
       };
       postUnpack = ''
@@ -239,6 +247,7 @@
         chmod -R u+w $sourceRoot/ext/gui_toolkit
       '';
       nativeBuildInputs = [
+        formula
         odin
         pkgs.clang
         pkgs.lld
@@ -254,7 +263,10 @@
       '';
       buildPhase = ''
         runHook preBuild
-        ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )
+        formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+        cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
+        rm -f build/buildjs.o
+        ( ulimit -s 65536 && ./build/buildjs )
         runHook postBuild
       '';
       installPhase = ''
@@ -285,7 +297,7 @@
       '';
 
       nativeBuildInputs = [
-        odin
+        formula
         pkgs.clang
         pkgs.lld
         pkgs.pkg-config
@@ -303,7 +315,8 @@
       WREN_KEEP_SYMBOLS = "1";
       # libwren_native.a comes from wrenNative above (input-addressed by Nix)
       WREN_PREBUILT_NATIVE = "1";
-      # Odin links a foreign library as -l:<absolute path> with -L/, which the purity check of the linker wrapper drops
+      TRAME_NATIVE_PREBUILT = "${trameNative}";
+      # linking static archives outside the store requires relaxing the linker wrapper purity check
       NIX_ENFORCE_PURITY = 0;
 
       WREN_SOURCE_COMMIT = commit;
@@ -322,7 +335,10 @@
 
       buildPhase = ''
         runHook preBuild
-        odin run src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool -- build release
+        formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+        cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
+        rm -f build/wrentool.o
+        ./build/wrentool build release
         runHook postBuild
       '';
 
@@ -366,7 +382,8 @@
     };
   in {
     packages.${system} = {
-      inherit wren odin;
+      inherit wren odin formula;
+      trame-native = trameNative;
       wren-native = wrenNative;
       wren-js = wrenJsEngine;
       default = wren;
@@ -389,6 +406,7 @@
     devShells.${system}.default = pkgs.mkShell {
       packages =
         [
+          formula
           odin
           rust.default
         ]
@@ -413,6 +431,8 @@
       shellHook =
         preCommit.shellHook
         + ''
+          export TRAME_NATIVE_PREBUILT=${trameNative}
+          export TRAME_TEST_LAVAPIPE=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
           export LD_LIBRARY_PATH="${lib.makeLibraryPath (runtimeLibs ++ [pkgs.mesa])}"
         '';
     };

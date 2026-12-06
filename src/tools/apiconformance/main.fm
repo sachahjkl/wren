@@ -1,0 +1,73 @@
+// Conformance of the binding layer: runs every case of cases_generated.odin (generated from api/*.widl with the guest
+// examples/apiconformance) in a page, and checks that the browser refuses bad arguments the way the
+// description says: an address outside the memory traps, invalid UTF-8 / a dead handle / an enum out of range is an
+// Error for a function that raises and a trap for one that does not, and a string result reports its full length into a
+// buffer too small without writing past it. Needs no network. Run from the repository root:
+//   apiconformance.exe build\apiconformance.wasm
+#module apiconformance
+
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "wb:embed"
+#import "wb:page"
+#import "wb:wasm"
+#import "wb:testenv"
+#import "std:collections"
+#import "std:memory"
+
+console :: proc(user: rawptr, level: page.Log_Level, message: string) {}
+
+main :: proc() {
+	context = testenv.context_of_process()
+	if len(os.args) < 2 { _ = os.write_standard_error("usage: apiconformance apiconformance.wasm\n"); os.exit_process(2) }
+	image, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, os.args[1])
+	if err != .None { _ = os.write_standard_error("cannot read the module\n"); os.exit_process(2) }
+
+	world: embed.World
+	if !embed.world_init(&world, {blocking_threads = 1, wasm_args = os.args[1:]}) {
+		_ = os.write_standard_error("world init failed\n")
+		os.exit_process(2)
+	}
+
+	p := page.page_create(&world.loop, &world.loader, &world.settings, world.process, "http://127.0.0.1:8765/conformance.html", console)
+	inst, ok, lerr := page.load_module(p, image, "apiconformance")
+	if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cannot load the guest:"), fmt.value(lerr))); os.exit_process(2) }
+
+	failures := 0
+	counts: [Expect]int
+	capacity_skipped := 0
+	fns := collections.map_alloc_make(context.allocator, string, bool, 0)
+	for c in CASES {
+		argv: [2]u32
+		res := page.call_export(p, inst, c.export, argv[:])
+		result := i64(u64(argv[0]) | u64(argv[1]) << 32)
+		pass := false
+		switch c.expect {
+		case .Trap_Bounds:  pass = res == .Trapped && strings.contains(inst.last_error, "out of bounds")
+		case .Trap_Message: pass = res == .Trapped && strings.contains(inst.last_error, c.function)
+		case .Error_Code:   pass = res == .Ok && result == c.code
+		case .Error_Any:    pass = res == .Ok && result < 0
+		case .Capacity:
+			pass = res == .Ok && result >= 0
+			if result > 0 { capacity_skipped += 1 }
+		}
+		counts[c.expect] += 1
+		collections.map_alloc_set(&fns, c.function, true)
+		if !pass {
+			failures += 1
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s (%s): expected %s %d, got %d %d %q\n", fmt.value(c.function), fmt.value(c.what), fmt.value((proc "contextless" (_v: Expect) -> string { #partial switch _v { case .Trap_Bounds: return "Trap_Bounds"; case .Trap_Message: return "Trap_Message"; case .Error_Code: return "Error_Code"; case .Error_Any: return "Error_Any"; case .Capacity: return "Capacity"; }; return "" })(c.expect)), fmt.value(c.code), fmt.value(int(res)), fmt.value(result), fmt.value(inst.last_error)))
+		}
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d cases over %d of %d functions: %d out-of-bounds traps, %d other traps, %d exact errors, %d errors, %d capacity checks (%d without a result to measure)\n", fmt.value(len(CASES)), fmt.value(fns.count), fmt.value(FUNCTIONS), fmt.value(counts[.Trap_Bounds]), fmt.value(counts[.Trap_Message]), fmt.value(counts[.Error_Code]), fmt.value(counts[.Error_Any]), fmt.value(counts[.Capacity]), fmt.value(capacity_skipped)))
+	r, res := wasm.call_i32(inst, "case_count")
+	if res != .Ok || int(r) != len(CASES) { _ = os.write_standard_output("FAIL the guest and the table disagree\n"); failures += 1 }
+	page.page_close(p)
+	collections.map_alloc_destroy(&fns)
+	memory.allocator_free_slice(context.allocator, image)
+	embed.world_destroy(&world)
+	failures += testenv.mem_check("apiconformance")
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d failure(s)\n", fmt.value(failures)))
+	os.exit_process(failures == 0 ? 0 : 1)
+}

@@ -1,0 +1,322 @@
+// endurance: the long-run memory test of the browser: tabs opened and closed by the hundred, pages navigated by the hundred (JavaScript, images, forms, animations, the back/forward cache, the HTTP cache), with
+// the memory measured after every cycle: the tracker's live bytes (every Odin allocation, src/base/memory.odin), the process's private bytes and working set (the native libraries, Direct3D, DirectWrite, the arenas),
+// its kernel, GDI and USER handles. Fails when, once the caches have filled (the first -warmup cycles), any of them still grows by more than its threshold, or when anything is left allocated at exit. A leak at
+// exit is the check build's report; a growth here is memory that is freed at exit but not while the browser runs (a cache without a bound, a map never purged, a handle per page).
+//   build/endurance [-cycles 40] [-tabs 10] [-warmup 20] [-no-native] [-out build/endurance] [-exe build/wren_check.exe] [-idle-ms 6500] [-timeout s] [--pref name=value]...
+// After the last cycle the browser is left alone for -idle-ms (0: skipped): the "idle" row of the statistics is what it keeps once it has trimmed (browser.memory.trim_idle_ms, 5 s by default).
+// Default: 400 tabs, 1 200 page loads and 800 back/forward steps; the native memory (Direct3D, the drivers, Wasmtime, the heap's own pages) settles after about 200 tabs, hence the long warm-up; the tracked memory
+// and the handles are flat after the first cycles (a short run with -no-native checks them: test_all -CI). The native memory is compared by its highest value over 5 cycles (it drops when caches trim: every ~100
+// tabs), the tracked bytes by their median. Writes <out>/stats.csv (one line per cycle), <out>/endurance.svg (the curves) and the places whose blocks grew after the warm-up (base.mem_snapshot). The check build drives
+// itself (WREN_MEMCHECK_SCRIPT, src/browser/memcheck.odin). Build it first: test_all's step does, `build.bat check` by hand.
+#module endurance
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:text/strconv"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:testserver"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:memory"
+
+Options :: struct {
+	cycles, tabs, warmup, idle_ms, timeout_seconds: int,
+	no_native: bool,
+	out, exe:  string,
+	prefs:     collections.Array(string),
+}
+
+CYCLES_DEFAULT :: 40
+TABS_DEFAULT :: 10
+WARMUP_DEFAULT :: 20
+IDLE_MS_DEFAULT :: 6500
+TIMEOUT_DEFAULT :: 3600
+BYTES_PER_MB :: 1048576.0
+GROWTH_LIVE_MB :: 0.5
+GROWTH_PRIVATE_MB :: 64
+GROWTH_HANDLES :: 100
+GROWTH_GDI :: 30
+GROWTH_USER :: 20
+WINDOW_MOST :: 5
+// Cycles after the warm-up, at least, for a comparison to mean something.
+CYCLES_AFTER_WARMUP :: 4
+// What of the check build's report is shown.
+REPORT_LINES :: 80
+GREW_SHOWN :: 25
+GREW_MIN_BYTES :: 4096
+CHECK_LEFT_ALLOCATED :: 3
+FRAMES_AFTER_LOAD :: 3
+FRAMES_AFTER_CLOSE :: 10
+WAIT_AFTER_CLOSE_MS :: 200
+PAGES := []string{"js.html", "images.html", "forms.html", "js-dom.html", "animations.html", "mutation.html", "shadow-dom.html", "layout.html", "media.html", "style.html", "text.html", "grid.html", "effects.html", "modern-css.html", "transforms.html", "interaction.html"}
+// The third and second page of a tab, further on the list.
+SECOND_PAGE_AFTER :: 5
+THIRD_PAGE_AFTER :: 11
+SVG_WIDTH :: 900
+SVG_HEIGHT :: 360
+SVG_PAD_LEFT :: 50
+SVG_PAD_BOTTOM :: 30
+SVG_PAD_RIGHT :: 10
+SVG_PAD_TOP :: 30
+SVG_RANGE_MIN_SHARE :: 0.05
+
+usage :: proc() -> ! {
+	_ = os.write_standard_error("usage: endurance [-cycles n] [-tabs n] [-warmup n] [-no-native] [-out dir] [-exe program] [-idle-ms n] [-timeout s] [--pref name=value]...\n")
+	os.exit_process(2)
+}
+
+// The script of a session: {o} is the test server's origin.
+session_script :: proc(o: ^Options, origin: string) -> string {
+	b := strings.allocator_builder_make(context.allocator)
+	fmt.printf_builder(&b, "%v\n", fmt.value("load\nstats start"))
+	k := 0
+	for c in 1 ..= o.cycles {
+		for _ in 0 ..< o.tabs {
+			first := PAGES[k % len(PAGES)]
+			second := PAGES[(k + SECOND_PAGE_AFTER) % len(PAGES)]
+			third := PAGES[(k + THIRD_PAGE_AFTER) % len(PAGES)]
+			k += 1
+			fmt.printf_builder(&b, "open %s/site/%s\nload\n", fmt.value(origin), fmt.value(first))
+			fmt.printf_builder(&b, "go %s/site/%s\nload\n", fmt.value(origin), fmt.value(second))
+			fmt.printf_builder(&b, "go %s/site/%s\nload\nframes %d\n", fmt.value(origin), fmt.value(third), fmt.value(FRAMES_AFTER_LOAD))
+			fmt.printf_builder(&b, "%v\n", fmt.value("command nav.back\nload"))   // the back/forward cache
+			fmt.printf_builder(&b, "command nav.forward\nload\nframes %d\n", fmt.value(FRAMES_AFTER_LOAD))
+		}
+		for _ in 0 ..< o.tabs { fmt.printf_builder(&b, "%v\n", fmt.value("command tab.close")) }
+		fmt.printf_builder(&b, "frames %d\nwait %d\nstats cycle%d\n", fmt.value(FRAMES_AFTER_CLOSE), fmt.value(WAIT_AFTER_CLOSE_MS), fmt.value(c))
+		if c == o.warmup || c == o.cycles { fmt.printf_builder(&b, "snapshot %s/snapshot_%d.txt\n", fmt.value(o.out), fmt.value(c)) }
+		if c == 1 || c == o.cycles { fmt.printf_builder(&b, "vmmap %s/vmmap_%d.txt\n", fmt.value(o.out), fmt.value(c)) }   // the biggest private allocations (memory_map_report)
+	}
+	// left alone: the browser gives memory back (browser.memory.trim_idle_ms, memory_trim.odin); the row "idle" is what stays
+	if o.idle_ms > 0 { fmt.printf_builder(&b, "idle %d\nframes 2\nstats idle\n", fmt.value(o.idle_ms)) }
+	fmt.printf_builder(&b, "%v\n", fmt.value("quit"))
+	return strings.allocator_builder_to_string(&b)
+}
+
+// Runs the check build on the script with a fresh profile: its exit code.
+run_session :: proc(o: ^Options, stats: string) -> int {
+	NAME :: "endurance"
+	dir := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.out), fmt.value(NAME))
+	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(dir))
+	_ = os.remove_tree(profile)
+	_ = os.make_directory_all_err(profile)
+	base, why := testserver.start()
+	if base == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL the test server: %s\n", fmt.value(why))); return 1 }
+	origin := fmt.printf_alloc(context.temp_allocator, "http://127.0.0.1:%d", fmt.value(base))
+	script := fmt.printf_alloc(context.temp_allocator, "%s/session.txt", fmt.value(dir))
+	if !os.write_entire_file(script, transmute([]u8)(session_script(o, origin))) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL cannot write %s\n", fmt.value(script))); return 1 }
+	command := collections.array_alloc_make(context.temp_allocator, string, 0)
+	// (no download of the blocker's lists in a session of the check build: one still in flight when the browser exits, or an engine being built from it, is memory left allocated at the exit test, which then depends on
+	// how fast the network of the day is. The browsing history is the user's data, kept up to history.global.max_visits: at its least here, so that it is full before the warm-up ends and its growth is not taken for a leak.)
+	collections.array_alloc_append_slice(&command, []string{o.exe, "--profile", profile, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "history.global.max_visits=10"})
+	for p in collections.array_alloc_slice(&o.prefs) { collections.array_alloc_append_slice(&command, []string{"--pref", p}) }
+	collections.array_alloc_append(&command, fmt.printf_alloc(context.temp_allocator, "%s/site/index.html", fmt.value(origin)))
+	p, spawn_why := tooling.spawn({command = collections.array_alloc_slice(&command), env = {fmt.printf_alloc(context.temp_allocator, "WREN_MEMCHECK_SCRIPT=%s", fmt.value(script)), "WREN_MEMTRACK_FAIL=1", fmt.printf_alloc(context.temp_allocator, "WREN_MEMCHECK_STATS=%s", fmt.value(stats))}})
+	if spawn_why != "" { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s cannot start: %s\n", fmt.value(o.exe), fmt.value(spawn_why))); return 1 }
+	code, timed_out := tooling.wait(&p, time.Duration(o.timeout_seconds) * time.Second)
+	tooling.release(&p)
+	if timed_out { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s: the session did not end in %d s\n", fmt.value(NAME), fmt.value(o.timeout_seconds))); return 1 }
+	report := fmt.printf_alloc(context.temp_allocator, "%s/memtrack.txt", fmt.value(profile))
+	if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, report); err == .None {
+		lines := strings.split_lines_alloc(context.temp_allocator, string(data))
+		for l in lines[:min(REPORT_LINES, len(lines))] { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(l))) }
+	}
+	switch code {
+	case 0: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS %s: the check build exits clean (%s)\n", fmt.value(NAME), fmt.value(report)))
+	case CHECK_LEFT_ALLOCATED: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s: allocations left at exit (%s)\n", fmt.value(NAME), fmt.value(report)))
+	case: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s: the check build ended with code %d\n", fmt.value(NAME), fmt.value(code)))
+	}
+	return code
+}
+
+Row :: collections.Map(string, string)
+
+read_csv :: proc(path: string) -> (rows: []Row, ok: bool) {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	if err != .None { return nil, false }
+	lines := strings.split_lines_alloc(context.allocator, string(data))
+	if len(lines) == 0 { return nil, false }
+	header := strings.split_alloc(context.allocator, strings.trim_right(lines[0], "\r"), ",")
+	out: collections.Array(Row)
+	for raw in lines[1:] {
+		line := strings.trim_right(raw, "\r")
+		if line == "" { continue }
+		r := collections.map_alloc_make(context.allocator, string, string)
+		for v, i in strings.split_alloc(context.allocator, line, ",") { if i < len(header) { collections.map_alloc_set(&r, header[i], v) } }
+		collections.array_alloc_append(&out, r)
+	}
+	return collections.array_alloc_slice(&out), true
+}
+
+value :: proc(r: Row, column: string) -> f64 {
+	v, _ := strconv.parse_f64(collections.map_alloc_get_or_zero(&r, column))
+	return v
+}
+
+median :: proc(rows: []Row, column: string) -> f64 {
+	v := memory.allocator_make_slice(context.temp_allocator, f64, len(rows))
+	for r, i in rows { v[i] = value(r, column) }
+	return tooling.median(v)
+}
+
+highest :: proc(rows: []Row, column: string) -> f64 {
+	most := 0.0
+	for r in rows { most = max(most, value(r, column)) }
+	return most
+}
+
+Growth_Check :: struct {
+	name, column: string,
+	most, unit:   f64,
+	suffix:       string,
+	use_median, native: bool,
+}
+
+// What grew between the end of the warm-up and the end, by place of allocation.
+print_snapshot_growth :: proc(o: ^Options) {
+	read_snapshot :: proc(path: string) -> (lines: []string) {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+		if err != .None { return nil }
+		return strings.split_lines_alloc(context.temp_allocator, string(data))
+	}
+	before := read_snapshot(fmt.printf_alloc(context.temp_allocator, "%s/snapshot_%d.txt", fmt.value(o.out), fmt.value(o.warmup)))
+	after := read_snapshot(fmt.printf_alloc(context.temp_allocator, "%s/snapshot_%d.txt", fmt.value(o.out), fmt.value(o.cycles)))
+	if before == nil || after == nil { return }
+	Count :: struct { blocks, bytes: i64 }
+	Grew :: struct { blocks, bytes: i64, place: string }
+	old := collections.map_alloc_make(context.temp_allocator, string, Count, 256)
+	for l in before {
+		f := strings.split_n_alloc(context.temp_allocator, strings.trim_right(l, "\r"), "\t", 3)
+		if len(f) < 3 { continue }
+		a, _ := strconv.parse_i64(f[0])
+		b, _ := strconv.parse_i64(f[1])
+		collections.map_alloc_set(&old, f[2], {a, b})
+	}
+	grew := collections.array_alloc_make(context.temp_allocator, Grew, 0)
+	for l in after {
+		f := strings.split_n_alloc(context.temp_allocator, strings.trim_right(l, "\r"), "\t", 3)
+		if len(f) < 3 { continue }
+		a, _ := strconv.parse_i64(f[0])
+		b, _ := strconv.parse_i64(f[1])
+		was := collections.map_alloc_get_or_zero(&old, f[2])
+		if a - was.blocks > 0 || b - was.bytes > GREW_MIN_BYTES { collections.array_alloc_append(&grew, Grew{a - was.blocks, b - was.bytes, f[2]}) }
+	}
+	if grew.count == 0 { return }
+	slice.sort_by(collections.array_alloc_slice(&grew), proc(x, y: Grew) -> bool { return x.bytes > y.bytes })
+	_ = os.write_standard_output("grew after the warm-up (blocks, bytes, place):\n")
+	for g, i in collections.array_alloc_slice(&grew) {
+		if i >= GREW_SHOWN { break }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %v %v %s\n", fmt.value(g.blocks), fmt.value(g.bytes), fmt.value(g.place)))
+	}
+}
+
+// The curves: every series scaled to its own range, one line each.
+write_svg :: proc(o: ^Options, rows: []Row) {
+	Series :: struct { column, color, name: string, bytes: bool }
+	SERIES := []Series{{"live_bytes", "#d33", "tracked live bytes", true}, {"private_bytes", "#36c", "private bytes", true}, {"working_set", "#9a3", "working set", true}, {"handles", "#a5c", "handles", false}, {"gdi", "#e90", "GDI", false}}
+	W, H := f64(SVG_WIDTH), f64(SVG_HEIGHT)
+	left, bottom := f64(SVG_PAD_LEFT), f64(SVG_PAD_BOTTOM)
+	plot := W - left - SVG_PAD_RIGHT
+	b := strings.allocator_builder_make(context.allocator)
+	fmt.printf_builder(&b, "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' font-family='Segoe UI' font-size='12'><rect width='100%%' height='100%%' fill='white'/>", fmt.value(SVG_WIDTH), fmt.value(SVG_HEIGHT))
+	fmt.printf_builder(&b, "<line x1='%d' y1='%d' x2='%d' y2='%d' stroke='#888'/><text x='%d' y='%d'>cycle 1</text><text x='%d' y='%d'>cycle %d</text>", fmt.value(SVG_PAD_LEFT), fmt.value(SVG_HEIGHT - SVG_PAD_BOTTOM), fmt.value(SVG_WIDTH - SVG_PAD_RIGHT), fmt.value(SVG_HEIGHT - SVG_PAD_BOTTOM), fmt.value(SVG_PAD_LEFT), fmt.value(SVG_HEIGHT - 8), fmt.value(SVG_WIDTH - 70), fmt.value(SVG_HEIGHT - 8), fmt.value(len(rows)))
+	x_warm := left + plot * f64(o.warmup) / f64(max(1, len(rows) - 1))
+	fmt.printf_builder(&b, "<line x1='%.1f' y1='10' x2='%.1f' y2='%d' stroke='#bbb' stroke-dasharray='4'/><text x='%.1f' y='22' fill='#888'>warm-up</text>", fmt.value(x_warm), fmt.value(x_warm), fmt.value(SVG_HEIGHT - SVG_PAD_BOTTOM), fmt.value(x_warm + 4))
+	label_y := 40
+	for s in SERIES {
+		lowest, most := max(f64), 0.0
+		for r in rows { v := value(r, s.column); lowest = min(lowest, v); most = max(most, v) }
+		span := max(most - lowest, max(1, most * SVG_RANGE_MIN_SHARE))
+		fmt.printf_builder(&b, "<polyline fill='none' stroke='%s' stroke-width='2' points='", fmt.value(s.color))
+		for r, i in rows {
+			x := left + plot * f64(i) / f64(max(1, len(rows) - 1))
+			y := (H - bottom - 10) - (H - bottom - SVG_PAD_TOP) * (value(r, s.column) - lowest) / span
+			fmt.printf_builder(&b, "%.1f,%.1f ", fmt.value(x), fmt.value(y))
+		}
+		strings.allocator_builder_append_string(&b, "'/>")
+		if s.bytes {
+			fmt.printf_builder(&b, "<text x='%d' y='%d' fill='%s'>%s: %.1f - %.1f MB</text>", fmt.value(SVG_WIDTH - 300), fmt.value(label_y), fmt.value(s.color), fmt.value(s.name), fmt.value(lowest / BYTES_PER_MB), fmt.value(most / BYTES_PER_MB))
+		} else {
+			fmt.printf_builder(&b, "<text x='%d' y='%d' fill='%s'>%s: %.0f - %.0f</text>", fmt.value(SVG_WIDTH - 300), fmt.value(label_y), fmt.value(s.color), fmt.value(s.name), fmt.value(lowest), fmt.value(most))
+		}
+		label_y += 16
+	}
+	strings.allocator_builder_append_string(&b, "</svg>")
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/endurance.svg", fmt.value(o.out)), transmute([]u8)(strings.allocator_builder_to_string(&b)))
+}
+
+main :: proc() {
+	o := Options{cycles = CYCLES_DEFAULT, tabs = TABS_DEFAULT, warmup = WARMUP_DEFAULT, idle_ms = IDLE_MS_DEFAULT, timeout_seconds = TIMEOUT_DEFAULT}
+	args := os.args[1:]
+	for i := 0; i < len(args); i += 1 {
+		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
+		number :: proc(s: string) -> int { v, ok := strconv.parse_int(s); if !ok { usage() }; return v }
+		switch args[i] {
+		case "-cycles": o.cycles = number(need(args, &i))
+		case "-tabs": o.tabs = number(need(args, &i))
+		case "-warmup": o.warmup = number(need(args, &i))
+		case "-idle-ms": o.idle_ms = number(need(args, &i))
+		case "-timeout": o.timeout_seconds = number(need(args, &i))
+		case "-no-native": o.no_native = true
+		case "-out": o.out = need(args, &i)
+		case "-exe": o.exe = need(args, &i)
+		case "--pref": collections.array_alloc_append(&o.prefs, need(args, &i))
+		case: usage()
+		}
+	}
+	root := tooling.repo_root()
+	if os.set_working_directory(root) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "endurance: cannot work in %s\n", fmt.value(root))); os.exit_process(2) }
+	if o.out == "" { o.out = fmt.printf_alloc(context.allocator, "%s/build/endurance", fmt.value(root)) }
+	if o.exe == "" { o.exe = fmt.printf_alloc(context.allocator, "build/wren_check%s", fmt.value(tooling.EXE_SUFFIX)) }
+	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/endurance", fmt.value(o.out)))
+	if !tooling.ensure_testserver() { _ = os.write_standard_output("FAIL building the test server\n"); os.exit_process(1) }
+	stats := fmt.printf_alloc(context.allocator, "%s/stats.csv", fmt.value(o.out))
+	_ = os.remove(stats)
+	code := run_session(&o, stats)
+	all, read_ok := read_csv(stats)
+	if !read_ok { _ = os.write_standard_output("FAIL no statistics written\n"); os.exit_process(1) }
+	rows_list: collections.Array(Row)
+	for r in all {
+		if strings.has_prefix(collections.map_alloc_get_or_zero(&r, "label"), "cycle") { collections.array_alloc_append(&rows_list, r) }
+		if collections.map_alloc_get_or_zero(&r, "label") == "idle" {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "after %d ms left alone: private %.1f MB, working set %.1f MB (heap used %.1f MB)\n", fmt.value(o.idle_ms), fmt.value(value(r, "private_bytes") / BYTES_PER_MB), fmt.value(value(r, "working_set") / BYTES_PER_MB), fmt.value(value(r, "heap_allocated") / BYTES_PER_MB)))
+		}
+	}
+	rows := collections.array_alloc_slice(&rows_list)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "cycles measured: %d\n", fmt.value(len(rows))))
+	_ = os.write_standard_output("label\tlive MB\tblocks\tprivate MB\tWS MB\thandles\tgdi\tuser\ttabs\theap used\theap committed\tvm rw\tvm exec\twasm modules\tjs bytecode\timages\tfonts\n")
+	for r in rows {
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s\t%.2f\t%s\t%.1f\t%.1f\t%s\t%s\t%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%s\t%s\t%s\t%s\n", fmt.value(collections.map_alloc_get_or_zero(&r, "label")), fmt.value(value(r, "live_bytes") / BYTES_PER_MB), fmt.value(collections.map_alloc_get_or_zero(&r, "live_blocks")), fmt.value(value(r, "private_bytes") / BYTES_PER_MB), fmt.value(value(r, "working_set") / BYTES_PER_MB), fmt.value(collections.map_alloc_get_or_zero(&r, "handles")), fmt.value(collections.map_alloc_get_or_zero(&r, "gdi")), fmt.value(collections.map_alloc_get_or_zero(&r, "user")), fmt.value(collections.map_alloc_get_or_zero(&r, "tabs")), fmt.value(value(r, "heap_allocated") / BYTES_PER_MB), fmt.value(value(r, "heap_committed") / BYTES_PER_MB), fmt.value(value(r, "vm_rw") / BYTES_PER_MB), fmt.value(value(r, "vm_exec") / BYTES_PER_MB), fmt.value(collections.map_alloc_get_or_zero(&r, "wasm_modules")), fmt.value(collections.map_alloc_get_or_zero(&r, "js_entries")), fmt.value(collections.map_alloc_get_or_zero(&r, "img_entries")), fmt.value(collections.map_alloc_get_or_zero(&r, "font_entries"))))
+	}
+	failed := code != 0
+	if len(rows) < o.warmup + CYCLES_AFTER_WARMUP { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL too few cycles after the warm-up (%d)\n", fmt.value(len(rows)))); os.exit_process(1) }
+	window := clamp((len(rows) - o.warmup) / 2, 1, WINDOW_MOST)
+	base := rows[o.warmup:o.warmup + window]
+	last := rows[len(rows) - window:]
+	checks := []Growth_Check{
+		{"tracked live bytes", "live_bytes", GROWTH_LIVE_MB * BYTES_PER_MB, BYTES_PER_MB, "MB", true, false},
+		{"private bytes", "private_bytes", GROWTH_PRIVATE_MB * BYTES_PER_MB, BYTES_PER_MB, "MB", false, true},
+		{"kernel handles", "handles", GROWTH_HANDLES, 1, "", false, false},
+		{"GDI objects", "gdi", GROWTH_GDI, 1, "", false, false},
+		{"USER objects", "user", GROWTH_USER, 1, "", false, false},
+	}
+	for c in checks {
+		b0 := c.use_median ? median(base, c.column) : highest(base, c.column)
+		b1 := c.use_median ? median(last, c.column) : highest(last, c.column)
+		growth := b1 - b0
+		if c.native && o.no_native {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "INFO %s: %.1f MB after the warm-up, %.1f MB at the end (not checked: -no-native)\n", fmt.value(c.name), fmt.value(b0 / BYTES_PER_MB), fmt.value(b1 / BYTES_PER_MB)))
+			continue
+		}
+		good := growth <= c.most
+		if !good { failed = true }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s %s: %.2f%s after the warm-up, %.2f%s at the end (growth %.2f%s, at most %.2f%s)\n", fmt.value(good ? "PASS" : "FAIL"), fmt.value(c.name), fmt.value(b0 / c.unit), fmt.value(c.suffix), fmt.value(b1 / c.unit), fmt.value(c.suffix), fmt.value(growth / c.unit), fmt.value(c.suffix), fmt.value(c.most / c.unit), fmt.value(c.suffix)))
+	}
+	print_snapshot_growth(&o)
+	write_svg(&o, rows)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "curves: %s/endurance.svg, statistics: %s\n", fmt.value(o.out), fmt.value(stats)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(failed ? "FAIL endurance" : "PASS endurance")))
+	os.exit_process(failed ? 1 : 0)
+}

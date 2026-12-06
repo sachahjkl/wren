@@ -28,8 +28,8 @@ DataTransferItem.kind
 
 | member | value | |
 |---|---:|---|
-| `String` | 0 |  |%!(EXTRA false)
-| `File` | 1 |  |%!(EXTRA false)
+| `String` | 0 |  |
+| `File` | 1 |  |
 
 ### struct `LocalFileInfo`
 
@@ -37,8 +37,8 @@ The size and time of a file.
 
 | field | type | |
 |---|---|---|
-| `size` | `i64` | bytes |%!(EXTRA false)
-| `last_modified` | `f64` | File.lastModified (ms since the epoch) |%!(EXTRA false)
+| `size` | `i64` | bytes |
+| `last_modified` | `f64` | File.lastModified (ms since the epoch) |
 
 ## Functions
 

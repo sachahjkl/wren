@@ -1,6 +1,6 @@
 name: Set up the Wren toolchain
 description: >-
-  Odin (pinned release, SHA-256 checked), the MSVC environment, exact dependency stamps from wrentool, and split caches of
+  Formula (pinned via ext/gui_toolkit) and the MSVC environment, exact dependency stamps from wrentool, and split caches of
   what wrentool build fetches or builds (D3D12/WARP, Emoji, Lexbor, the Rust library, the JavaScript engine, testserver, test suites).
   Rust, Cargo caches, Go, and test suites are only installed or restored when needed by the job or on a cache miss, and core
   dependency caches are saved immediately after building so a later test failure never discards them.
@@ -53,35 +53,18 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Odin dev-2026-11a
-      shell: pwsh
-      env:
-        # odin version: dev-2026-11-nightly:9a69916 (the tag dev-2026-11a is that commit; the archives of dev-2026-11 are the same files)
-        ODIN_TAG: dev-2026-11a
-        ODIN_SHA256: 259effedf2997293c8fa4a5e497496f8ebce9f826652d9dd353a9dd2113c31fd
-      run: |
-        $zip = Join-Path $env:RUNNER_TEMP "odin-$env:ODIN_TAG.zip"
-        $ProgressPreference = 'SilentlyContinue'
-        # (tried again on an error of the network or of GitHub, a 504 at times: the digest below says whether what came is the archive)
-        Invoke-WebRequest "https://github.com/odin-lang/Odin/releases/download/$env:ODIN_TAG/odin-windows-amd64-$env:ODIN_TAG.zip" -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 10
-        $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-        if ($got -ne $env:ODIN_SHA256) { throw "Odin archive SHA-256 mismatch: $got" }
-        $dir = Join-Path $env:RUNNER_TEMP 'odin'
-        Expand-Archive $zip -DestinationPath $dir -Force
-        Add-Content $env:GITHUB_PATH (Join-Path $dir 'dist')
-        & (Join-Path $dir 'dist\odin.exe') version
-
-    - uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x64
+    - uses: ./ext/gui_toolkit/.github/actions/setup-formula
 
     - name: Build wrentool and compute exact dependency stamps
       id: stamps
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force build | Out-Null
-        odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe
+        formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.obj
         if ($LASTEXITCODE) { exit 1 }
+        lld-link build/wrentool.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/wrentool.exe
+        if ($LASTEXITCODE) { exit 1 }
+        Remove-Item -Force -ErrorAction SilentlyContinue build/wrentool.obj
         build/wrentool.exe stamp -Profile ${{ inputs.native-profile }} | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
         if ($LASTEXITCODE) { exit 1 }
 
@@ -94,14 +77,14 @@ runs:
           ext/gui_toolkit/build/D3D12
           ext/gui_toolkit/build/d3d10warp.dll
           ext/gui_toolkit/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/tk/d3d12_runtime.odin') }}
+        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/trame/d3d12_runtime.fm') }}
 
     - name: Restore Noto Color Emoji
       id: emoji
       uses: actions/cache/restore@v4
       with:
         path: build/emoji
-        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/tk/emoji.odin') }}
+        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/trame/emoji.fm') }}
 
     - name: Restore Lexbor
       id: lexbor
@@ -134,7 +117,7 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: js-v4-${{ steps.stamps.outputs.js }}
 
     - name: Restore test262 JavaScript engine image
       id: js-test262
@@ -145,7 +128,7 @@ runs:
           build/js-test262/wren_js.wasm
           build/js-test262/wren_js_raw.wasm
           build/js-test262/STAMP
-        key: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js_test262 }}
+        key: js-test262-v3-${{ steps.stamps.outputs.js_test262 }}
 
     - name: Restore test server
       id: testserver
@@ -167,7 +150,7 @@ runs:
         path: |
           build/wpt/wpt
           build/wpt/CHECKOUT
-        key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
+        key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.fm', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
 
     - name: Restore test262 suite and QuickJS-ng source
       id: suites-test262
@@ -178,7 +161,7 @@ runs:
           build/test262/run/test262-*.tar.gz
           build/test262/run/test262
           build/test262/run/quickjs-ng-*.tar.gz
-        key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
+        key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.fm') }}
 
     # pinned like everything else: a new stable can change codegen or lints of native/ under the same Cargo.lock
     - name: Rust 1.99.1 + llvm-tools
@@ -289,7 +272,12 @@ runs:
           if ($LASTEXITCODE) { exit 1 }
         }
         if ('${{ steps.js.outputs.cache-hit }}' -ne 'true') {
-          odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs.exe
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.obj
+          if ($LASTEXITCODE) { exit 1 }
+          lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Force -ErrorAction SilentlyContinue build/buildjs.obj
+          build/buildjs.exe
           if ($LASTEXITCODE) { exit 1 }
         }
 
@@ -302,7 +290,7 @@ runs:
           ext/gui_toolkit/build/D3D12
           ext/gui_toolkit/build/d3d10warp.dll
           ext/gui_toolkit/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/tk/d3d12_runtime.odin') }}
+        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/trame/d3d12_runtime.fm') }}
 
     - name: Save Noto Color Emoji cache
       if: steps.emoji.outputs.cache-hit != 'true'
@@ -310,7 +298,7 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: build/emoji
-        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/tk/emoji.odin') }}
+        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/trame/emoji.fm') }}
 
     - name: Save Lexbor cache
       if: steps.lexbor.outputs.cache-hit != 'true'
@@ -369,4 +357,4 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: js-v4-${{ steps.stamps.outputs.js }}

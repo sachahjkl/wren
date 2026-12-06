@@ -1,0 +1,126 @@
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:lang/parser"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "std:collections"
+
+// Code of a test that runs in every program: Formula builds the *_test.fm files of a package into every program that imports it, so an
+// @(init) or @(fini) there, or a package-level variable whose initialiser calls something, runs at each start of wren.exe (an init of the
+// idb tests read the whole temporary folder there, 0.8 s, and left a folder in it). What a test needs is made inside the test (a
+// sync.Once when several share it). The declarations the compiler reads at the top level of a file, and in its `#if` blocks.
+// Only the folders a program can import are scanned: Wren's packages and the toolkit's. A test package of its own (the toolkit's
+// tests/ folder) is built only by its test run, where its inits are the test's to make.
+
+TEST_INIT_DIRS :: [2]string{"src", "ext/gui_toolkit/src"}
+TEST_FILE_SUFFIX :: "_test.fm"
+
+Test_Init :: struct { file: string, line: int, name, what: string }
+
+find_test_inits :: proc(dirs: []string, allocator: Allocator = context.allocator) -> []Test_Init {
+	found := collections.array_alloc_make(allocator, Test_Init, 0)
+	parse_buf: []u8
+	for dir in dirs { scan_test_inits(dir, &found, &parse_buf, allocator) }
+	return collections.array_alloc_slice(&found)
+}
+
+@(private = "file")
+scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse_buf: ^[]u8, allocator: Allocator = context.allocator) {
+	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	if err != .None { return }
+	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
+	for e in entries {
+		if e.type == .Directory {
+			if !strings.has_prefix(e.name, ".") { scan_test_inits(e.fullpath, found, parse_buf, allocator) }
+			continue
+		}
+		if !strings.has_suffix(e.name, TEST_FILE_SUFFIX) { continue }
+		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
+		if rerr != .None { continue }
+		a, parsed := parse_formula_source(parse_buf, string(data))
+		if !parsed {
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s does not parse (%s)\n", fmt.value(e.fullpath), fmt.value(a.error_text)))
+			continue
+		}
+		check_test_decls(e.fullpath, &a, a.nodes[a.root].a, found, allocator)
+	}
+}
+
+@(private = "file")
+check_test_decls :: proc(path: string, a: ^parser.Ast, head: u32, found: ^collections.Array(Test_Init), allocator: Allocator = context.allocator) {
+	add :: proc(found: ^collections.Array(Test_Init), path: string, line: int, name, what: string, allocator: Allocator = context.allocator) {
+		collections.array_alloc_append(found, Test_Init{strings.clone_or_empty(allocator, path), line, strings.clone_or_empty(allocator, name), what})
+	}
+	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
+		n := a.nodes[cur]
+		#partial switch n.kind {
+		case .Decl_When:
+			check_test_decls(path, a, n.b, found, allocator)
+			check_test_decls(path, a, n.c, found, allocator)
+		case .Decl_Proc, .Decl_Const, .Decl_Var:
+			name := ast_tok_text(a, n.token)
+			line := ast_tok_line(a, n.token)
+			if (n.flags & parser.NODE_FLAG_INIT) != 0 {
+				add(found, path, line, name, "an @(init)", allocator)
+			}
+			if ast_decl_has_attr_token(a, n, "fini") {
+				add(found, path, line, name, "an @(fini)", allocator)
+			}
+			if n.kind == .Decl_Var && n.b != parser.NO_NODE && expr_runs_code(a, n.b) {
+				add(found, path, line, name, "an initialiser that calls something", allocator)
+			}
+		}
+	}
+}
+
+@(private = "file")
+expr_list_runs_code :: proc(a: ^parser.Ast, head: u32) -> bool {
+	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
+		if expr_runs_code(a, cur) { return true }
+	}
+	return false
+}
+
+// A call anywhere in the expression, except in the body of a procedure literal (which runs only when called)
+// or a compile-time directive (#load, #config, #defined, etc.).
+expr_runs_code :: proc(a: ^parser.Ast, id: u32) -> bool {
+	if id == parser.NO_NODE || int(id) >= len(a.nodes) { return false }
+	n := a.nodes[id]
+	#partial switch n.kind {
+	case .Expr_Proc_Lit, .Expr_Directive:
+		return false
+	case .Expr_Call:
+		if n.a != parser.NO_NODE && int(n.a) < len(a.nodes) && a.nodes[n.a].kind == .Expr_Directive {
+			return false
+		}
+		return true
+	case .Expr_Compound:
+		return expr_list_runs_code(a, n.b)
+	case .Field_Init:
+		return expr_runs_code(a, n.a) || expr_runs_code(a, n.b)
+	case .Expr_Unary, .Expr_Selector, .Expr_Deref, .Expr_Maybe_Unwrap, .Expr_Or_Return, .Expr_Or_Break, .Expr_Or_Continue, .Expr_Is:
+		return expr_runs_code(a, n.a)
+	case .Expr_Binary, .Expr_Index, .Expr_Or_Else:
+		return expr_runs_code(a, n.a) || expr_runs_code(a, n.b)
+	case .Expr_Cast, .Expr_Transmute:
+		return expr_runs_code(a, n.b)
+	case .Expr_Ternary, .Expr_Slice:
+		return expr_runs_code(a, n.a) || expr_runs_code(a, n.b) || expr_runs_code(a, n.c)
+	}
+	return false
+}
+
+lint_test_inits :: proc(log: string = "") -> bool {
+	dirs := TEST_INIT_DIRS
+	found := find_test_inits(dirs[:])
+	out := strings.allocator_builder_make(context.allocator)
+	for f in found {
+		fmt.printf_builder(&out, "error: %s(%d): '%s' is %s in a test file, which runs in every program that imports its package: make it inside the tests (a sync.Once if several share it)\n", fmt.value(f.file), fmt.value(f.line), fmt.value(f.name), fmt.value(f.what))
+	}
+	fmt.printf_builder(&out, "code of a test file run at the start of every program: %d\n", fmt.value(len(found)))
+	tooling.say(log, strings.allocator_builder_to_string(&out))
+	return len(found) == 0
+}

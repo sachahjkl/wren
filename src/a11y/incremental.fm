@@ -1,0 +1,809 @@
+#module a11y
+
+fmt :: #import "std:format"
+mem :: #import "std:memory"
+#import "std:slice"
+#import "std:strings"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:style"
+#import "std:collections"
+#import "std:os"
+
+PARENT_WALK_MAX_STEPS :: 4096   // the steps of a walk up the live tree (a cycle must not hang it)
+
+// Incremental updates of a page's tree: after the first whole tree, an update holds only the nodes that changed, each
+// written whole (for platform.a11y_diff_patch), found from what the engine already records for its own incremental work:
+//   * the mutation journal of the document (dom.journal_since): nodes inserted, removed, text, attributes, slots;
+//   * the layout journal of the styles (style.journal_since): elements whose box may have changed (display, visibility);
+//   * the forms (a hash of each control's value, checkedness, selectedness and selection);
+//   * the listeners of the document (Document.listener_changes: what a click acts on);
+//   * the geometry (the layout's passes, the viewport, the scroll): bounds read again from the boxes;
+//   * the title, the address and the focus.
+// The last tree written is kept as records (Rec): per node its DOM node, role, children, where its bounds come from.
+// A change is handled at the nearest node above it (a scope): that node is walked again, but the nodes below it that
+// did not change are taken as they are (their records reused, nothing written); the nodes whose name, positions or
+// references may depend on the change (ancestors named by their content, list items counted, table cells indexed,
+// elements that point at an id, controls named by a label) are written again one by one. Anything the journals do not
+// cover (a journal that forgot, max_nodes reached, a box that went away) makes a whole tree, and Live.verify compares a
+// patch with a whole tree (accessibility.page.verify).
+
+Rec_Kind :: enum u8 { Element, Text, Run, Root }
+
+Rec :: struct {
+	parent:  u64,           // the node it hangs under (0: the root's)
+	el:      base.Handle,   // its DOM node (a text run: its field)
+	kind:    Rec_Kind,
+	role:    Role,
+	own_box: bool,          // its bounds are its own box's (else: none for an element, pb_src's box for a text)
+	fixed:   bool,          // ... a box fixed to the viewport (moves with the scroll)
+	click:   bool,          // it offered Click (listeners may change it)
+	graft:   bool,          // a frame element grafting its document's tree (View.frame_tree)
+	pb_src:  base.Handle,   // the element whose box gave the bounds it inherited (NIL: none)
+	bounds:  [4]f32,        // as written
+	kids:    []u64,         // its children as written (owned)
+	hash:    u64,           // of the node as written (Live.hashes)
+}
+
+@(private)
+Ref_Set :: struct {
+	target: base.Handle,    // what the id named when last looked at
+	nodes:  collections.Array(u64),   // the nodes whose computation read it
+}
+
+Live :: struct {
+	recs:     collections.Map(u64, Rec),
+	refs:     collections.Map(string, Ref_Set),       // ids that aria-labelledby, -describedby, -controls... name (keys owned)
+	labels:   collections.Map(base.Handle, string),   // <label for> elements seen, and their for (owned)
+	controls: collections.Map(base.Handle, u64),      // form controls: a hash of their state as written
+	hashes:   bool,                     // keep every node's hash (verify, tests)
+	hashed:   bool,                     // ... the records have them (since the last whole tree)
+	// what the tree was written from
+	doc:          ^dom.Document,
+	forms:        ^forms.Forms,
+	style_serial: u64,
+	mutations:    u64,
+	forms_serial: u64,
+	listeners:    u64,
+	geometry:     u64,
+	scroll:       f32,
+	scroll_x:     f32,
+	head:         u64,
+	fixed_count:  int,
+	iframes:      collections.Map(u64, bool),   // the frame elements' nodes (whether their document can be grafted changes by itself)
+	valid:        bool,
+	truncated:    bool,
+	// a patch being made
+	patching: bool,
+	emitted:  collections.Map(u64, bool),
+	force:    collections.Map(u64, bool),   // nodes walked again even with a record (true: everything below them too)
+	pend:     collections.Array(u64),   // nodes to write again one by one
+	lost:     collections.Array(u64),   // children some node no longer has
+	// statistics
+	full_builds, patches, written: int,
+	fallback: string,         // why the last update was a whole tree ("" when it was a patch)
+}
+
+live_destroy :: proc(l: ^Live) {
+	live_clear(l)
+	collections.map_alloc_destroy(&l.recs); collections.map_alloc_destroy(&l.refs); collections.map_alloc_destroy(&l.labels); collections.map_alloc_destroy(&l.controls); collections.map_alloc_destroy(&l.iframes)
+	collections.map_alloc_destroy(&l.emitted); collections.map_alloc_destroy(&l.force); collections.array_alloc_destroy(&l.pend); collections.array_alloc_destroy(&l.lost)
+	l^ = {}
+}
+
+// Forgets the tree: the next update is a whole one.
+live_reset :: proc(l: ^Live) { l.valid = false }
+
+@(private)
+live_clear :: proc(l: ^Live) {
+	for _me0 in l.recs.entries { if _me0.state != .Occupied do continue; r := _me0.value; mem.allocator_free_slice(context.allocator, r.kids) }
+	collections.map_alloc_clear(&l.recs)
+	for _me1 in l.refs.entries { if _me1.state != .Occupied do continue; k := _me1.key; s := _me1.value; mem.allocator_free_string(context.allocator, k); collections.array_alloc_destroy(&s.nodes) }
+	collections.map_alloc_clear(&l.refs)
+	for _me2 in l.labels.entries { if _me2.state != .Occupied do continue; f := _me2.value; mem.allocator_free_string(context.allocator, f) }
+	collections.map_alloc_clear(&l.labels)
+	collections.map_alloc_clear(&l.controls)
+	collections.map_alloc_clear(&l.iframes)
+	l.fixed_count = 0
+}
+
+// The tree of `v` into `out`: a whole tree (true: hand it to platform.a11y_diff) or the nodes changed since the last
+// update (false: platform.a11y_diff_patch; it may hold no node, the focus may still have moved). `incremental` false
+// always writes a whole tree.
+live_update :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update, incremental: bool = true) -> (whole: bool) {
+	platform.a11y_update_clear(out)
+	why := ""
+	switch {
+	case !incremental: why = "incremental updates are off"
+	case !l.valid:     why = "no tree yet"
+	case l.truncated:  why = "the document passes max_nodes"
+	case l.doc != v.doc || l.forms != v.forms: why = "another document"
+	case l.hashes && !l.hashed: why = "node hashes asked for"
+	}
+	if why == "" { why = live_patch(l, v, out) }
+	if why == "" {
+		l.fallback = ""
+		l.patches += 1
+		l.written = out.nodes.count
+		return false
+	}
+	platform.a11y_update_clear(out)
+	live_clear(l)
+	w := walk_make(v, out, l)
+	build_walk(&w)
+	l.truncated = w.truncated
+	if v.forms != nil {
+		for _me in v.forms.controls.entries { if _me.state != .Occupied do continue; h := _me.key; collections.map_alloc_set(&l.controls, h, control_hash(v.forms, h)) }
+	}
+	live_snapshot(l, v)
+	l.valid = true
+	l.hashed = l.hashes
+	l.fallback = why
+	l.full_builds += 1
+	l.written = out.nodes.count
+	return true
+}
+
+// A whole tree of `v` compared with the records (Live.hashes must be on): "" when they agree, else what differs.
+live_verify :: proc(l: ^Live, v: ^View) -> string {
+	if !l.hashed || !l.valid { return "" }
+	u: platform.A11y_Update
+	defer platform.a11y_update_destroy(&u)
+	build(v, &u)
+	for i in 0 ..< u.nodes.count {
+		id := u.nodes.data[i].id
+		r, ok := collections.map_alloc_get(&l.recs, id)
+		if !ok { return fmt.printf_alloc(context.temp_allocator, "node %x (%v %s) missing", fmt.value(id), fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(Role(u.nodes.data[i].role))), fmt.value(node_tag(v.doc, base.Handle(id)))) }
+		if r.hash != platform.a11y_node_hash(&u, i) {
+			return fmt.printf_alloc(context.temp_allocator, "node %x (%v %s) differs", fmt.value(id), fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(Role(u.nodes.data[i].role))), fmt.value(node_tag(v.doc, r.el)))
+		}
+	}
+	if u.nodes.count != l.recs.count {
+		for _me0 in l.recs.entries { if _me0.state != .Occupied do continue; id := _me0.key; r := _me0.value;
+			found := false
+			for n in collections.array_alloc_slice(&u.nodes) { if n.id == id { found = true; break } }
+			if !found { return fmt.printf_alloc(context.temp_allocator, "node %x (%v %s) is one too many", fmt.value(id), fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(r.role)), fmt.value(node_tag(v.doc, r.el))) }
+		}
+	}
+	return ""
+}
+
+@(private)
+node_tag :: proc(d: ^dom.Document, h: base.Handle) -> string {
+	n := dom.get(d, h)
+	if n == nil { return "gone" }
+	if n.kind == .Text { return "#text" }
+	return n.name
+}
+
+@(private)
+live_snapshot :: proc(l: ^Live, v: ^View) {
+	l.doc, l.forms = v.doc, v.forms
+	l.mutations = v.doc.mutations
+	l.style_serial = v.styled != nil ? v.styled.serial : 0
+	l.forms_serial = v.forms != nil ? v.forms.serial : 0
+	l.listeners = v.doc.listener_changes
+	l.geometry = geometry_key(v)
+	l.scroll = v.doc_scroll
+	l.scroll_x = v.doc_scroll_x
+	l.head = head_key(v)
+}
+
+@(private)
+geometry_key :: proc(v: ^View) -> u64 {
+	Key :: struct { layout: rawptr, passes: u64, valid: bool, viewport: [2]f32 }
+	k := Key{layout = v.layout, viewport = v.viewport}
+	if v.layout != nil {
+		k.valid = v.layout.valid
+		for n in v.layout.passes { k.passes += n }
+	}
+	return mix_bytes(0xcbf29ce484222325, ([^]u8)(&k)[:size_of(k)])
+}
+
+@(private)
+head_key :: proc(v: ^View) -> u64 {
+	h := mix_bytes(0xcbf29ce484222325, transmute([]u8)v.title)
+	h = mix_bytes(h, transmute([]u8)v.url)
+	g := [6]f32{v.viewport.x, v.viewport.y, v.origin.x, v.origin.y, v.doc_scroll, v.doc_scroll_x}
+	return mix_bytes(h, ([^]u8)(&g)[:size_of(g)])
+}
+
+@(private)
+mix_bytes :: proc(h: u64, b: []u8) -> u64 {
+	x := h
+	for c in b { x = (x ~ u64(c)) * 0x100000001b3 }
+	return x
+}
+
+// What a form control shows that the tree reads: its value, checkedness, selectedness and selection.
+@(private)
+control_hash :: proc(f: ^forms.Forms, h: base.Handle) -> u64 {
+	n := dom.get(f.doc, h)
+	if n == nil || n.kind != .Element { return 0 }
+	x: u64 = 0xcbf29ce484222325
+	switch n.name {
+	case "input", "textarea", "select", "output":
+		x = mix_bytes(x, transmute([]u8)forms.value(f, h))
+	}
+	b := [4]u8{}
+	switch n.name {
+	case "input":
+		b[0] = forms.checked(f, h) ? 1 : 0
+		b[1] = forms.indeterminate(f, h) ? 1 : 0
+	case "option":
+		b[2] = forms.option_selected(f, h) ? 1 : 0
+	}
+	if c := forms.control_peek(f, h); c != nil && (n.name == "input" || n.name == "textarea") {
+		s := [3]int{c.sel_start, c.sel_end, int(c.sel_dir)}
+		x = mix_bytes(x, ([^]u8)(&s)[:size_of(s)])
+	}
+	return mix_bytes(x, b[:])
+}
+
+////////////////////////////////
+// Records (written by the walk, tree.odin)
+
+// A node just written (u.nodes[index]) with its children: its record, and the children it no longer has.
+@(private)
+live_record :: proc(w: ^Walk, id: u64, r: Rec, kids: []u64, index: int) {
+	l := w.live
+	rec := r
+	if r.kind == .Text && r.pb_src != base.NIL_HANDLE { _, _, rec.fixed = bounds_of(w, r.pb_src) }
+	changed := true
+	if old, ok := collections.map_alloc_get(&l.recs, id); ok {
+		rec.parent = old.parent
+		changed = !slice.equal(old.kids, kids)
+		if changed && l.patching {
+			for k in old.kids { if !slice.contains(kids, k) { collections.array_alloc_append(&l.lost, k) } }
+		}
+		if old.fixed { l.fixed_count -= 1 }
+		mem.allocator_free_slice(context.allocator, old.kids)
+	}
+	if rec.fixed { l.fixed_count += 1 }
+	if r.role == .Iframe { collections.map_alloc_set(&l.iframes, id, true) }
+	if len(kids) > 0 { rec.kids = slice.clone_or_nil(context.allocator, kids) }
+	if l.hashes && index >= 0 { rec.hash = platform.a11y_node_hash(w.u, index) }
+	for k in kids { if kr, ok := collections.map_alloc_get_ptr(&l.recs, k); ok { kr.parent = id } }
+	collections.map_alloc_set(&l.recs, id, rec)
+	if !l.patching { if r.kind == .Element { refs_register(w, id, r.el) }; return }
+	collections.map_alloc_set(&l.emitted, id, true)
+	if r.kind == .Element { refs_register(w, id, r.el) }
+	if changed && len(kids) > 0 {
+		// what counts its siblings (list items "3 of 7") or its place (rows, cells) is written again
+		for k in kids {
+			if kr, ok := collections.map_alloc_get(&l.recs, k); ok && positional(kr.role) { live_mark(l, k) }
+		}
+		#partial switch r.role { case .Table, .Grid, .Tree_Grid, .Row_Group, .Row: mark_table(l, id) }
+	}
+}
+
+@(private)
+positional :: proc(r: Role) -> bool {
+	#partial switch r {
+	case .List_Item, .List_Box_Option, .Tab, .Menu_Item, .Menu_Item_Check_Box, .Menu_Item_Radio, .Tree_Item: return true
+	}
+	return false
+}
+
+// The table around node `id` (or itself) and its rows and cells: written again (their counts and indices).
+@(private)
+mark_table :: proc(l: ^Live, id: u64) {
+	t := id
+	for t != 0 {
+		r, ok := collections.map_alloc_get(&l.recs, t)
+		if !ok { return }
+		#partial switch r.role { case .Table, .Grid, .Tree_Grid: mark_table_subtree(l, t); return }
+		t = r.parent
+	}
+}
+
+@(private)
+mark_table_subtree :: proc(l: ^Live, id: u64) {
+	r, ok := collections.map_alloc_get(&l.recs, id)
+	if !ok { return }
+	#partial switch r.role {
+	case .Table, .Grid, .Tree_Grid, .Row, .Cell, .Grid_Cell, .Column_Header, .Row_Header: live_mark(l, id)
+	}
+	for k in r.kids { mark_table_subtree(l, k) }
+}
+
+@(private)
+REF_ATTRS :: [8]string{"aria-labelledby", "aria-describedby", "aria-controls", "aria-details", "aria-flowto", "aria-owns", "aria-activedescendant", "aria-errormessage"}
+
+// The ids element `el` (node `id`) reads.
+@(private)
+refs_register :: proc(w: ^Walk, id: u64, el: base.Handle) {
+	l := w.live
+	n := dom.get(w.v.doc, el)
+	if n == nil { return }
+	for a in n.attrs {
+		known := false
+		for name in REF_ATTRS { if a.name == name { known = true; break } }
+		if !known { continue }
+		for tok in strings.fields_alloc(context.temp_allocator, a.value) {
+			set, ok := collections.map_alloc_get_ptr(&l.refs, tok)
+			if !ok {
+				collections.map_alloc_set(&l.refs, strings.clone_or_empty(context.allocator, tok), Ref_Set{target = dom.find_by_id(w.v.doc, tok)})
+				set = (collections.map_alloc_get_ptr(&l.refs, tok) or_else nil)
+			}
+			if !slice.contains(collections.array_alloc_slice(&set.nodes), id) { collections.array_alloc_append(&set.nodes, id) }
+		}
+	}
+}
+
+// An element met by the walk: the <label for> it is (their controls are named by them).
+@(private)
+live_saw_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node) {
+	if n.name != "label" { return }
+	l := w.live
+	f, has := dom.get_attribute(w.v.doc, h, "for")
+	old, had := collections.map_alloc_get(&l.labels, h)
+	if has && had && old == f { return }
+	if had {
+		mark_label_target(l, w.v.doc, old)
+		mem.allocator_free_string(context.allocator, old)
+		collections.map_alloc_delete_key(&l.labels, h)
+	}
+	if has {
+		collections.map_alloc_set(&l.labels, h, strings.clone_or_empty(context.allocator, f))
+		mark_label_target(l, w.v.doc, f)
+	}
+}
+
+@(private)
+mark_label_target :: proc(l: ^Live, d: ^dom.Document, for_id: string) {
+	if !l.patching || for_id == "" { return }
+	if t := dom.find_by_id(d, for_id); t != base.NIL_HANDLE { live_mark(l, u64(t)) }
+}
+
+@(private)
+live_mark :: proc(l: ^Live, id: u64) {
+	if l.patching { collections.array_alloc_append(&l.pend, id) }
+}
+
+////////////////////////////////
+// A patch
+
+// The DOM parent of `h`, through a shadow root to its host.
+@(private)
+up :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
+	n := dom.get(d, h)
+	if n == nil { return base.NIL_HANDLE }
+	if .Is_Shadow in n.flags { return n.shadow }
+	return n.parent
+}
+
+// The nearest node at or above DOM node `h` (an element's, or the root's); 0: `h` is not in the document.
+@(private)
+nearest :: proc(l: ^Live, d: ^dom.Document, h: base.Handle) -> u64 {
+	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) {
+		if cur == d.root { return u64(d.root) }
+		if r, ok := collections.map_alloc_get(&l.recs, u64(cur)); ok && (r.kind == .Element || r.kind == .Root) { return u64(cur) }
+	}
+	return 0
+}
+
+// The nodes above a change, which may read it: written again (names from content, live regions), with the nodes that
+// point at an id above it and the controls of a label above it.
+@(private)
+touch_up :: proc(l: ^Live, d: ^dom.Document, h: base.Handle) {
+	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) {
+		if collections.map_alloc_has(&l.recs, u64(cur)) { live_mark(l, u64(cur)) }
+		if cur == d.root { return }
+		n := dom.get(d, cur)
+		if n == nil || n.kind != .Element { continue }
+		if id, ok := dom.get_attribute(d, cur, "id"); ok && id != "" {
+			if set, sok := collections.map_alloc_get(&l.refs, id); sok { for x in collections.array_alloc_slice(&set.nodes) { live_mark(l, x) } }
+		}
+		if n.name == "label" {
+			if f, ok := dom.get_attribute(d, cur, "for"); ok { mark_label_target(l, d, f) }
+		}
+	}
+}
+
+@(private)
+Patch :: struct {
+	l:      ^Live,
+	v:      ^View,
+	d:      ^dom.Document,
+	w:      Walk,
+	scopes: collections.Array(u64),
+	written: collections.Map(u64, bool),   // nodes written again one by one (a scope at one of them comes too late)
+}
+
+@(private)
+add_scope :: proc(p: ^Patch, id: u64) {
+	if id != 0 { collections.array_alloc_append(&p.scopes, id); collections.map_alloc_set(&p.l.force, id, collections.map_alloc_get(&p.l.force, id) or_else false) }
+}
+
+// A structural change under DOM node `parent`: the nearest node above is walked again, `forced` with it.
+@(private)
+structural :: proc(p: ^Patch, parent: base.Handle, forced := base.NIL_HANDLE, deep: bool = false) {
+	s := nearest(p.l, p.d, parent)
+	if s == 0 { return }
+	add_scope(p, s)
+	if forced != base.NIL_HANDLE { collections.map_alloc_set(&p.l.force, u64(forced), deep || (collections.map_alloc_get(&p.l.force, u64(forced)) or_else false)) }
+}
+
+// Whether element `h`'s record still says what it is (present, same role).
+@(private)
+same_role :: proc(v: ^View, h: base.Handle, n: ^dom.Node, r: Rec) -> bool {
+	if n == nil || n.kind != .Element || skipped_tag(n.name) { return false }
+	gone, invisible := hidden_self(&v.src, h, n)
+	return !gone && element_role(&v.src, h, n, invisible) == r.role
+}
+
+@(private)
+live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
+	d := v.doc
+	entries, ok := dom.journal_since(d, l.mutations)
+	if !ok { return "mutation journal incomplete" }
+	st := v.styled
+	style_entries: []style.Journal_Entry
+	if st != nil && st.serial != l.style_serial {
+		if style.ps_has(st.animated, .Visibility) || style.ps_has(st.animated, .Display) { return "visibility or display animated" }
+		se, sok := style.journal_since(st, l.style_serial)
+		if !sok { return "style journal incomplete" }
+		style_entries = se
+	}
+	geometry := geometry_key(v)
+	head := head_key(v)
+	forms_changed := v.forms != nil && v.forms.serial != l.forms_serial
+	listeners_changed := d.listener_changes != l.listeners
+	// frame elements whose document became ready to graft, or stopped being
+	frames_changed := collections.array_alloc_make(context.temp_allocator, u64, 4)
+	if l.iframes.count > 0 {
+		stale := collections.array_alloc_make(context.temp_allocator, u64, 4)
+		for _me0 in l.iframes.entries { if _me0.state != .Occupied do continue; id := _me0.key;
+			r, rok := collections.map_alloc_get(&l.recs, id)
+			if !rok || r.role != .Iframe { collections.array_alloc_append(&stale, id); continue }
+			now := false
+			if v.frame_tree != nil { _, now = v.frame_tree(v.frame_user, r.el) }
+			if now != r.graft { collections.array_alloc_append(&frames_changed, id) }
+		}
+		for id in collections.array_alloc_slice(&stale) { collections.map_alloc_delete_key(&l.iframes, id) }
+	}
+	out.root = u64(d.root)
+	defer if out.root != 0 { out.focus = focus_of(l, v) }
+	if len(entries) == 0 && len(style_entries) == 0 && geometry == l.geometry && v.doc_scroll == l.scroll && v.doc_scroll_x == l.scroll_x && head == l.head && !forms_changed && !listeners_changed && frames_changed.count == 0 {
+		live_snapshot(l, v)
+		return ""
+	}
+
+	l.patching = true
+	defer l.patching = false
+	collections.map_alloc_clear(&l.emitted); collections.map_alloc_clear(&l.force); collections.array_alloc_clear(&l.pend); collections.array_alloc_clear(&l.lost)
+	p := Patch{l = l, v = v, d = d, w = walk_make(v, out, l)}
+	p.scopes = collections.array_alloc_make(context.temp_allocator, u64, 16)
+	p.written = collections.map_alloc_make(context.temp_allocator, u64, bool, 16)
+	p.w.reuse = true
+	tree_changed := false
+	for id in collections.array_alloc_slice(&frames_changed) { add_scope(&p, id) }
+
+	for &e in entries {
+		switch e.kind {
+		case .Insert:
+			tree_changed = true
+			touch_up(l, d, e.parent)
+			if n := dom.get(d, e.node); n != nil && inert_node(n) { continue }
+			structural(&p, e.parent, e.node, deep = true)
+		case .Remove:
+			tree_changed = true
+			touch_up(l, d, e.parent)
+			structural(&p, e.parent)
+		case .Text:
+			if e.parent == base.NIL_HANDLE { continue }
+			touch_up(l, d, e.parent)
+			structural(&p, e.parent, e.node)
+		case .Reslot:
+			tree_changed = true
+			at := e.parent != base.NIL_HANDLE ? e.parent : e.node
+			touch_up(l, d, at)
+			structural(&p, at, at)
+		case .Attribute:
+			switch e.name {
+			case "class", "style": continue   // (what they change comes through the style journal)
+			case "id", "for": tree_changed = true
+			case "colspan", "rowspan": mark_table(l, nearest(l, d, e.node))
+			}
+			touch_up(l, d, e.node)
+			n := dom.get(d, e.node)
+			if n == nil { continue }
+			if r, rok := collections.map_alloc_get(&l.recs, u64(e.node)); rok && r.kind == .Element && same_role(v, e.node, n, r) {
+				add_scope(&p, u64(e.node))
+				collections.map_alloc_set(&l.force, u64(e.node), true)
+			} else {
+				structural(&p, up(d, e.node), e.node, deep = true)
+			}
+		}
+	}
+	for &e in style_entries {
+		if e.level < .Box { continue }   // (bounds: the geometry below)
+		n := dom.get(d, e.node)
+		if n == nil || n.kind != .Element { continue }
+		touch_up(l, d, up(d, e.node))
+		if r, rok := collections.map_alloc_get(&l.recs, u64(e.node)); rok && r.kind == .Element && same_role(v, e.node, n, r) { continue }
+		structural(&p, up(d, e.node), e.node)
+	}
+	if tree_changed { refs_check(l, d); labels_check(l, d) }
+	if forms_changed {
+		keys := collections.array_alloc_make(context.temp_allocator, base.Handle, v.forms.controls.count)
+		for _me in v.forms.controls.entries { if _me.state != .Occupied do continue; collections.array_alloc_append(&keys, _me.key) }
+		for h in collections.array_alloc_slice(&keys) {
+			hv := control_hash(v.forms, h)
+			if old, had := collections.map_alloc_get(&l.controls, h); had && old == hv { continue }
+			collections.map_alloc_set(&l.controls, h, hv)
+			touch_up(l, d, h)
+		}
+		for _me1 in l.controls.entries { if _me1.state != .Occupied do continue; h := _me1.key; if dom.get(d, h) == nil { collections.array_alloc_append(&keys, h) } }
+		for h in collections.array_alloc_slice(&keys) { if dom.get(d, h) == nil { collections.map_alloc_delete_key(&l.controls, h) } }
+	}
+	if listeners_changed {
+		for _me2 in l.recs.entries { if _me2.state != .Occupied do continue; id := _me2.key; r := _me2.value;
+			if r.kind != .Element { continue }
+			n := dom.get(d, r.el)
+			if n == nil { continue }
+			if (clickable(&v.src, r.el, n, r.role) && !is_disabled(&v.src, r.el, n)) != r.click { live_mark(l, id) }
+		}
+	}
+	// geometry: bounds read again (only the boxes fixed to the viewport when only the scroll moved)
+	if geometry != l.geometry || ((v.doc_scroll != l.scroll || v.doc_scroll_x != l.scroll_x) && l.fixed_count > 0) {
+		only_fixed := geometry == l.geometry
+		for _me3 in l.recs.entries { if _me3.state != .Occupied do continue; id := _me3.key; r := _me3.value;
+			if only_fixed && !r.fixed { continue }
+			src := base.NIL_HANDLE
+			switch r.kind {
+			case .Element, .Run: if r.own_box { src = r.el }
+			case .Text:
+				if r.own_box {
+					// (a text's own lines)
+					tb, tok := text_bounds(&p.w, r.el)
+					if !tok || tb != r.bounds { live_mark(l, id) }
+					continue
+				}
+				src = r.pb_src
+			case .Root:
+			}
+			if src == base.NIL_HANDLE { continue }
+			b, bok, fixed := bounds_of(&p.w, src)
+			if !bok || b != r.bounds || fixed != r.fixed { live_mark(l, r.kind == .Run ? u64(r.el) : id) }
+		}
+	}
+	if head != l.head { live_mark(l, u64(d.root)) }
+
+	for round := 0; ; round += 1 {
+		if round > 8 { return "the patch did not settle" }
+		if why := run_scopes(&p); why != "" { return why }
+		seen := collections.map_alloc_make(context.temp_allocator, u64, bool, l.pend.count)
+		pend := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&l.pend))
+		collections.array_alloc_clear(&l.pend)
+		for id in pend {
+			if collections.map_alloc_get_or_zero(&seen, id) { continue }
+			collections.map_alloc_set(&seen, id, true)
+			if why := write_again(&p, id); why != "" { return why }
+			if collections.map_alloc_get_or_zero(&l.emitted, id) { collections.map_alloc_set(&p.written, id, true) }
+		}
+		if p.scopes.count == 0 && l.pend.count == 0 { break }
+	}
+	// the nodes no parent has any more, and everything below them
+	for l.lost.count > 0 {
+		id := collections.array_alloc_pop_or_zero(&l.lost)
+		r, rok := collections.map_alloc_get(&l.recs, id)
+		if !rok || id_kept(l, id, r) { continue }
+		collections.array_alloc_append_slice(&l.lost, r.kids)
+		if r.fixed { l.fixed_count -= 1 }
+		mem.allocator_free_slice(context.allocator, r.kids)
+		collections.map_alloc_delete_key(&l.recs, id)
+	}
+	if v.max_nodes > 0 && l.recs.count > v.max_nodes { return "the document passes max_nodes" }
+	live_snapshot(l, v)
+	return ""
+}
+
+// Whether the root reaches node `id` through the children as recorded now.
+@(private)
+reachable :: proc(l: ^Live, id: u64) -> bool {
+	cur := id
+	for _ in 0 ..< PARENT_WALK_MAX_STEPS {
+		r, ok := collections.map_alloc_get(&l.recs, cur)
+		if !ok { return false }
+		if r.kind == .Root { return true }
+		pr, pok := collections.map_alloc_get(&l.recs, r.parent)
+		if !pok || !slice.contains(pr.kids, cur) { return false }
+		cur = r.parent
+	}
+	return false
+}
+
+// A node some parent lost is kept when its parent (now) still lists it: it moved.
+@(private)
+id_kept :: proc(l: ^Live, id: u64, r: Rec) -> bool {
+	pr, ok := collections.map_alloc_get(&l.recs, r.parent)
+	return ok && slice.contains(pr.kids, id)
+}
+
+// Nodes that never make a node of their own and take no place: comments, skipped elements.
+@(private)
+inert_node :: proc(n: ^dom.Node) -> bool {
+	#partial switch n.kind {
+	case .Element: return skipped_tag(n.name)
+	case .Text:    return false
+	}
+	return true
+}
+
+@(private)
+refs_check :: proc(l: ^Live, d: ^dom.Document) {
+	empty := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for _me0 in l.refs.entries { if _me0.state != .Occupied do continue; key := _me0.key; set := _me0.value;
+		if t := dom.find_by_id(d, key); t != set.target {
+			set.target = t
+			for x in collections.array_alloc_slice(&set.nodes) { live_mark(l, x) }
+		}
+		// (nodes gone or written again since are dropped; a node still reading the id registers again)
+		k := 0
+		for x in collections.array_alloc_slice(&set.nodes) { if collections.map_alloc_has(&l.recs, x) { set.nodes.data[k] = x; k += 1 } }
+		_ = collections.array_alloc_resize(&set.nodes, k)
+		if k == 0 { collections.array_alloc_append(&empty, key) }
+	}
+	for key in collections.array_alloc_slice(&empty) {
+		s := collections.map_alloc_get_or_zero(&l.refs, key)
+		collections.array_alloc_destroy(&s.nodes)
+		k, _ := collections.map_alloc_delete_key_kv(&l.refs, key)
+		mem.allocator_free_string(context.allocator, k)
+	}
+}
+
+@(private)
+labels_check :: proc(l: ^Live, d: ^dom.Document) {
+	gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	for _me0 in l.labels.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value;
+		now, has := dom.get_attribute(d, h, "for")
+		if dom.get(d, h) == nil || !connected(d, h) || !has || now != f {
+			mark_label_target(l, d, f)
+			collections.array_alloc_append(&gone, h)
+		}
+	}
+	for h in collections.array_alloc_slice(&gone) {
+		mem.allocator_free_string(context.allocator, collections.map_alloc_get_or_zero(&l.labels, h))
+		collections.map_alloc_delete_key(&l.labels, h)
+		// (one still in the document is met again by a walk, or here: its new target named)
+		if dom.get(d, h) != nil && connected(d, h) {
+			if f, ok := dom.get_attribute(d, h, "for"); ok { mark_label_target(l, d, f); collections.map_alloc_set(&l.labels, h, strings.clone_or_empty(context.allocator, f)) }
+		}
+	}
+}
+
+@(private)
+connected :: proc(d: ^dom.Document, h: base.Handle) -> bool {
+	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) { if cur == d.root { return true } }
+	return false
+}
+
+@(private)
+rec_depth :: proc(l: ^Live, id: u64) -> int {
+	n := 0
+	for cur := id; cur != 0 && n < PARENT_WALK_MAX_STEPS; n += 1 {
+		r, ok := collections.map_alloc_get(&l.recs, cur)
+		if !ok { break }
+		cur = r.parent
+	}
+	return n
+}
+
+// Walks the scopes again, the ones nearer the root first (a walk may reach the scopes below it).
+@(private)
+run_scopes :: proc(p: ^Patch) -> string {
+	l := p.l
+	for p.scopes.count > 0 {
+		scopes := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&p.scopes))
+		collections.array_alloc_clear(&p.scopes)
+		Item :: struct { id: u64, depth: int }
+		items := mem.allocator_make_slice(context.temp_allocator, Item, len(scopes))
+		for s, i in scopes { items[i] = {s, rec_depth(l, s)} }
+		slice.sort_by(items, proc(a, b: Item) -> bool { return a.depth < b.depth })
+		for it in items {
+			if collections.map_alloc_get_or_zero(&p.written, it.id) { return "a node changed after it was written" }
+			if collections.map_alloc_get_or_zero(&l.emitted, it.id) { continue }
+			if why := walk_scope(p, it.id); why != "" { return why }
+		}
+	}
+	return ""
+}
+
+@(private)
+walk_scope :: proc(p: ^Patch, id: u64) -> string {
+	l, d, w := p.l, p.d, &p.w
+	r, ok := collections.map_alloc_get(&l.recs, id)
+	if !ok { return "" }   // (gone with a scope above it)
+	mark := w.kids.count
+	if r.kind == .Root {
+		rn := dom.get(d, d.root)
+		for c := rn.first_child; c != base.NIL_HANDLE; {
+			cn := dom.get(d, c)
+			if cn == nil { break }
+			walk(w, c, cn, {}, base.NIL_HANDLE)
+			c = cn.next
+		}
+		kids := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&w.kids)[mark:])
+		_ = collections.array_alloc_resize(&w.kids, mark)
+		emit_root(w, kids)
+		return ""
+	}
+	if r.kind != .Element { return "" }
+	n := dom.get(d, r.el)
+	if !same_role(p.v, r.el, n, r) {
+		// no longer the same node: its parent's children change
+		structural(p, up(d, r.el), r.el)
+		return ""
+	}
+	pb: [4]f32
+	if r.pb_src != base.NIL_HANDLE {
+		b, bok, _ := bounds_of(w, r.pb_src)
+		if !bok && w.has_lview { return "a box went away" }
+		pb = b
+	}
+	collections.map_alloc_set(&l.force, id, collections.map_alloc_get(&l.force, id) or_else false)
+	walk(w, r.el, n, pb, r.pb_src)
+	got := collections.array_alloc_slice(&w.kids)[mark:]
+	same := len(got) == 1 && got[0] == id
+	_ = collections.array_alloc_resize(&w.kids, mark)
+	if !same { return "a node changed while walked again" }
+	return ""
+}
+
+// Node `id` written again with the children it has.
+@(private)
+write_again :: proc(p: ^Patch, id: u64) -> string {
+	l, d, w := p.l, p.d, &p.w
+	if collections.map_alloc_get_or_zero(&l.emitted, id) { return "" }
+	r, ok := collections.map_alloc_get(&l.recs, id)
+	if !ok { return "" }
+	// (a node of a subtree taken away, not deleted yet)
+	if !reachable(l, id) { return "" }
+	kids := slice.clone_or_nil(context.temp_allocator, r.kids)
+	switch r.kind {
+	case .Root:
+		emit_root(w, kids)
+	case .Run:
+		return write_again(p, u64(r.el))
+	case .Text:
+		n := dom.get(d, r.el)
+		pb: [4]f32
+		if r.pb_src != base.NIL_HANDLE {
+			b, bok, _ := bounds_of(w, r.pb_src)
+			if !bok && w.has_lview { return "a box went away" }
+			pb = b
+		}
+		if n == nil || n.kind != .Text || !emit_text(w, r.el, n, pb, r.pb_src) {
+			structural(p, up(d, r.el), r.el)
+		}
+	case .Element:
+		n := dom.get(d, r.el)
+		if !same_role(p.v, r.el, n, r) {
+			structural(p, up(d, r.el), r.el)
+			return ""
+		}
+		b: [4]f32
+		if r.own_box {
+			bok: bool
+			b, bok, _ = bounds_of(w, r.el)
+			if !bok { return "a box went away" }
+		}
+		emit_element(w, r.el, n, r.role, kids, b, r.own_box, r.pb_src)
+	}
+	return ""
+}
+
+// The node the focus is on: the focused element's, or the nearest above it.
+@(private)
+focus_of :: proc(l: ^Live, v: ^View) -> u64 {
+	d := v.doc
+	if v.focus == base.NIL_HANDLE { return u64(d.root) }
+	for cur := v.focus; cur != base.NIL_HANDLE; cur = up(d, cur) {
+		if r, ok := collections.map_alloc_get(&l.recs, u64(cur)); ok && r.kind == .Element { return u64(cur) }
+	}
+	return u64(d.root)
+}

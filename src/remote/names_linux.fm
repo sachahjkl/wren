@@ -1,0 +1,30 @@
+#+build linux
+#module remote
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:sys/linux"
+
+// The folder of the channels' sockets: $XDG_RUNTIME_DIR/wren (the user's own, cleared at logout), else /tmp/wren-<uid>
+// (the folder of the instance lock too). Only a folder that is this user's, not a link and closed to everyone else is
+// used: another user who made /tmp/wren-<uid> first could otherwise read the requests or answer them.
+socket_dir :: proc() -> (dir: string, ok: bool) {
+	if x := os.get_env(context.temp_allocator, "XDG_RUNTIME_DIR"); x != "" {
+		dir = (strings.concatenate(context.temp_allocator, []string{x, "/wren"}) or_else "")
+	} else {
+		dir = fmt.printf_alloc(context.temp_allocator, "/tmp/wren-%d", fmt.value(linux.getuid()))
+	}
+	c := strings.clone_to_cstring(context.temp_allocator, dir)
+	linux.mkdir(c, {.IRUSR, .IWUSR, .IXUSR})
+	st: linux.Stat
+	if linux.lstat(c, &st) != .NONE { return dir, false }
+	others := st.mode & {.IRGRP, .IWGRP, .IXGRP, .IROTH, .IWOTH, .IXOTH}
+	return dir, linux.S_ISDIR(st.mode) && st.uid == linux.getuid() && others == {}
+}
+
+// The socket of instance `name`.
+pipe_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
+	dir, _ := socket_dir()
+	return (strings.concatenate(allocator, []string{dir, "/remote-", name, ".sock"}) or_else "")
+}

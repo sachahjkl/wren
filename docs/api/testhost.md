@@ -18,8 +18,8 @@ Why something a test needs cannot run on this machine. The test host decides whe
 
 | member | value | |
 |---|---:|---|
-| `WebglAdapter` | 0 |  |%!(EXTRA false)
-| `Av1Decoder` | 1 |  |%!(EXTRA false)
+| `WebglAdapter` | 0 |  |
+| `Av1Decoder` | 1 |  |
 
 ## Functions
 

@@ -1,0 +1,172 @@
+// Package deps: what a build of Wren needs before the compiler runs. Each does nothing when its output is up to date (a stamp says what it was made from), so wrentool build (package builder) and build.sh call it every time.
+//   wrentool deps [-Profile quick|release] [-Force]     all of them, for this system
+//   wrentool fetch wasmtime|d3d12|openh264|emoji|tracy [-Force] [-Unicode] [-Dest dir]
+//   wrentool build lexbor|native|tracy [-Force] [-Profile quick|release] [-Features a,b]
+// The pins (version, SHA-256) are the constants of fetch.fm, native.fm and tracy.fm. A failing step says what to read.
+#module deps
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+#import "wb:base"
+#import "wb:tools/tooling"
+toolbox :: #import "trame:toolbox"
+#import "std:collections"
+#import "base:target"
+
+TEMP_DIR :: "build/tmp"
+LOG_DIR :: "build/logs"
+PROFILE_DEFAULT :: "release"
+
+Step :: proc(o: Options) -> bool
+
+Options :: struct {
+	force:    bool,
+	unicode:  bool,
+	dest:     string,
+	profile:  string,
+	features: string,   // Linux: of the Rust library
+	tracy:    bool,     // the Tracy client too (a build with WREN_TRACY=1)
+	log:      string,   // where what the compilers say goes ("": here)
+}
+
+@(private)
+options_of :: proc(args: []string) -> (o: Options, ok: bool) {
+	f := tooling.parse_flags(args, "-Force -Unicode -Dest= -Profile= -Features=") or_return
+	return {force = tooling.flag_has(f, "-Force"), unicode = tooling.flag_has(f, "-Unicode"), dest = tooling.flag(f, "-Dest"),
+	        profile = tooling.flag(f, "-Profile", PROFILE_DEFAULT), features = tooling.flag(f, "-Features")}, true
+}
+
+// Prints the exact content stamps used by build steps, as KEY=VALUE lines (for CI cache keys).
+run_stamp :: proc(args: []string) -> int {
+	o, ok := options_of(args)
+	if !ok { return 2 }
+	lexbor, _ := lexbor_stamp()
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "native=%s\n", fmt.value(native_stamp_for(o))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "lexbor=%s\n", fmt.value(lexbor)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "js=%s\n", fmt.value(tooling.js_stamp({odin_opt = "speed"}))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "js_test262=%s\n", fmt.value(tooling.js_stamp({test262 = true, odin_opt = "speed"}))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "testserver=%s\n", fmt.value(tooling.testserver_stamp())))
+	return 0
+}
+
+// All of them for this system, quietly: what the tools say is in build/logs, and a failure says which file.
+run_all :: proc(args: []string) -> int {
+	o, ok := options_of(args)
+	if !ok { return 1 }
+	return all(o) ? 0 : 1
+}
+
+all :: proc(options: Options) -> bool {
+	o := options
+	_ = os.make_directory_all_err(LOG_DIR)
+	Named :: struct { name: string, step: Step }
+	steps := collections.array_alloc_make(context.temp_allocator, Named, 0)
+	#if target.OS == .Windows {
+		collections.array_alloc_append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"d3d12", fetch_d3d12}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji}})
+	} else {
+		collections.array_alloc_append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native}})
+	}
+	if o.tracy { collections.array_alloc_append(&steps, Named{"tracy", build_tracy}) }
+	for s in collections.array_alloc_slice(&steps) {
+		o.log = fmt.printf_alloc(context.temp_allocator, "%s/deps_%s.log", fmt.value(LOG_DIR), fmt.value(s.name))
+		_ = os.remove(o.log)
+		if !s.step(o) {
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s failed: read %s, or run  wrentool %s\n", fmt.value(s.name), fmt.value(o.log), fmt.value(s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ? fmt.printf_alloc(context.temp_allocator, "fetch %s", fmt.value(s.name)) : fmt.printf_alloc(context.temp_allocator, "build %s", fmt.value(s.name)))))
+			return false
+		}
+	}
+	return true
+}
+
+run_fetch :: proc(args: []string) -> int {
+	if len(args) == 0 { _ = os.write_standard_error("wrentool fetch wasmtime|d3d12|openh264|emoji|tracy\n"); return 2 }
+	o, ok := options_of(args[1:])
+	if !ok { return 2 }
+	done: bool
+	switch args[0] {
+	case "wasmtime": done = fetch_wasmtime(o)
+	case "d3d12":    done = fetch_d3d12(o)
+	case "openh264": done = fetch_openh264(o)
+	case "emoji":    done = fetch_emoji(o)
+	case "tracy":    done = fetch_tracy(o)
+	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "nothing to fetch called %s\n", fmt.value(args[0]))); return 2
+	}
+	return done ? 0 : 1
+}
+
+run_build :: proc(args: []string) -> int {
+	if len(args) == 0 { _ = os.write_standard_error("wrentool build lexbor|native|tracy|vault\n"); return 2 }
+	o, ok := options_of(args[1:])
+	if !ok { return 2 }
+	done: bool
+	switch args[0] {
+	case "lexbor": done = build_lexbor(o)
+	case "native": done = build_native(o)
+	case "tracy":  done = build_tracy(o)
+	case "vault":  done = build_vault(o)   // vault.fm: the Vault's helper, from its own repository
+	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "nothing to build called %s\n", fmt.value(args[0]))); return 2
+	}
+	return done ? 0 : 1
+}
+
+////////////////////////////////
+// What the steps share
+
+@(private)
+fail :: proc(o: Options, text: string) -> bool {
+	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(text)))
+	if o.log != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text))) }
+	return false
+}
+
+// A file's first line, trimmed ("" when there is none).
+read_stamp :: proc(path: string) -> string {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	return err == .None ? strings.trim_space(string(data)) : ""
+}
+
+write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(path, transmute([]u8)(text)) }
+
+// Every file under `dir`, sorted.
+files_under :: proc(dir: string, into: ^collections.Array(string)) {
+	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	if err != .None { return }
+	for e in entries {
+		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.array_alloc_append(into, e.fullpath) }
+	}
+	slice.sort(collections.array_alloc_slice(into))
+}
+
+// The digest of a text and the contents of some files, in this order.
+stamp_of :: proc(tag: string, files: []string) -> string {
+	all := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&all, tag)
+	for f in files {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, f)
+		if err == .None { strings.allocator_builder_append_bytes(&all, data) }
+	}
+	return toolbox.sha256_hex(strings.allocator_builder_to_bytes(&all))
+}
+
+// A fresh folder of its own for one step's work, gone with its `base.remove_tree`.
+work_folder :: proc(name: string) -> string {
+	dir := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TEMP_DIR), fmt.value(name))
+	base.remove_tree(dir)
+	_ = os.make_directory_all_err(dir)
+	return dir
+}
+
+// The full path of what a program in `dir` is given: its current folder is another one.
+full_path :: proc(path: string) -> string {
+	full, _ := os.path_abs(context.temp_allocator, path)
+	return full
+}
+
+// One of the zip files or tar balls of the pins, unpacked into `dest`.
+unpack :: proc(o: Options, file, dest: string) -> bool {
+	_ = os.make_directory_all_err(dest)
+	return tooling.run({command = {"tar", "-xf", file, "-C", dest}, log = o.log}) == 0
+}

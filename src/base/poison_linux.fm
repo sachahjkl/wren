@@ -1,0 +1,71 @@
+#+build linux
+#module base
+
+// The heap's free and realloc of the whole program (poison.odin): an executable's own symbols come before glibc's, for the
+// Rust library, the C libraries and libc itself; glibc's are still there under __libc_*.
+
+@(require) #import "base:intrinsics"
+#import "std:memory"
+
+#if POISON_MEMORY {
+
+libc :: #foreign "system:c"
+@(private, default_calling_convention = "c")
+#foreign libc {
+	__libc_free :: proc "c" (p: rawptr) ---
+	__libc_malloc :: proc "c" (size: uint) -> rawptr ---
+	malloc_usable_size :: proc "c" (p: rawptr) -> uint ---
+}
+
+@(private)
+heap_release :: proc "contextless" (heap, p: rawptr) { __libc_free(p) }
+
+@(private, export, link_name = "free")
+poison_free :: proc "c" (p: rawptr) {
+	if p == nil { return }
+	if poison_pointer(p) { poison_fail("double free", p, 0) }   // (the runtime read the block's start in the header of a freed block)
+	quarantine_put(nil, p, int(malloc_usable_size(p)))
+}
+
+@(private, export, link_name = "realloc")
+poison_realloc :: proc "c" (p: rawptr, size: uint) -> rawptr {
+	if p == nil { return __libc_malloc(size) }
+	if size == 0 { poison_free(p); return nil }
+	if poison_in_quarantine(p) { poison_fail("a resize of a freed block", p, int(size)) }
+	moved := __libc_malloc(size)
+	if moved == nil { return nil }
+	memory.copy_mem(moved, p, int(min(malloc_usable_size(p), size)))
+	poison_free(p)
+	return moved
+}
+
+@(private)
+poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, bool) {
+	switch mode {
+	case .Allocate, .Allocate_Non_Zeroed:
+		n := size > 0 ? uint(size) : 1
+		p := __libc_malloc(n)
+		if p == nil { return nil, false }
+		b := ([^]u8)(p)[:size]
+		if mode == .Allocate && size > 0 { memory.zero_slice(b) }
+		return b, true
+	case .Free:
+		poison_free(old_memory)
+		return nil, true
+	case .Resize, .Resize_Non_Zeroed:
+		n := size > 0 ? uint(size) : 1
+		p := poison_realloc(old_memory, n)
+		if p == nil { return nil, false }
+		b := ([^]u8)(p)[:size]
+		if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
+		return b, true
+	case .Free_All, .Query_Features, .Query_Info:
+		return nil, false
+	}
+	return nil, false
+}
+
+@(private)
+poison_heap_allocator :: proc "contextless" () -> Allocator { return Allocator{transmute(rawptr)(poison_heap_proc), nil} }
+
+} // when POISON_MEMORY

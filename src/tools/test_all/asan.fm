@@ -1,0 +1,193 @@
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "wb:tools/tooling"
+#import "std:collections"
+
+// AddressSanitizer builds: heap and stack overflows, use after free, double frees, in the unit tests of packages (steps, one per package) or by hand in the browser and in a program.
+// Odin's -sanitize:address links LLVM's static ASan runtime, under which windows_hook_rtl_allocators (below) makes CreateProcess fail (os.process_exec: INVALID_PARAMETER). So the Odin code is compiled
+// with the instrumentation to object files (-build-mode:obj) and linked here with MSVC's dynamic ASan runtime (clang_rt.asan_dynamic, next to the executable) and the dynamic C runtime in place of
+// the static one the native libraries name (their calls to it are plain ones: /MT, crt-static), with every library the normal build links (-print-linker-flags).
+// What it sees: every Odin allocation (the process heap: ASAN_OPTIONS=windows_hook_rtl_allocators=true routes HeapAlloc through ASan), Odin's stack and globals. What it does not: inside the native
+// libraries (not instrumented; their own heaps), virtual memory arenas (base.Scope, vmem.Arena: VirtualAlloc, no redzones), Wasm linear memories (Wasmtime's guard pages already trap there).
+// The browser's build, build/asan/browser_asan.exe (debug, 256 MiB of stack, the check build's tracker and script driver), runs through src/tools/e2e/memcheck.odin with WREN_MEMCHECK_EXE and ASAN_OPTIONS set.
+
+ASAN_DIR :: "build/asan"
+ASAN_PACKAGES := []string{"layout", "page", "browser", "base", "host", "dom", "html", "url", "urlpattern", "http", "cookies", "csp", "httpcache", "fetch", "css", "style", "webfont", "images", "forms", "js", "webauthn", "wasm", "xml"}
+// 256 MiB of default stack (the main thread, threads started with the executable's size): ASan's frames are several times larger (redzones), the 32 MiB of the normal builds overflow on the first page.
+ASAN_STACK :: "/STACK:268435456"
+// handle_segv=0: the access violations that are not errors stay with their owners (Wasmtime's guard pages, the stack guard pages of threads ASan does not know: the shell's, the system's, where ASan reported a "stack-overflow").
+ASAN_OPTIONS :: "ASAN_OPTIONS=windows_hook_rtl_allocators=true:handle_segv=0:detect_stack_use_after_return=false"
+ASAN_REPORT :: "ERROR: AddressSanitizer"
+ASAN_REPORT_BEFORE :: 200
+ASAN_REPORT_BYTES :: 6000
+VSWHERE :: "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+// The browser's link flags are printed by a compile of the whole browser, under a lock three steps wait on: a hang there must end.
+ASAN_FLAGS_LIMIT :: 20 * time.Minute
+
+Asan_By_Hand :: struct {
+	browser, console: bool,
+	program, packages, names: string,
+}
+
+// What the links of a run share: found once, by the first step that needs them.
+Asan_Tools :: struct {
+	lock:  sync.Mutex,
+	ready, skip, failed: bool,
+	link, runtime_lib, thunk_lib: string,
+	libs, libpaths: []string,
+}
+asan_tools: Asan_Tools
+
+// MSVC's linker and dynamic runtime of the newest toolset; the libraries of the browser, which links every package (odin test cannot print its own; a library a test does not use costs nothing; the question is a compile of the whole browser).
+asan_prepare :: proc(log: string) -> ^Asan_Tools {
+	a := &asan_tools
+	sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
+	if a.ready { return a }
+	a.ready = true
+	text, code := tooling.capture({VSWHERE, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"})
+	if code != 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "vswhere: %s\n", fmt.value(text))); a.failed = true; return a }
+	vs := strings.trim_space(text)
+	tools_dir := fmt.printf_alloc(context.temp_allocator, "%s/VC/Tools/MSVC", fmt.value(vs))
+	entries, err := os.read_directory_entries_err(context.temp_allocator, tools_dir)
+	if err != .None || len(entries) == 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "no MSVC in %s\n", fmt.value(tools_dir))); a.failed = true; return a }
+	slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name > y.name })
+	msvc := entries[0].fullpath
+	a.link = fmt.printf_alloc(context.allocator, "%s/bin/Hostx64/x64/link.exe", fmt.value(msvc))
+	a.runtime_lib = fmt.printf_alloc(context.allocator, "%s/lib/x64/clang_rt.asan_dynamic-x86_64.lib", fmt.value(msvc))
+	a.thunk_lib = fmt.printf_alloc(context.allocator, "%s/lib/x64/clang_rt.asan_dynamic_runtime_thunk-x86_64.lib", fmt.value(msvc))
+	dll := fmt.printf_alloc(context.temp_allocator, "%s/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll", fmt.value(msvc))
+	if !os.path_exists(dll) {
+		tooling.say(log, "SKIP MSVC has no AddressSanitizer runtime (the \"C++ AddressSanitizer\" component of Visual Studio): nothing checked\n")
+		a.skip = true
+		return a
+	}
+	_ = os.make_directory_all_err(ASAN_DIR)
+	if content, rerr := read_file_bytes(context.temp_allocator, dll); rerr == .None { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/clang_rt.asan_dynamic-x86_64.dll", fmt.value(ASAN_DIR)), content) }
+	copy_d3d12_test_dlls(ASAN_DIR)
+	flags, flags_code := tooling.capture(join({formula_program(), "build", "src/browser"}, COMMON_COLLECTIONS, {"--define", "WREN_CHANNEL=dev", "-o", fmt.printf_alloc(context.temp_allocator, "%s/browser_flags.exe", fmt.value(ASAN_DIR))}), limit = ASAN_FLAGS_LIMIT)
+	_ = flags_code   // (it prints them and goes on to fail or not: what counts is what it printed)
+	libs := collections.array_alloc_make(context.allocator, string, 0)
+	paths := collections.array_alloc_make(context.allocator, string, 0)
+	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
+	rest := flags
+	for {
+		quote := strings.index_byte(rest, '"')
+		if quote < 0 { break }
+		end := strings.index_byte(rest[quote + 1:], '"')
+		if end < 0 { break }
+		value := rest[quote + 1:quote + 1 + end]
+		before := rest[:quote]
+		if strings.has_suffix(before, "/LIBPATH:") {
+			collections.array_alloc_append(&paths, fmt.printf_alloc(context.allocator, "/LIBPATH:%s", fmt.value(value)))
+		} else if (strings.has_suffix(value, ".lib") || strings.has_suffix(value, ".res")) && !strings.contains(value, "clang_rt") && !collections.map_alloc_has(&seen, value) {
+			collections.map_alloc_set(&seen, value, true)
+			collections.array_alloc_append(&libs, strings.clone_or_empty(context.allocator, dynamic_crt(value)))
+		}
+		rest = rest[quote + 1 + end + 1:]
+	}
+	if libs.count == 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "FAIL cannot read the browser's libraries: %s\n", fmt.value(flags))); a.failed = true; return a }
+	collections.array_alloc_append_slice(&libs, []string{"winmm.lib", "psapi.lib"})   // (what the browser's normal build does not use: layout's benchmarks, the driver's counters)
+	a.libs, a.libpaths = collections.array_alloc_slice(&libs), collections.array_alloc_slice(&paths)
+	return a
+}
+
+// The dynamic C runtime in place of the static one the foreign imports name.
+@(private = "file")
+dynamic_crt :: proc(lib: string) -> string {
+	switch lib {
+	case "libcmt.lib":  return "msvcrt.lib"
+	case "libucrt.lib": return "ucrt.lib"
+	}
+	return lib
+}
+
+// Compiles `path` with the instrumentation (formula build), links it with the dynamic runtimes: the executable, or "".
+asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string, extra: []string, subsystem: string, tools: ^Asan_Tools) -> string {
+	objects := fmt.printf_alloc(context.temp_allocator, "%s/obj_%s", fmt.value(ASAN_DIR), fmt.value(name))
+	_ = os.remove_tree(objects)
+	_ = os.make_directory_all_err(objects)
+	program := fmt.printf_alloc(context.temp_allocator, "%s/%s.exe", fmt.value(ASAN_DIR), fmt.value(name))
+	test_flag := verb == "test" ? []string{"--test"} : nil
+	if run(join({formula_program(), "build", "--emit-obj", path}, COMMON_COLLECTIONS, test_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
+	entries, err := os.read_directory_entries_err(context.temp_allocator, objects)
+	if err != .None { return "" }
+	link := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&link, []string{tools.link, "/nologo"})
+	for e in entries { if strings.has_suffix(e.name, ".obj") { collections.array_alloc_append(&link, e.fullpath) } }
+	collections.array_alloc_append_slice(&link, []string{fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(program)), "/DEBUG", "/ENTRY:wmainCRTStartup", fmt.printf_alloc(context.temp_allocator, "/SUBSYSTEM:%s", fmt.value(subsystem)), "/MACHINE:X64", "/INCREMENTAL:NO", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/DEFAULTLIB:msvcrt"})
+	collections.array_alloc_append_slice(&link, tools.libpaths)
+	collections.array_alloc_append_slice(&link, []string{tools.runtime_lib, tools.thunk_lib})
+	collections.array_alloc_append_slice(&link, tools.libs)
+	if run(collections.array_alloc_slice(&link)) != 0 { return "" }
+	return program
+}
+
+// The unit tests of one package, built and run: `t.arg` is its name.
+task_asan_package :: proc(t: ^Task_Run) -> bool {
+	tools := asan_prepare(t.log)
+	if tools.failed { return false }
+	if tools.skip { return true }
+	@(thread_local) current: ^Task_Run
+	current = t
+	run_it :: proc(command: []string) -> int { return task_exec(current, command) }
+	program := asan_build(run_it, "test", fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(t.arg)), fmt.printf_alloc(context.temp_allocator, "%s_asan_test", fmt.value(t.arg)), join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}), "CONSOLE", tools)
+	if program == "" { return false }
+	offset := tooling.file_size(t.log)
+	task_exec(t, {program}, {ASAN_OPTIONS})
+	data, err := read_file_bytes(context.temp_allocator, t.log)
+	if err != .None { return false }
+	text := string(data[min(offset, i64(len(data))):])
+	at := strings.index_string(text, ASAN_REPORT)
+	if at >= 0 {
+		// (the report where a reader looks: the end of the log)
+		from := max(0, at - ASAN_REPORT_BEFORE)
+		tooling.append_text(t.log, text[from:min(len(text), from + ASAN_REPORT_BYTES)])
+		return false
+	}
+	// (a package of one test says it in the singular: urlpattern)
+	return strings.contains(text, SUCCESS_MANY) || strings.contains(text, SUCCESS_ONE)
+}
+
+asan_steps :: proc(t: ^collections.Array(Step), cfg: ^Config) {
+	for pkg in ASAN_PACKAGES {
+		collections.array_alloc_append(t, Step{name = fmt.printf_alloc(context.allocator, "unit tests under AddressSanitizer: %s (overflows, use after free, double frees)", fmt.value(pkg)), actions = slice_of(Task{"asan", task_asan_package, pkg}), marks = {.Asan}, needs = COMMON_NEEDS, inputs = .Tree, limit = suite_limit(cfg)})
+	}
+}
+
+// -AsanBrowser, -AsanProgram, -AsanPackages: built (and for packages run) now, and the run ends here.
+asan_by_hand :: proc(cfg: ^Config) -> bool {
+	h := cfg.asan
+	if !h.browser && h.program == "" && h.packages == "" { return false }
+	tools := asan_prepare("")
+	if tools.failed { os.exit_process(1) }
+	if tools.skip { return true }
+	run_it :: proc(command: []string) -> int { return tooling.run({command = command}) }
+	failed := 0
+	if h.browser {
+		// (with the tracker of the check build: its script driver runs the sessions of src/tools/e2e/memcheck.fm and src/tools/endurance)
+		built := asan_build(run_it, "build", "src/browser", "browser_asan", join({"--define", "WREN_CHANNEL=dev"}, TRACK), h.console ? "CONSOLE" : "WINDOWS", tools)
+		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "built %s (%s when you run it)\n", fmt.value(built), fmt.value(ASAN_OPTIONS))) }
+	}
+	if h.program != "" {
+		built := asan_build(run_it, "build", h.program, fmt.printf_alloc(context.temp_allocator, "%s_asan", fmt.value(filepath.base_name(strings.trim_right(h.program, "/\\")))), nil, "CONSOLE", tools)
+		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "built %s\n", fmt.value(built))) }
+	}
+	if h.packages != "" {
+		for pkg in strings.split_alloc(context.allocator, h.packages, ",") {
+			flags := collections.array_alloc_make(context.allocator, string, 0)
+			collections.array_alloc_append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
+			if h.names != "" { collections.array_alloc_append_slice(&flags, []string{"--define", fmt.printf_alloc(context.allocator, "ODIN_TEST_NAMES=%s", fmt.value(h.names))}) }
+			built := asan_build(run_it, "test", fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(pkg)), fmt.printf_alloc(context.temp_allocator, "%s_asan_test", fmt.value(pkg)), collections.array_alloc_slice(&flags), "CONSOLE", tools)
+			if built == "" || tooling.run({command = {built}, env = {ASAN_OPTIONS}}) != 0 { failed += 1; _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL unit tests of %s under AddressSanitizer\n", fmt.value(pkg))) } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS unit tests of %s under AddressSanitizer\n", fmt.value(pkg))) }
+		}
+	}
+	os.exit_process(failed > 0 ? 1 : 0)
+	return true
+}

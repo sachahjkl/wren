@@ -1,0 +1,169 @@
+// Package vaulttool: `wrentool vault`, the Vault's helper from the command line (docs/bitwarden.md, phase 0).
+//   wrentool vault test                                   cargo test of wren-vault
+//   wrentool vault probe -Server http://127.0.0.1:8000 -Email a@b.c [-Code 123456] [-Helper path]
+// probe starts build/vault/wren-vault, logs in (the master password comes from WREN_VAULT_PASSWORD, never from a flag:
+// a flag stays in the shell's history), syncs, prints the item count, and locks. It prints no value of the vault.
+// -Code is the second step's code: the authenticator's (or the email's, for an account with email only). Without it,
+// probe asks for the code on its input when the account needs one (a new-device code is mailed at that moment).
+// The protocol is written here with std:encoding/json: this tool links none of the browser's packages (only the pin of
+// the helper, wb:vault/pin). release.fm: the helper's releases and Wren's pin (prepare, check-release, sign, pin, fetch).
+#module vaulttool
+
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "wb:base"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/deps"
+#import "std:memory"
+#import "base:target"
+#import "std:sys/linux"
+#import "std:temporal"
+
+PASSWORD_ENV :: "WREN_VAULT_PASSWORD"
+FRAME_MAX :: 1 << 20
+
+run :: proc(args: []string) -> int {
+	if len(args) == 0 { usage(); return 2 }
+	switch args[0] {
+	case "test":
+		return deps.test_vault({profile = "release"}) ? 0 : 1
+	case "probe":
+		return probe(args[1:])
+	}
+	if code, known := run_release(args[0], args[1:]); known { return code }   // release.fm
+	usage()
+	return 2
+}
+
+usage :: proc() {
+	_ = os.write_standard_error("wrentool vault test\n")
+	_ = os.write_standard_error("wrentool vault prepare <X.Y.Z> | check-release <X.Y.Z> | sign -Dir d -Version v [-Private f] | pin <X.Y.Z> [-Folder url] | fetch [-Platform p] [-Out d]\n")
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool vault probe -Server <base URL> -Email <email> [-Code <code>] [-Helper <path>]   (the password: %s)\n", fmt.value(PASSWORD_ENV)))
+}
+
+@(private = "file")
+Hello :: struct {
+	id: u64, op: string, protocol: int, state_dir, identity_url, api_url: string, persist: bool, device_name, client_version: string,
+}
+@(private = "file")
+Login :: struct { id: u64, op, email, password: string }
+@(private = "file")
+Login_Code :: struct { id: u64, op, email, code, provider: string }
+@(private = "file")
+Plain :: struct { id: u64, op: string }
+
+@(private = "file")
+Pipe_Ends :: struct { w, r: ^os.File }
+
+probe :: proc(args: []string) -> int {
+	f, ok := tooling.parse_flags(args, "-Server= -Email= -Code= -Helper=")
+	if !ok { return 2 }
+	server := strings.trim_right(tooling.flag(f, "-Server"), "/")
+	email := tooling.flag(f, "-Email")
+	password, _ := os.lookup_env(context.temp_allocator, PASSWORD_ENV)
+	if server == "" || email == "" || password == "" { usage(); return 2 }
+	helper := tooling.flag(f, "-Helper", deps.vault_program())
+	if !os.path_exists(helper) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no helper at %s: run  wrentool build vault\n", fmt.value(helper))); return 1 }
+
+	in_r, in_w, e1 := os.pipe()
+	out_r, out_w, e2 := os.pipe()
+	if e1 != .None || e2 != .None { _ = os.write_standard_error("cannot make the pipes\n"); return 1 }
+	process, err := (proc(_desc: os.Process_Desc) -> (os.Process, os.Error) { if len(_desc.command) == 0 do return {}, .Invalid_Command; #if target.OS == .Linux { _a := context.allocator; _cstr :: proc(_al: Allocator, _s: string) -> [^]u8 { _b := memory.allocator_make_slice(_al, u8, len(_s) + 1); if len(_s) > 0 do copy(_b[:len(_s)], transmute([]u8)_s); _b[len(_s)] = 0; return raw_data(_b) }; _exe := _desc.command[0]; if strings.index_byte(_exe, '/') < 0 { _path_env := os.get_env(_a, "PATH"); for _dir in strings.split_alloc(_a, _path_env, ":") { if len(_dir) == 0 do continue; _cand := (strings.join(_a, []string{_dir, _exe}, "/") or_else ""); if os.path_exists(_cand) { _exe = _cand; break } } }; _argv := memory.allocator_make_slice(_a, [^]u8, len(_desc.command) + 1); for _arg, _i in _desc.command do _argv[_i] = _cstr(_a, _arg); _argv[len(_desc.command)] = nil; _env_src := _desc.env; if len(_env_src) == 0 { _env_src, _ = os.environ_list(_a) }; _envp := memory.allocator_make_slice(_a, [^]u8, len(_env_src) + 1); for _ev, _i in _env_src do _envp[_i] = _cstr(_a, _ev); _envp[len(_env_src)] = nil; _exe_c := _cstr(_a, _exe); _cwd_c: [^]u8 = len(_desc.working_dir) > 0 ? _cstr(_a, _desc.working_dir) : nil; _pid := linux.process_fork(); if _pid < 0 do return {}, .IO_Error; if _pid == 0 { if _desc.stdin != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdin)), 0) }; if _desc.stdout != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdout)), 1) }; if _desc.stderr != nil { _, _ = linux.dup2(i32(os.fd(_desc.stderr)), 2) }; if _cwd_c != nil && linux.working_directory_set(_cwd_c) != 0 { linux.process_exit(127) }; _ = linux.process_execute(_exe_c, raw_data(_argv), raw_data(_envp)); linux.process_exit(127) }; return os.Process{pid = i32(_pid), handle = rawptr(uintptr(_pid)), running = true}, .None } else { return {}, .Unsupported } })({command = {helper}, stdin = in_r, stdout = out_w, stderr = os.stderr})
+	_ = os.close(in_r)
+	_ = os.close(out_w)
+	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot start %s\n", fmt.value(helper))); return 1 }
+	p := Pipe_Ends{w = in_w, r = out_r}
+	defer {
+		if p.w != nil { _ = os.close(p.w) }
+		_ = os.close(p.r)
+		_, _ = (proc(_p: os.Process, _t: temporal.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(process, -1)
+	}
+
+	id_url := fmt.printf_alloc(context.temp_allocator, "%s/identity", fmt.value(server))
+	api_url := fmt.printf_alloc(context.temp_allocator, "%s/api", fmt.value(server))
+	a, a_ok := ask_json(&p, fmt.printf_alloc(context.temp_allocator, `{"id":1,"op":"hello","protocol":3,"state_dir":"","identity_url":%s,"api_url":%s,"persist":false,"device_name":"wrentool","client_version":"probe"}`, fmt.value(base.json_quote(id_url)), fmt.value(base.json_quote(api_url))))
+	if !answered(a, a_ok, "hello") { return 1 }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "hello: helper %s, protocol %v\n", fmt.value(text(a, "helper_version")), fmt.value("<json.Value>")))
+
+	a, a_ok = ask_json(&p, fmt.printf_alloc(context.temp_allocator, `{"id":2,"op":"login","email":%s,"password":%s}`, fmt.value(base.json_quote(email)), fmt.value(base.json_quote(password))))
+	if !answered(a, a_ok, "login") { return 1 }
+	if result := text(a, "result"); result == "need_two_factor" || result == "need_device_code" {
+		provider := "device"
+		if result == "need_two_factor" {
+			// (an account with the email code only: the server mailed it; else the authenticator's)
+			provider = "authenticator"
+			if list, is_list := (json.object_get(&a, "providers") or_else nil).(json.Array); is_list && list.count == 1 {
+				if only, _ := list.data[0].(json.String); only == "email" { provider = "email" }
+			}
+		}
+		code := tooling.flag(f, "-Code")
+		if code == "" {
+			// (a new-device code is valid for this login only: it is asked now, not in a second run)
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "login: the account asks for a code (%s): ", fmt.value(provider)))
+			line: [64]u8
+			n, _ := os.read(os.stdin, line[:])
+			code = strings.trim_space(string(line[:max(n, 0)]))
+		}
+		if code == "" { _ = os.write_standard_error("login: no code\n"); return 1 }
+		a, a_ok = ask_json(&p, fmt.printf_alloc(context.temp_allocator, `{"id":3,"op":"login","email":%s,"code":%s,"provider":%s}`, fmt.value(base.json_quote(email)), fmt.value(base.json_quote(code)), fmt.value(base.json_quote(provider))))
+		if !answered(a, a_ok, "login (code)") { return 1 }
+	}
+	_ = os.write_standard_output("login: unlocked\n")
+
+	a, a_ok = ask_json(&p, `{"id":4,"op":"sync"}`)
+	if !answered(a, a_ok, "sync") { return 1 }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "sync: %v items\n", fmt.value("<json.Value>")))
+
+	a, a_ok = ask_json(&p, `{"id":5,"op":"lock"}`)
+	_ = answered(a, a_ok, "lock")
+	return 0
+}
+
+@(private = "file")
+read_full_pipe :: proc(f: ^os.File, buf: []u8) -> (total: int, err: os.Error) {
+	for total < len(buf) {
+		n, e := os.read(f, buf[total:])
+		if e != .None { return total, e }
+		if n == 0 { return total, .EOF }
+		total += n
+	}
+	return total, .None
+}
+
+// One request and its answer (the helper answers in order).
+@(private = "file")
+ask_json :: proc(p: ^Pipe_Ends, body_str: string) -> (json.Object, bool) {
+	body := transmute([]u8)body_str
+	n := u32(len(body))
+	head := [4]u8{u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)}
+	if _, e := os.write(p.w, head[:]); e != .None { return {}, false }
+	if _, e := os.write(p.w, body); e != .None { return {}, false }
+	got: [4]u8
+	if c, e := read_full_pipe(p.r, got[:]); e != .None || c != 4 { return {}, false }
+	size := int(u32(got[0]) | u32(got[1]) << 8 | u32(got[2]) << 16 | u32(got[3]) << 24)
+	if size < 1 || size > FRAME_MAX { return {}, false }
+	answer := memory.allocator_make_slice(context.temp_allocator, u8, int(size))
+	if c, e := read_full_pipe(p.r, answer); e != .None || c != size { return {}, false }
+	v, perr := json.parse_value(context.temp_allocator, answer)
+	if perr.kind != .None { return {}, false }
+	o, is_object := v.(json.Object)
+	return o, is_object
+}
+
+@(private = "file")
+answered :: proc(a: json.Object, ok: bool, what: string) -> bool {
+	if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: no answer (the helper stopped?)\n", fmt.value(what))); return false }
+	if okv, _ := (json.object_get(&a, "ok") or_else nil).(json.Boolean); !okv {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s: %s\n", fmt.value(what), fmt.value(text(a, "error")), fmt.value(text(a, "message"))))
+		return false
+	}
+	return true
+}
+
+@(private = "file")
+text :: proc(a: json.Object, key: string) -> string {
+	s, _ := (json.object_get(&a, key) or_else nil).(json.String)
+	return s
+}

@@ -1,0 +1,190 @@
+#module base
+
+// Generational handles: a Handle is handed across a boundary (to a script, a serialized reference, a foreign API) and
+// can never dangle. Removing an object bumps the slot's generation, so an old copy fails to resolve instead of reaching
+// whatever reused the slot.
+//
+//     bits 63..32  generation (never 0)
+//     bits 31..0   slot index
+//
+// Handle 0 is always invalid, which makes a zeroed struct field or an uninitialized global safe.
+
+#import "base:intrinsics"
+#import "std:collections"
+#import "std:memory"
+
+Handle :: distinct u64
+
+NIL_HANDLE :: Handle(0)
+
+handle_index :: #force_inline proc "contextless" (h: Handle) -> u32 { return u32(u64(h)) }
+handle_gen   :: #force_inline proc "contextless" (h: Handle) -> u32 { return u32(u64(h) >> 32) }
+handle_make  :: #force_inline proc "contextless" (index, gen: u32) -> Handle { return Handle(u64(gen) << 32 | u64(index)) }
+
+POOL_CHUNK_SHIFT :: 10
+POOL_CHUNK_SIZE  :: 1 << POOL_CHUNK_SHIFT
+POOL_CHUNK_MASK  :: POOL_CHUNK_SIZE - 1
+
+Slot :: struct($T: typeid) {
+	value:     T,
+	gen:       u32,    // 0 until first use; live slots have gen >= 1; at max(u32) a removal retires the slot
+	live:      bool,
+	next_free: u32,    // index + 1 of the next free slot, 0 = end of list (only meaningful when not live)
+}
+
+// Objects live in fixed-size chunks that never move: a `^T` returned by `pool_get` stays valid until that object
+// is removed, however much the pool grows. Insert and remove are O(1); there is no per-object allocation.
+Pool :: struct($T: typeid) {
+	chunks:    collections.Array(^[POOL_CHUNK_SIZE]Slot(T)),
+	free_head: u32,    // index + 1
+	used:      u32,    // slots ever handed out (high-water mark)
+	count:     int,    // live objects
+}
+
+pool_insert :: proc(p: ^Pool($T), value: T) -> (h: Handle, ptr: ^T) {
+	index: u32
+	if p.free_head != 0 {
+		index = p.free_head - 1
+	} else {
+		index = p.used
+		if int(index >> POOL_CHUNK_SHIFT) == p.chunks.count {
+			collections.array_alloc_append(&p.chunks, memory.allocator_new(context.allocator, [POOL_CHUNK_SIZE]Slot(T)))
+		}
+		p.used += 1
+	}
+	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+	if p.free_head != 0 { p.free_head = slot.next_free }
+	slot.gen += 1
+	slot.live = true
+	slot.value = value
+	slot.next_free = 0
+	p.count += 1
+	return handle_make(index, slot.gen), &slot.value
+}
+
+@(private)
+pool_slot :: proc(p: ^Pool($T), h: Handle) -> ^Slot(T) {
+	index := handle_index(h)
+	if index >= p.used { return nil }
+	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+	if !slot.live || slot.gen != handle_gen(h) { return nil }
+	return slot
+}
+
+// nil when the handle is invalid, stale or was never issued.
+pool_get :: proc(p: ^Pool($T), h: Handle) -> ^T {
+	if slot := pool_slot(p, h); slot != nil { return &slot.value }
+	return nil
+}
+
+pool_valid :: proc(p: ^Pool($T), h: Handle) -> bool { return pool_slot(p, h) != nil }
+
+pool_remove_inner :: proc(p: ^Pool($T), h: Handle) -> (value: T, ok: bool) {
+	slot := pool_slot(p, h)
+	if slot == nil { return {}, false }
+	value = slot.value
+	slot.value = {}
+	slot.live = false
+	p.count -= 1
+	if slot.gen == max(u32) { return value, true }   // its generations are spent: it is never used again, or an old handle would come back
+	slot.next_free = p.free_head
+	p.free_head = handle_index(h) + 1
+	return value, true
+}
+
+#if POISON_MEMORY {
+	// A removed object's slot says so to a ^T kept past it (a Handle fails to resolve by itself).
+	pool_remove :: proc(p: ^Pool($T), h: Handle) -> (value: T, ok: bool) {
+		value, ok = pool_remove_inner(p, h)
+		if ok {
+			index := handle_index(h)
+			poison_fill(&p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK].value, size_of(T))
+		}
+		return
+	}
+} else {
+	pool_remove :: pool_remove_inner
+}
+
+// Handle of the live object at `index` (for iteration), or NIL_HANDLE.
+pool_handle_at :: proc(p: ^Pool($T), index: u32) -> Handle {
+	if index >= p.used { return NIL_HANDLE }
+	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+	if !slot.live { return NIL_HANDLE }
+	return handle_make(index, slot.gen)
+}
+
+// Iterates live objects: `it: u32; for h, v in pool_next(&p, &it) { ... }`. Removing the current object is allowed.
+pool_next :: proc(p: ^Pool($T), it: ^u32) -> (h: Handle, value: ^T, ok: bool) {
+	for it^ < p.used {
+		index := it^
+		it^ += 1
+		slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+		if slot.live { return handle_make(index, slot.gen), &slot.value, true }
+	}
+	return NIL_HANDLE, nil, false
+}
+
+pool_destroy :: proc(p: ^Pool($T)) {
+	for c in collections.array_alloc_slice(&p.chunks) { memory.allocator_free_ptr(context.allocator, c) }
+	collections.array_alloc_destroy(&p.chunks)
+	p^ = {}
+}
+
+////////////////////////////////
+// Tagged pools: handles that say which document they belong to
+//
+// A DOM node and a page's host object are handed to scripts of other same-origin documents (src/page/frames_access.fm),
+// so a handle has to name its document. The generation word is split:
+//
+//     bit  63      OBJECT_TAG of the page's host objects (never part of a pool's generation)
+//     bits 62..48  tag: unique per document (HANDLE_TAG_BITS)
+//     bits 47..32  generation of the slot (HANDLE_GEN_BITS)
+//     bits 31..0   slot index
+//
+// The tag sits in the slot's generation, so `pool_get` compares it with no extra work: a handle of another document
+// fails to resolve instead of reaching the node that happens to be at its index. A generation of 16 bits would wrap on
+// a slot reused 65536 times, and an old handle would then resolve: such a slot is retired instead of reused.
+
+HANDLE_TAG_BITS :: 15
+HANDLE_GEN_BITS :: 16
+HANDLE_TAG_MASK :: u32(1 << HANDLE_TAG_BITS - 1)
+HANDLE_GEN_MASK :: u32(1 << HANDLE_GEN_BITS - 1)
+HANDLE_TAG_SHIFT :: 32 + HANDLE_GEN_BITS
+
+// The tag of a handle (0: an untagged one, or not a handle at all).
+handle_tag :: #force_inline proc "contextless" (h: u64) -> u32 { return u32(h >> HANDLE_TAG_SHIFT) & HANDLE_TAG_MASK }
+
+@(private = "file")
+next_tag: u32
+
+// A tag for a new document (any thread: documents are parsed off the interface thread). It comes round after 32767
+// documents: a handle kept that long could only name a live document of the same tree, same origin, same slot and same
+// generation (the checks of frames_access.fm still apply).
+tag_new :: proc "contextless" () -> u32 {
+	for {
+		t := intrinsics.atomic_add(&next_tag, 1) & HANDLE_TAG_MASK
+		if t != 0 { return t }
+	}
+}
+
+pool_insert_tagged :: proc(p: ^Pool($T), tag: u32, value: T) -> (h: Handle, ptr: ^T) {
+	h, ptr = pool_insert(p, value)
+	index := handle_index(h)
+	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+	if slot.gen >> HANDLE_GEN_BITS != tag {   // a fresh slot; a reused one keeps the tag of its pool
+		slot.gen = tag << HANDLE_GEN_BITS | (slot.gen & HANDLE_GEN_MASK)
+		h = handle_make(index, slot.gen)
+	}
+	return h, ptr
+}
+
+pool_remove_tagged :: proc(p: ^Pool($T), h: Handle) -> (value: T, ok: bool) {
+	value, ok = pool_remove(p, h)
+	if ok && handle_gen(h) & HANDLE_GEN_MASK == HANDLE_GEN_MASK {
+		// its last generation: taken back out of the free list (never reused: pool_insert would carry into the tag)
+		index := handle_index(h)
+		p.free_head = p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK].next_free
+	}
+	return
+}

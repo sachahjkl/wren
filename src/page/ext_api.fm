@@ -1,0 +1,886 @@
+#module page
+
+// The extension APIs of phases 1 and 2 (docs/extensions.md, section 2.2 "Start", "Log in and unlock"). Their
+// description is api/ext_<namespace>.widl: bindgen makes from it the tables (EXT_METHODS, EXT_EVENTS, EXT_LOCALS,
+// EXT_NAMESPACES), the decoders of the arguments and the trampolines to the implementations below
+// (ext_api_generated.odin, on ext_decode.odin). ext_info_json lists what a context may use (its chrome.* is built from
+// that list: an API outside it is `undefined`); ext_dispatch checks the same rule before it runs anything (ext_allowed:
+// the one gate). Arguments arrive as a JSON list, decoded into the method's struct before its implementation runs;
+// answers leave as JSON text ("" : undefined, "!" : an error's message). Phase 2's are in ext_tabs.odin (tabs and
+// windows that change, runtime.getContexts / reload / openOptionsPage, their events), ext_offscreen.odin and
+// ext_idle.odin. Phase 3's: ext_scripting.odin, ext_webnavigation.odin, tabs.sendMessage in ext_tabs.odin; the content
+// scripts themselves in ext_inject.odin and ext_worlds.odin.
+//
+// Not here yet (later phases): webRequest, contextMenus, commands, notifications, dom.openOrClosedShadowRoot,
+// tabs.captureVisibleTab, permissions.request (answers false).
+
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:math"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:extensions"
+#import "wb:host"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "base:target"
+
+Ext_Call :: struct {
+	c:        ^Ext_Context,
+	e:        ^extensions.Extension,
+	reg:      ^extensions.Registry,
+	method:   string,
+	args:     json.Array,   // as they came (the trampoline decodes them for the implementation)
+	to:       Ext_Target,
+	answered: bool,
+}
+
+// The gate (rule 2 of section 3.11), for a method, an event or a member the realm answers: the kind of context may use
+// it, the manifest has what it acts on, and the permission is in the manifest (every required permission is granted at
+// install).
+ext_allowed :: proc(im: ^extensions.Image, kind: Ext_Kind, contexts: Ext_Contexts, permission: string, action: bool) -> bool {
+	if kind not_in contexts { return false }
+	if action && !im.manifest.has_action { return false }
+	if permission != "" && !extensions.manifest_has_permission(&im.manifest, permission) { return false }
+	return true
+}
+
+ext_method_find :: proc(name: string) -> ^Ext_Method {
+	for &m in EXT_METHODS { if m.name == name { return &m } }
+	return nil
+}
+
+// Ext_info's answer: what a context of `kind` of this extension may use, and the constants of its namespaces (temp
+// allocator).
+ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	names := collections.array_alloc_make(context.temp_allocator, string, 64)
+	fmt.printf_builder(&b, `{"id":%s,"kind":%s,"base":%s,"flavour":%s,"lang":%s,"methods":[`, fmt.value(extensions.json_quote(im.id)), fmt.value(extensions.json_quote(EXT_KIND_NAMES[kind])), fmt.value(extensions.json_quote(im.base_url)), fmt.value(extensions.json_quote(extensions.FLAVOUR_NAMES[im.manifest.flavour])), fmt.value(extensions.json_quote(im.language)))
+	first := true
+	for m in EXT_METHODS {
+		if !ext_allowed(im, kind, m.contexts, m.permission, m.action) { continue }
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		strings.allocator_builder_append_string(&b, extensions.json_quote(m.name))
+		collections.array_alloc_append(&names, m.name)
+	}
+	list :: proc(b: ^strings.Allocator_Builder, names: ^collections.Array(string), im: ^extensions.Image, kind: Ext_Kind, members: []Ext_Member) {
+		first := true
+		for m in members {
+			if !ext_allowed(im, kind, m.contexts, m.permission, m.action) { continue }
+			if !first { strings.allocator_builder_append_byte(b, ',') }
+			first = false
+			strings.allocator_builder_append_string(b, extensions.json_quote(m.name))
+			collections.array_alloc_append(names, m.name)
+		}
+	}
+	strings.allocator_builder_append_string(&b, `],"events":[`)
+	list(&b, &names, im, kind, EXT_EVENTS[:])
+	strings.allocator_builder_append_string(&b, `],"local":[`)
+	list(&b, &names, im, kind, EXT_LOCALS[:])
+	// the constants of the namespaces this context has (a namespace exists when one of its members does)
+	strings.allocator_builder_append_string(&b, `],"constants":{`)
+	first = true
+	for ns in EXT_NAMESPACES {
+		prefix := (strings.concatenate(context.temp_allocator, []string{ns.name, "."}) or_else "")
+		has := false
+		for n in collections.array_alloc_slice(&names) { if strings.has_prefix(n, prefix) { has = true; break } }
+		if !has { continue }
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		strings.allocator_builder_append_string(&b, extensions.json_quote(ns.name))
+		strings.allocator_builder_append_byte(&b, ':')
+		strings.allocator_builder_append_string(&b, ns.constants)
+	}
+	strings.allocator_builder_append_string(&b, "}}")
+	return strings.allocator_builder_to_string(&b)
+}
+
+// Runs one call of context `c` (the loop thread). Every call is answered exactly once, now or later (sendMessage).
+ext_dispatch :: proc(c: ^Ext_Context, method, args: string, to: Ext_Target) {
+	reg := ext_registry()
+	e := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext)
+	if e == nil { ext_answer(to, "!the extension does not run"); return }
+	m := ext_method_find(method)
+	if m == nil {
+		// counted once by name (about:extensions lists them: the measure of section 5 "API gaps")
+		if !collections.map_alloc_has(&e.unknown_calls, method) && len(method) <= 128 { collections.map_alloc_set(&e.unknown_calls, strings.clone_or_empty(context.allocator, method), true); extensions.registry_changed(reg) }
+		ext_answer(to, fmt.printf_alloc(context.temp_allocator, "!%s is not supported", fmt.value(method)))
+		return
+	}
+	if !ext_allowed(e.image, c.kind, m.contexts, m.permission, m.action) {
+		ext_answer(to, fmt.printf_alloc(context.temp_allocator, "!%s is not allowed in this context (permission %q)", fmt.value(method), fmt.value(m.permission)))
+		return
+	}
+	if reg.settings.message_max_bytes > 0 && len(args) > reg.settings.message_max_bytes {
+		ext_answer(to, "!the arguments are larger than extensions.message.max_bytes")
+		return
+	}
+	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(args))
+	arr, ok := v.(json.Array)
+	if err.kind != .None || !ok { ext_answer(to, fmt.printf_alloc(context.temp_allocator, "!Error in invocation of %s: the arguments are not a list", fmt.value(method))); return }
+	x := Ext_Call{c = c, e = e, reg = reg, method = method, args = arr, to = to}
+	m.invoke(&x)   // decodes the arguments (an error answers the call), then runs the implementation
+	if !x.answered { ext_ok(&x, "") }
+}
+
+////////////////////////////////
+// Helpers
+
+ext_ok :: proc(x: ^Ext_Call, text: string) {
+	if x.answered { return }
+	x.answered = true
+	ext_answer(x.to, text)
+}
+
+ext_fail :: proc(x: ^Ext_Call, message: string) { ext_ok(x, (strings.concatenate(context.temp_allocator, []string{"!", message}) or_else "")) }
+
+@(private)
+jbool_text :: proc(b: bool) -> string { return b ? "true" : "false" }
+
+////////////////////////////////
+// runtime
+
+ext_runtime_send_message :: proc(x: ^Ext_Call, a: Ext_Runtime_Send_Message_Args) {
+	x.answered = true   // (answered by the receivers, or by ext_send_message when there is none)
+	ext_send_message(x.c, extensions.json_text(a.message), x.to)
+}
+
+ext_runtime_get_platform_info :: proc(x: ^Ext_Call) {
+	os_name := "linux"
+	#if target.OS == .Windows { os_name = "win" }
+	#if target.OS == .Darwin { os_name = "mac" }
+	arch := "x86-64"
+	#if target.ARCH == .arm64 { arch = "arm64" }
+	ext_ok(x, fmt.printf_alloc(context.temp_allocator, `{"os":"%s","arch":"%s","nacl_arch":"%s"}`, fmt.value(os_name), fmt.value(arch), fmt.value(arch)))
+}
+
+// (no page opens when the extension is removed: the URL is not kept)
+ext_runtime_set_uninstall_url :: proc(x: ^Ext_Call, a: Ext_Runtime_Set_Uninstall_Url_Args) { ext_ok(x, "") }
+
+////////////////////////////////
+// storage
+
+@(private)
+ext_area :: proc(x: ^Ext_Call) -> (^extensions.Area, extensions.Area_Kind) {
+	parts := strings.split_alloc(context.temp_allocator, x.method, ".")
+	name := len(parts) > 1 ? parts[1] : ""
+	switch name {
+	case "local":   return &x.e.local, .Local
+	case "sync":    return &x.e.sync, .Sync
+	case "session": return &x.e.session, .Session
+	}
+	return nil, .Managed
+}
+
+// The keys an argument names: absent: all (all = true); a string; a list of strings; an object (its keys, with
+// defaults).
+@(private)
+ext_keys_of :: proc(k: Ext_Storage_Keys) -> (keys: []string, defaults: json.Object, all: bool) {
+	switch v in k {
+	case nil: return nil, nil, true
+	case string:
+		out := memory.allocator_make_slice(context.temp_allocator, string, 1)
+		out[0] = v
+		return out, nil, false
+	case []string: return v, nil, false
+	case json.Object:
+		out := collections.array_alloc_make(context.temp_allocator, string, v.count)
+		for _me0 in v.entries { if _me0.state != .Occupied do continue; key := _me0.key; collections.array_alloc_append(&out, key) }
+		return collections.array_alloc_slice(&out), v, false
+	}
+	return nil, nil, true
+}
+
+ext_storage_get :: proc(x: ^Ext_Call, a: Ext_Storage_Get_Args) {
+	area, _ := ext_area(x)
+	if area == nil { ext_ok(x, "{}"); return }   // managed: empty (no policy sets it)
+	keys, defaults, all := ext_keys_of(a.keys)
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '{')
+	first := true
+	item :: proc(b: ^strings.Allocator_Builder, first: ^bool, k, v: string) {
+		if !first^ { strings.allocator_builder_append_byte(b, ',') }
+		first^ = false
+		strings.allocator_builder_append_string(b, extensions.json_quote(k))
+		strings.allocator_builder_append_byte(b, ':')
+		strings.allocator_builder_append_string(b, v)
+	}
+	if all {
+		for _me in area.items.entries { if _me.state != .Occupied do continue; item(&b, &first, _me.key, _me.value) }
+	} else {
+		for k in keys {
+			if v, has := collections.map_alloc_get(&area.items, k); has {
+				item(&b, &first, k, v)
+			} else if (defaults.entries != nil) {
+				item(&b, &first, k, extensions.json_text((json.object_get(&defaults, k) or_else nil)))
+			}
+		}
+	}
+	strings.allocator_builder_append_byte(&b, '}')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+// storage.onChanged and storage.<area>.onChanged for `changes` (none: no event), then the area is saved.
+@(private)
+ext_storage_changed :: proc(x: ^Ext_Call, kind: extensions.Area_Kind, changes: []extensions.Area_Change) {
+	if len(changes) == 0 { return }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '{')
+	for ch, i in changes {
+		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
+		strings.allocator_builder_append_string(&b, extensions.json_quote(ch.key))
+		strings.allocator_builder_append_string(&b, ":{")
+		if ch.had { strings.allocator_builder_append_string(&b, `"oldValue":`); strings.allocator_builder_append_string(&b, ch.old) }
+		if ch.has { if ch.had { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, `"newValue":`); strings.allocator_builder_append_string(&b, ch.new) }
+		strings.allocator_builder_append_byte(&b, '}')
+	}
+	strings.allocator_builder_append_byte(&b, '}')
+	changes_json := strings.allocator_builder_to_string(&b)
+	area := extensions.AREA_NAMES[kind]
+	ext_emit(x.e.id, "storage.onChanged", fmt.printf_alloc(context.temp_allocator, "[%s,%s]", fmt.value(changes_json), fmt.value(extensions.json_quote(area))))
+	ext_emit(x.e.id, fmt.printf_alloc(context.temp_allocator, "storage.%s.onChanged", fmt.value(area)), fmt.printf_alloc(context.temp_allocator, "[%s]", fmt.value(changes_json)))
+	if kind != .Session { ext_storage_save_soon() }
+}
+
+// How long after a change the areas are written: a burst of writes makes one text per area, not one per write (the
+// text is the whole area: made on the loop thread, it is made at most this often).
+EXT_STORAGE_SAVE_DELAY_MS :: 500
+
+@(private)
+ext_storage_save_soon :: proc() {
+	r := ext_router()
+	loop := r.loop != nil ? r.loop : the_pages.sw_registry.loop
+	if loop == nil { ext_storage_save_all(); return }
+	r.loop = loop
+	if r.save_timer != base.NIL_HANDLE { return }
+	r.save_timer = host.set_timer(loop, EXT_STORAGE_SAVE_DELAY_MS, 0, proc(_: rawptr) {
+		ext_router().save_timer = base.NIL_HANDLE
+		ext_storage_save_all()
+	}, nil)
+}
+
+// Every area that changed goes to the shell's writer (off the loop thread).
+ext_storage_save_all :: proc() {
+	reg := ext_registry()
+	for e in collections.array_alloc_slice(&reg.list) { extensions.registry_save_areas(reg, e) }
+}
+
+ext_storage_set :: proc(x: ^Ext_Call, a: Ext_Storage_Set_Args) {
+	area, kind := ext_area(x)
+	if area == nil { ext_fail(x, "storage.managed is read-only"); return }
+	keys := collections.array_alloc_make(context.temp_allocator, string, a.items.count)
+	values := collections.array_alloc_make(context.temp_allocator, string, a.items.count)
+	for _me0 in a.items.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
+		collections.array_alloc_append(&keys, k)
+		collections.array_alloc_append(&values, extensions.json_text(v))
+	}
+	changes, err := extensions.area_set(area, collections.array_alloc_slice(&keys), collections.array_alloc_slice(&values))
+	if err != .None { ext_fail(x, extensions.area_error_text(err)); return }
+	ext_storage_changed(x, kind, changes)
+	ext_ok(x, "")
+}
+
+ext_storage_remove :: proc(x: ^Ext_Call, a: Ext_Storage_Remove_Args) {
+	area, kind := ext_area(x)
+	if area == nil { ext_fail(x, "storage.managed is read-only"); return }
+	keys, _, all := ext_keys_of(a.keys)
+	if all { ext_fail(x, "Error in invocation of storage.remove: keys must be a string or a list of strings"); return }
+	ext_storage_changed(x, kind, extensions.area_remove(area, keys))
+	ext_ok(x, "")
+}
+
+ext_storage_clear :: proc(x: ^Ext_Call) {
+	area, kind := ext_area(x)
+	if area == nil { ext_fail(x, "storage.managed is read-only"); return }
+	ext_storage_changed(x, kind, extensions.area_clear(area))
+	ext_ok(x, "")
+}
+
+ext_storage_bytes :: proc(x: ^Ext_Call, a: Ext_Storage_Bytes_Args) {
+	area, _ := ext_area(x)
+	if area == nil { ext_ok(x, "0"); return }
+	keys, _, all := ext_keys_of(a.keys)
+	ext_ok(x, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(extensions.area_bytes_of(area, all ? nil : keys))))
+}
+
+// (content scripts keep no access to storage.session whatever the level: the gate's rule)
+ext_storage_session_set_access_level :: proc(x: ^Ext_Call, a: Ext_Storage_Session_Set_Access_Level_Args) { ext_ok(x, "") }
+
+ext_storage_keys :: proc(x: ^Ext_Call) {
+	a, _ := ext_area(x)
+	if a == nil { ext_ok(x, "[]"); return }
+	keys := collections.array_alloc_make(context.temp_allocator, string, len(a.items))
+	for _me in a.items.entries { if _me.state != .Occupied do continue; collections.array_alloc_append(&keys, _me.key) }
+	slice.sort(collections.array_alloc_slice(&keys))
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	for k, i in collections.array_alloc_slice(&keys) { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_quote(k)) }
+	strings.allocator_builder_append_byte(&b, ']')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+////////////////////////////////
+// tabs and windows (the shell describes them: Ext_Embedder)
+
+@(private)
+ext_tabs_list :: proc() -> []Ext_Tab_Info {
+	out := collections.array_alloc_make(context.temp_allocator, Ext_Tab_Info, 16)
+	if em := &ext_router().embedder; em.tabs != nil { em.tabs(em.user, &out) }
+	return collections.array_alloc_slice(&out)
+}
+
+@(private)
+ext_windows_list :: proc() -> []Ext_Window_Info {
+	out := collections.array_alloc_make(context.temp_allocator, Ext_Window_Info, 4)
+	if em := &ext_router().embedder; em.windows != nil { em.windows(em.user, &out) }
+	return collections.array_alloc_slice(&out)
+}
+
+// The window a context calls "current": its tab's, else the focused one.
+@(private)
+ext_current_window :: proc(x: ^Ext_Call) -> i64 {
+	if x.c.page != 0 { for t in ext_tabs_list() { if t.page == x.c.page { return t.window } } }
+	if em := &ext_router().embedder; em.focused_window != nil { return em.focused_window(em.user) }
+	return -1
+}
+
+// Whether the extension may see a tab's URL and title: the tabs permission, a host grant for its URL, or its own page.
+@(private)
+ext_may_see :: proc(x: ^Ext_Call, href: string) -> bool { return ext_may_see_of(x.reg, x.e, href) }
+
+// (the same for an event, which has no call: ext_tabs.odin)
+ext_may_see_of :: proc(reg: ^extensions.Registry, e: ^extensions.Extension, href: string) -> bool {
+	if extensions.manifest_has_permission(&e.image.manifest, "tabs") { return true }
+	if strings.has_prefix(href, e.image.base_url) { return true }
+	return extensions.extension_host_allowed(reg, e, href)
+}
+
+@(private)
+ext_tab_json :: proc(b: ^strings.Allocator_Builder, x: ^Ext_Call, t: Ext_Tab_Info) { ext_tab_json_of(b, x.reg, x.e, t) }
+
+ext_tab_json_of :: proc(b: ^strings.Allocator_Builder, reg: ^extensions.Registry, e: ^extensions.Extension, t: Ext_Tab_Info) {
+	fmt.printf_builder(b, `{"id":%d,"index":%d,"windowId":%d,"active":%s,"highlighted":%s,"selected":%s,"pinned":%s,"incognito":false,"discarded":false,"autoDiscardable":true,"frozen":false,"groupId":-1,"audible":false,"mutedInfo":{"muted":false},"status":"%s"`, fmt.value(t.id), fmt.value(t.index), fmt.value(t.window), fmt.value(jbool_text(t.active)), fmt.value(jbool_text(t.active)), fmt.value(jbool_text(t.active)), fmt.value(jbool_text(t.pinned)), fmt.value(t.loading ? "loading" : "complete"))
+	if ext_may_see_of(reg, e, t.url) {
+		fmt.printf_builder(b, `,"url":%s,"title":%s`, fmt.value(extensions.json_quote(t.url)), fmt.value(extensions.json_quote(t.title)))
+	}
+	strings.allocator_builder_append_byte(b, '}')
+}
+
+ext_tabs_query :: proc(x: ^Ext_Call, a: Ext_Tabs_Query_Args) {
+	q, _ := a.query_info.?
+	want_window := i64(-1)
+	if v, ok := q.current_window.?; ok && v { want_window = ext_current_window(x) }
+	if v, ok := q.last_focused_window.?; ok && v {
+		if em := &ext_router().embedder; em.focused_window != nil { want_window = em.focused_window(em.user) }
+	}
+	if n, ok := q.window_id.?; ok { want_window = n == -2 ? ext_current_window(x) : n }
+	patterns := collections.array_alloc_make(context.temp_allocator, extensions.Pattern, 4)
+	has_url := false
+	switch u in q.url {
+	case nil:
+	case string:
+		has_url = true
+		if p, ok := extensions.pattern_parse(u); ok { collections.array_alloc_append(&patterns, p) }
+	case []string:
+		has_url = true
+		for s in u { if p, ok := extensions.pattern_parse(s); ok { collections.array_alloc_append(&patterns, p) } }
+	}
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	first := true
+	for t in ext_tabs_list() {
+		if v, ok := q.active.?; ok && v != t.active { continue }
+		if v, ok := q.highlighted.?; ok && v != t.active { continue }
+		if v, ok := q.pinned.?; ok && v != t.pinned { continue }
+		if s, ok := q.status.?; ok && s != (t.loading ? "loading" : "complete") { continue }
+		if n, ok := q.index.?; ok && n != t.index { continue }
+		if want_window >= 0 && t.window != want_window { continue }
+		if has_url && (!ext_may_see(x, t.url) || !extensions.patterns_match_href(collections.array_alloc_slice(&patterns), t.url)) { continue }
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		ext_tab_json(&b, x, t)
+	}
+	strings.allocator_builder_append_byte(&b, ']')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+ext_tabs_get :: proc(x: ^Ext_Call, a: Ext_Tabs_Get_Args) {
+	for t in ext_tabs_list() {
+		if t.id != a.tab_id { continue }
+		b := strings.allocator_builder_make(context.temp_allocator)
+		ext_tab_json(&b, x, t)
+		ext_ok(x, strings.allocator_builder_to_string(&b))
+		return
+	}
+	ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(a.tab_id)))
+}
+
+// The tab of the calling page (undefined for a popup or the background, as in Chrome).
+ext_tabs_get_current :: proc(x: ^Ext_Call) {
+	if x.c.kind != .Tab { ext_ok(x, ""); return }
+	for t in ext_tabs_list() {
+		if t.page != x.c.page { continue }
+		b := strings.allocator_builder_make(context.temp_allocator)
+		ext_tab_json(&b, x, t)
+		ext_ok(x, strings.allocator_builder_to_string(&b))
+		return
+	}
+	ext_ok(x, "")
+}
+
+@(private)
+ext_window_json :: proc(b: ^strings.Allocator_Builder, x: ^Ext_Call, w: Ext_Window_Info, populate: bool) { ext_window_json_of(b, x.reg, x.e, w, populate) }
+
+ext_window_json_of :: proc(b: ^strings.Allocator_Builder, reg: ^extensions.Registry, e: ^extensions.Extension, w: Ext_Window_Info, populate: bool) {
+	fmt.printf_builder(b, `{"id":%d,"focused":%s,"top":%d,"left":%d,"width":%d,"height":%d,"incognito":false,"type":"%s","state":%s,"alwaysOnTop":false`, fmt.value(w.id), fmt.value(jbool_text(w.focused)), fmt.value(w.top), fmt.value(w.left), fmt.value(w.width), fmt.value(w.height), fmt.value(w.popup ? "popup" : "normal"), fmt.value(extensions.json_quote(w.state != "" ? w.state : "normal")))
+	if populate {
+		strings.allocator_builder_append_string(b, `,"tabs":[`)
+		first := true
+		for t in ext_tabs_list() {
+			if t.window != w.id { continue }
+			if !first { strings.allocator_builder_append_byte(b, ',') }
+			first = false
+			ext_tab_json_of(b, reg, e, t)
+		}
+		strings.allocator_builder_append_byte(b, ']')
+	}
+	strings.allocator_builder_append_byte(b, '}')
+}
+
+@(private)
+ext_window_answer :: proc(x: ^Ext_Call, id: i64, populate: bool) {
+	for w in ext_windows_list() {
+		if w.id != id { continue }
+		b := strings.allocator_builder_make(context.temp_allocator)
+		ext_window_json(&b, x, w, populate)
+		ext_ok(x, strings.allocator_builder_to_string(&b))
+		return
+	}
+	ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No window with id: %d.", fmt.value(id)))
+}
+
+@(private)
+ext_populate :: proc(options: Maybe(Ext_Windows_Query_Options)) -> bool {
+	o, _ := options.?
+	p, _ := o.populate.?
+	return p
+}
+
+ext_windows_get_current :: proc(x: ^Ext_Call, a: Ext_Windows_Get_Current_Args) {
+	ext_window_answer(x, ext_current_window(x), ext_populate(a.query_options))
+}
+
+ext_windows_get_last_focused :: proc(x: ^Ext_Call, a: Ext_Windows_Get_Last_Focused_Args) {
+	id := ext_current_window(x)
+	if em := &ext_router().embedder; em.focused_window != nil { id = em.focused_window(em.user) }
+	ext_window_answer(x, id, ext_populate(a.query_options))
+}
+
+ext_windows_get :: proc(x: ^Ext_Call, a: Ext_Windows_Get_Args) {
+	id := a.window_id
+	if id == -2 { id = ext_current_window(x) }
+	ext_window_answer(x, id, ext_populate(a.query_options))
+}
+
+ext_windows_get_all :: proc(x: ^Ext_Call, a: Ext_Windows_Get_All_Args) {
+	populate := ext_populate(a.query_options)
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	for w, i in ext_windows_list() {
+		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
+		ext_window_json(&b, x, w, populate)
+	}
+	strings.allocator_builder_append_byte(&b, ']')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+////////////////////////////////
+// action (the toolbar button: src/browser/ext_toolbar.odin draws what is set here)
+
+@(private)
+ext_action_changed :: proc(x: ^Ext_Call) {
+	extensions.registry_changed(x.reg)
+	if em := &ext_router().embedder; em.changed != nil { em.changed(em.user, x.e.id) }
+}
+
+@(private)
+ext_set_text :: proc(slot: ^string, v: string) { memory.allocator_free_string(context.allocator, slot^); slot^ = strings.clone_or_empty(context.allocator, v) }
+
+@(private)
+ext_set_maybe :: proc(slot: ^Maybe(string), v: string) {
+	if s, ok := slot.?; ok { memory.allocator_free_string(context.allocator, s) }
+	slot^ = strings.clone_or_empty(context.allocator, v)
+}
+
+// "#rrggbb", "#rgb", "rgb(...)" names are not parsed here: a colour list [r, g, b, a] or a hex text.
+@(private)
+ext_color_of :: proc(c: Ext_Action_Color_Array) -> ([4]u8, bool) {
+	switch v in c {
+	case nil:
+	case []i64:
+		if len(v) < 3 { return {}, false }
+		out := [4]u8{0, 0, 0, 255}
+		for i in 0 ..< min(len(v), 4) { out[i] = u8(clamp(v[i], 0, 255)) }
+		return out, true
+	case string:
+		s := strings.trim_prefix(v, "#")
+		hex :: proc(ch: u8) -> (u8, bool) {
+			switch ch {
+			case '0' ..= '9': return ch - '0', true
+			case 'a' ..= 'f': return ch - 'a' + 10, true
+			case 'A' ..= 'F': return ch - 'A' + 10, true
+			}
+			return 0, false
+		}
+		if len(s) == 6 || len(s) == 3 {
+			out := [4]u8{0, 0, 0, 255}
+			for i in 0 ..< 3 {
+				hi, lo: u8
+				ok1, ok2: bool
+				if len(s) == 6 { hi, ok1 = hex(s[2 * i]); lo, ok2 = hex(s[2 * i + 1]) } else { hi, ok1 = hex(s[i]); lo, ok2 = hi, ok1 }
+				if !ok1 || !ok2 { return {}, false }
+				out[i] = hi * 16 + lo
+			}
+			return out, true
+		}
+	}
+	return {}, false
+}
+
+// The state of tab `tab` that a setter writes (made when absent); nil: no tab named (the default of every tab).
+@(private)
+ext_action_slot :: proc(x: ^Ext_Call, tab: Maybe(i64)) -> ^extensions.Action_Tab {
+	id, ok := tab.?
+	if !ok || id < 0 { return nil }
+	a := &x.e.action
+	if !collections.map_alloc_has(&a.tabs, u64(id)) { collections.map_alloc_set(&a.tabs, u64(id), extensions.Action_Tab{}) }
+	slot, _ := collections.map_alloc_get_ptr(&a.tabs, u64(id))
+	return slot
+}
+
+// The state of the tab a getter names (nil: none, or nothing set for it).
+@(private)
+ext_action_find :: proc(x: ^Ext_Call, details: Maybe(Ext_Action_Tab_Details)) -> ^extensions.Action_Tab {
+	d, _ := details.?
+	id, ok := d.tab_id.?
+	if !ok { return nil }
+	slot, found := collections.map_alloc_get_ptr(&x.e.action.tabs, u64(id))
+	return found ? slot : nil
+}
+
+ext_action_set_title :: proc(x: ^Ext_Call, a: Ext_Action_Set_Title_Args) {
+	if per := ext_action_slot(x, a.details.tab_id); per != nil { ext_set_maybe(&per.title, a.details.title) } else { ext_set_text(&x.e.action.title, a.details.title) }
+	ext_action_changed(x)
+}
+
+ext_action_set_popup :: proc(x: ^Ext_Call, a: Ext_Action_Set_Popup_Args) {
+	p := a.details.popup
+	rel := ""
+	if p != "" {
+		if strings.has_prefix(p, x.e.image.base_url) { p = p[len(x.e.image.base_url):] }
+		n, nok := extensions.package_path_normalize(p, context.temp_allocator)
+		if !nok || !extensions.image_has_file(x.e.image, n) { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "the popup %q is not a file of the extension", fmt.value(p))); return }
+		rel = n
+	}
+	if per := ext_action_slot(x, a.details.tab_id); per != nil { ext_set_maybe(&per.popup, rel) } else { ext_set_text(&x.e.action.popup, rel) }
+	ext_action_changed(x)
+}
+
+ext_action_set_badge_text :: proc(x: ^Ext_Call, a: Ext_Action_Set_Badge_Text_Args) {
+	t := a.details.text.? or_else ""
+	if len(t) > 64 { t = t[:64] }   // (the button shows 4 characters; a longer text is cut here, not kept)
+	if per := ext_action_slot(x, a.details.tab_id); per != nil { ext_set_maybe(&per.badge, t) } else { ext_set_text(&x.e.action.badge, t) }
+	ext_action_changed(x)
+}
+
+ext_action_set_badge_background_color :: proc(x: ^Ext_Call, a: Ext_Action_Set_Badge_Background_Color_Args) {
+	col, ok := ext_color_of(a.details.color)
+	if !ok { ext_fail(x, "action.setBadgeBackgroundColor: color must be a list [r, g, b, a] or a #rrggbb text"); return }
+	if per := ext_action_slot(x, a.details.tab_id); per != nil { per.badge_color = col } else { x.e.action.badge_color = col }
+	ext_action_changed(x)
+}
+
+// (the text keeps its colour: the toolbar draws it in one colour)
+ext_action_set_badge_text_color :: proc(x: ^Ext_Call, a: Ext_Action_Set_Badge_Text_Color_Args) { ext_ok(x, "") }
+
+ext_action_set_icon :: proc(x: ^Ext_Call, a: Ext_Action_Set_Icon_Args) {
+	path := ""
+	switch p in a.details.path {
+	case nil:
+	case string: path = p
+	case json.Object:
+		best := 0
+		for _me0 in p.entries { if _me0.state != .Occupied do continue; size := _me0.key; v := _me0.value;
+			s, sok := v.(json.String)
+			n := 0
+			for ch in transmute([]byte)size { if ch >= '0' && ch <= '9' { n = n * 10 + int(ch - '0') } }
+			if sok && (path == "" || (n >= 16 && n <= 32 && n > best)) { path, best = s, n }
+		}
+	}
+	per := ext_action_slot(x, a.details.tab_id)
+	if path != "" {
+		n, nok := extensions.package_path_normalize(path, context.temp_allocator)
+		if !nok || !extensions.image_has_file(x.e.image, n) { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "the icon %q is not a file of the extension", fmt.value(path))); return }
+		if per != nil { ext_set_maybe(&per.icon, n) } else { ext_set_text(&x.e.action.icon, n) }
+	}
+	// (imageData: an icon drawn by the extension; shown when the toolbar can show pixels it is given)
+	ext_action_changed(x)
+}
+
+@(private)
+ext_action_switch :: proc(x: ^Ext_Call, tab: Maybe(i64), on: bool) {
+	if _, per_tab := tab.?; per_tab { return }   // per tab: the button stays as it is for now
+	if x.e.action.enabled != on { x.e.action.enabled = on; ext_action_changed(x) }
+}
+
+ext_action_enable :: proc(x: ^Ext_Call, a: Ext_Action_Enable_Args) { ext_action_switch(x, a.tab_id, true) }
+
+ext_action_disable :: proc(x: ^Ext_Call, a: Ext_Action_Disable_Args) { ext_action_switch(x, a.tab_id, false) }
+
+ext_action_is_enabled :: proc(x: ^Ext_Call, a: Ext_Action_Is_Enabled_Args) { ext_ok(x, jbool_text(x.e.action.enabled)) }
+
+ext_action_get_user_settings :: proc(x: ^Ext_Call) { ext_ok(x, `{"isOnToolbar":true}`) }
+
+ext_action_get_title :: proc(x: ^Ext_Call, a: Ext_Action_Get_Title_Args) {
+	t := x.e.action.title
+	if per := ext_action_find(x, a.details); per != nil { if s, ok := per.title.?; ok { t = s } }
+	ext_ok(x, extensions.json_quote(t))
+}
+
+ext_action_get_popup :: proc(x: ^Ext_Call, a: Ext_Action_Get_Popup_Args) {
+	p := x.e.action.popup
+	if per := ext_action_find(x, a.details); per != nil { if s, ok := per.popup.?; ok { p = s } }
+	ext_ok(x, extensions.json_quote(p != "" ? extensions.image_url(x.e.image, p) : ""))
+}
+
+ext_action_get_badge_text :: proc(x: ^Ext_Call, a: Ext_Action_Get_Badge_Text_Args) {
+	t := x.e.action.badge
+	if per := ext_action_find(x, a.details); per != nil { if s, ok := per.badge.?; ok { t = s } }
+	ext_ok(x, extensions.json_quote(t))
+}
+
+ext_action_get_badge_background_color :: proc(x: ^Ext_Call, a: Ext_Action_Get_Badge_Background_Color_Args) {
+	c := x.e.action.badge_color
+	if per := ext_action_find(x, a.details); per != nil { if s, ok := per.badge_color.?; ok { c = s } }
+	ext_ok(x, fmt.printf_alloc(context.temp_allocator, "[%d,%d,%d,%d]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3])))
+}
+
+// What the toolbar shows for `tab` (temp strings): its title, popup (a package path), badge and colour, icon path.
+ext_action_view :: proc(e: ^extensions.Extension, tab: u64) -> (title, popup, badge: string, color: [4]u8, icon: string) {
+	a := &e.action
+	title, popup, badge, color, icon = a.title, a.popup, a.badge, a.badge_color, a.icon
+	if per, ok := collections.map_alloc_get_ptr(&a.tabs, tab); ok {
+		if s, has := per.title.?; has { title = s }
+		if s, has := per.popup.?; has { popup = s }
+		if s, has := per.badge.?; has { badge = s }
+		if c, has := per.badge_color.?; has { color = c }
+		if s, has := per.icon.?; has { icon = s }
+	}
+	if icon == "" && e.image != nil {
+		icons := e.image.manifest.action.icons
+		if len(icons) == 0 { icons = e.image.manifest.icons }
+		for ic in icons { icon = ic.path; if ic.size >= 16 { break } }
+	}
+	return
+}
+
+// A tab closed: its per-tab action state goes (the shell calls it for each extension).
+ext_action_tab_closed :: proc(tab: u64) {
+	for e in collections.array_alloc_slice(&ext_registry().list) {
+		if per, ok := collections.map_alloc_get_ptr(&e.action.tabs, tab); ok {
+			extensions.action_tab_destroy(per)
+			collections.map_alloc_delete_key(&e.action.tabs, tab)
+		}
+	}
+}
+
+////////////////////////////////
+// alarms
+
+@(private)
+ext_now_ms :: proc() -> f64 { return f64((time.now())._nsec) / 1e6 }
+
+@(private)
+ext_alarm_json :: proc(b: ^strings.Allocator_Builder, al: extensions.Alarm) {
+	fmt.printf_builder(b, `{"name":%s,"scheduledTime":%.0f`, fmt.value(extensions.json_quote(al.name)), fmt.value(al.when_ms))
+	if al.period_ms > 0 { fmt.printf_builder(b, `,"periodInMinutes":%v`, fmt.value(al.period_ms / 60000)) }
+	strings.allocator_builder_append_byte(b, '}')
+}
+
+ext_alarms_create :: proc(x: ^Ext_Call, a: Ext_Alarms_Create_Args) {
+	name := a.name.? or_else ""
+	info, _ := a.alarm_info.?
+	min_ms := f64(x.reg.settings.alarms_min_period_ms)
+	now := ext_now_ms()
+	period, delay := 0.0, -1.0
+	if p, ok := info.period_in_minutes.?; ok { period = max(p * 60000, min_ms) }
+	when_ms := -1.0
+	if w, ok := info.when_.?; ok { when_ms = w }
+	if d, ok := info.delay_in_minutes.?; ok { delay = max(d * 60000, min_ms) }
+	switch {
+	case when_ms >= 0:
+	case delay >= 0: when_ms = now + delay
+	case period > 0: when_ms = now + period
+	case: when_ms = now + min_ms
+	}
+	if math.is_nan(when_ms) { ext_fail(x, "alarms.create: invalid time"); return }
+	// the same name replaces the alarm before it
+	for al, i in collections.array_alloc_slice(&x.e.alarms) { if al.name == name { memory.allocator_free_string(context.allocator, al.name); collections.array_alloc_ordered_remove(&x.e.alarms, i); break } }
+	if x.reg.settings.alarms_max > 0 && len(x.e.alarms) >= x.reg.settings.alarms_max { ext_fail(x, "too many alarms (extensions.alarms.max_per_extension)"); return }
+	collections.array_alloc_append(&x.e.alarms, extensions.Alarm{name = strings.clone_or_empty(context.allocator, name), when_ms = when_ms, period_ms = period})
+	ext_alarms_schedule()
+	ext_ok(x, "")
+}
+
+ext_alarms_get :: proc(x: ^Ext_Call, a: Ext_Alarms_Get_Args) {
+	name := a.name.? or_else ""
+	for al in collections.array_alloc_slice(&x.e.alarms) {
+		if al.name != name { continue }
+		b := strings.allocator_builder_make(context.temp_allocator)
+		ext_alarm_json(&b, al)
+		ext_ok(x, strings.allocator_builder_to_string(&b))
+		return
+	}
+	ext_ok(x, "")
+}
+
+ext_alarms_get_all :: proc(x: ^Ext_Call) {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	for al, i in collections.array_alloc_slice(&x.e.alarms) { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; ext_alarm_json(&b, al) }
+	strings.allocator_builder_append_byte(&b, ']')
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+ext_alarms_clear :: proc(x: ^Ext_Call, a: Ext_Alarms_Clear_Args) {
+	name := a.name.? or_else ""
+	cleared := false
+	for al, i in collections.array_alloc_slice(&x.e.alarms) { if al.name == name { memory.allocator_free_string(context.allocator, al.name); collections.array_alloc_ordered_remove(&x.e.alarms, i); cleared = true; break } }
+	ext_alarms_schedule()
+	ext_ok(x, jbool_text(cleared))
+}
+
+ext_alarms_clear_all :: proc(x: ^Ext_Call) {
+	cleared := len(x.e.alarms) > 0
+	for al in collections.array_alloc_slice(&x.e.alarms) { memory.allocator_free_string(context.allocator, al.name) }
+	collections.array_alloc_clear(&x.e.alarms)
+	ext_alarms_schedule()
+	ext_ok(x, jbool_text(cleared))
+}
+
+// One timer for the soonest alarm of every extension (set again after each change and each firing).
+ext_alarms_schedule :: proc() {
+	r := ext_router()
+	loop := r.loop != nil ? r.loop : the_pages.sw_registry.loop
+	if loop == nil { return }
+	r.loop = loop
+	if r.alarm_timer != base.NIL_HANDLE { host.clear_timer(loop, r.alarm_timer); r.alarm_timer = base.NIL_HANDLE }
+	soonest := math.F64_MAX
+	for e in collections.array_alloc_slice(&ext_registry().list) {
+		if !e.enabled { continue }
+		for al in collections.array_alloc_slice(&e.alarms) { soonest = min(soonest, al.when_ms) }
+	}
+	if soonest == math.F64_MAX { return }
+	delay := max(soonest - ext_now_ms(), 0)
+	r.alarm_timer = host.set_timer(loop, delay, 0, proc(_: rawptr) {
+		ext_router().alarm_timer = base.NIL_HANDLE
+		ext_alarms_fire()
+	}, nil)
+}
+
+@(private)
+ext_alarms_fire :: proc() {
+	now := ext_now_ms()
+	for e in collections.array_alloc_slice(&ext_registry().list) {
+		if !e.enabled || e.image == nil || !e.image.ok { continue }
+		i := 0
+		for i < len(e.alarms) {
+			al := &e.alarms.data[i]
+			if al.when_ms > now + 1 { i += 1; continue }
+			b := strings.allocator_builder_make(context.temp_allocator)
+			strings.allocator_builder_append_byte(&b, '[')
+			ext_alarm_json(&b, al^)
+			strings.allocator_builder_append_byte(&b, ']')
+			ext_emit(e.id, "alarms.onAlarm", strings.allocator_builder_to_string(&b))
+			if al.period_ms > 0 {
+				for al.when_ms <= now { al.when_ms += al.period_ms }
+				i += 1
+			} else {
+				memory.allocator_free_string(context.allocator, al.name)
+				collections.array_alloc_ordered_remove(&e.alarms, i)
+			}
+		}
+	}
+	ext_alarms_schedule()
+}
+
+////////////////////////////////
+// permissions and management
+
+// Whether a granted pattern covers the asked one: <all_urls>, the same text, or a wider scheme, host and path.
+@(private)
+ext_pattern_covers :: proc(g, p: extensions.Pattern) -> bool {
+	if g.all_urls { return true }
+	if g.source == p.source { return true }
+	if p.all_urls { return false }
+	if g.scheme != "*" && g.scheme != p.scheme { return false }
+	if g.scheme == "*" && p.scheme != "*" && p.scheme != "http" && p.scheme != "https" { return false }
+	switch {
+	case g.any_host:
+	case p.any_host: return false
+	case g.subdomains:
+		if !(p.host == g.host || strings.has_suffix(p.host, (strings.concatenate(context.temp_allocator, []string{".", g.host}) or_else ""))) { return false }
+	case:
+		if p.subdomains || p.host != g.host { return false }
+	}
+	return extensions.glob_match(g.path, p.path)
+}
+
+ext_permissions_get_all :: proc(x: ^Ext_Call) {
+	m := &x.e.image.manifest
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&b, `{"permissions":[`)
+	for p, i in m.permissions { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_quote(p)) }
+	strings.allocator_builder_append_string(&b, `],"origins":[`)
+	for g, i in collections.array_alloc_slice(&x.e.granted) { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_quote(g)) }
+	strings.allocator_builder_append_string(&b, "]}")
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}
+
+ext_permissions_contains :: proc(x: ^Ext_Call, a: Ext_Permissions_Contains_Args) {
+	m := &x.e.image.manifest
+	d, _ := a.permissions.?
+	if perms, ok := d.permissions.?; ok {
+		for s in perms { if !extensions.manifest_has_permission(m, s) { ext_ok(x, "false"); return } }
+	}
+	if origins, ok := d.origins.?; ok {
+		for s in origins {
+			p, pok := extensions.pattern_parse(s)
+			if !pok { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Invalid url pattern '%s'", fmt.value(s))); return }
+			covered := false
+			for g in collections.array_alloc_slice(&x.e.grants) { if ext_pattern_covers(g, p) { covered = true; break } }
+			if !covered { ext_ok(x, "false"); return }
+		}
+	}
+	ext_ok(x, "true")
+}
+
+// (optional permissions and their prompt come with phase 6: nothing is added or taken away)
+ext_permissions_request :: proc(x: ^Ext_Call, a: Ext_Permissions_Request_Args) { ext_ok(x, "false") }
+
+ext_permissions_remove :: proc(x: ^Ext_Call, a: Ext_Permissions_Remove_Args) { ext_ok(x, "false") }
+
+ext_management_get_self :: proc(x: ^Ext_Call) {
+	m := &x.e.image.manifest
+	b := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&b, `{"id":%s,"name":%s,"shortName":%s,"description":%s,"version":%s,"versionName":%s,"mayDisable":true,"enabled":%s,"installType":"development","type":"extension","offlineEnabled":false,"homepageUrl":%s,"optionsUrl":%s,"permissions":[`, fmt.value(extensions.json_quote(x.e.id)), fmt.value(extensions.json_quote(m.name)), fmt.value(extensions.json_quote(m.short_name != "" ? m.short_name : m.name)), fmt.value(extensions.json_quote(m.description)), fmt.value(extensions.json_quote(m.version)), fmt.value(extensions.json_quote(m.version_name != "" ? m.version_name : m.version)), fmt.value(jbool_text(x.e.enabled)), fmt.value(extensions.json_quote(m.homepage_url)), fmt.value(extensions.json_quote(m.options_page != "" ? extensions.image_url(x.e.image, m.options_page) : "")))
+	for p, i in m.permissions { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_quote(p)) }
+	strings.allocator_builder_append_string(&b, `],"hostPermissions":[`)
+	for g, i in collections.array_alloc_slice(&x.e.granted) { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; strings.allocator_builder_append_string(&b, extensions.json_quote(g)) }
+	strings.allocator_builder_append_string(&b, "]}")
+	ext_ok(x, strings.allocator_builder_to_string(&b))
+}

@@ -1,0 +1,22 @@
+#module base
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+
+@(private = "file")
+unique_counter: u64
+
+// A name no other call of any process has made: process id, clock in nanoseconds, and a counter of this process. The clock
+// alone is not unique: the unit tests of a package start on several threads at once, and two of them read the same
+// nanosecond (seen on a loaded machine and on the CI runner), took the same scratch folder or profile key, and one
+// removed what the other was using.
+unique_id :: proc "contextless" () -> u64 {
+	return sync.atomic_add(&unique_counter, 1) + 1
+}
+
+unique_name :: proc(allocator: Allocator = context.allocator) -> string {
+	n := sync.atomic_add(&unique_counter, 1)
+	return fmt.printf_alloc(allocator, "%d_%d_%d", fmt.value(os.get_pid()), fmt.value((time.now())._nsec), fmt.value(n))
+}

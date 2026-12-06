@@ -1,0 +1,209 @@
+#module idb
+
+#import "base:runtime"
+#import "std:bytes"
+#import "std:collections"
+#import "std:memory"
+
+// An ordered map from byte strings to pointers: a sorted list of small sorted blocks (a two-level B-tree).
+//
+// Keys are compared as bytes (encoded IndexedDB keys are made to sort that way, key.odin). A lookup is a binary search
+// over the blocks' last keys and one inside a block; an insertion moves at most BLOCK_MAX entries and, rarely, splits a
+// block. It does not keep pointers into itself across changes: a cursor of a script is a pair of keys that the host
+// searches again at each step, which is also what keeps it correct when its records change under it.
+//
+// The map owns a copy of every key (unless it borrows them: the keys of a store's records are the records' own, and the map
+// is never asked to hold one longer than its record); values are the caller's.
+
+BLOCK_MAX :: 128
+
+Block :: struct {
+	keys: collections.Array([]byte),
+	vals: collections.Array(rawptr),
+}
+
+Ordered :: struct {
+	blocks:    collections.Array(^Block),
+	count:     int,
+	allocator: Allocator,
+	borrow:    bool,   // the keys belong to the values: not copied, not freed
+}
+
+// A position between entries: `block` == len(blocks) is the end.
+Pos :: struct { block, index: int }
+
+ordered_init :: proc(o: ^Ordered, allocator: Allocator, borrow: bool = false) {
+	o^ = {allocator = allocator, borrow = borrow}
+	o.blocks = collections.array_alloc_make(allocator, ^Block, 0)
+}
+
+// Frees keys and blocks (not the values).
+ordered_destroy :: proc(o: ^Ordered) {
+	ordered_clear(o)
+	collections.array_alloc_destroy(&o.blocks)
+	o^ = {}
+}
+
+// Builds the map from entries already in order (strictly increasing keys), in blocks with room to grow: linear, no search.
+// The map must be empty. With orrow the keys are used as they are.
+ordered_bulk_load :: proc(o: ^Ordered, keys: [][]byte, vals: []rawptr, take: bool = false) {
+	_ctx_0 := context; _ctx_0.allocator = o.allocator; context = _ctx_0
+	FILL :: BLOCK_MAX * 3 / 4
+	for i := 0; i < len(keys); i += FILL {
+		n := min(FILL, len(keys) - i)
+		b := memory.allocator_new(context.allocator, Block)
+		b.keys = collections.array_alloc_make(context.allocator, []byte, int(BLOCK_MAX))
+		b.vals = collections.array_alloc_make(context.allocator, rawptr, int(BLOCK_MAX))
+		for j in 0 ..< n {
+			k := keys[i + j]
+			if !o.borrow && !take { c := memory.allocator_make_slice(context.allocator, byte, len(k)); copy(c, k); k = c }
+			collections.array_alloc_append(&b.keys, k)
+			collections.array_alloc_append(&b.vals, vals[i + j])
+		}
+		collections.array_alloc_append(&o.blocks, b)
+	}
+	o.count += len(keys)
+}
+
+ordered_clear :: proc(o: ^Ordered) {
+	for b in collections.array_alloc_slice(&o.blocks) { block_free(o, b) }
+	collections.array_alloc_clear(&o.blocks)
+	o.count = 0
+}
+
+@(private)
+block_free :: proc(o: ^Ordered, b: ^Block) {
+	if !o.borrow { for k in collections.array_alloc_slice(&b.keys) { memory.allocator_free_slice(o.allocator, k) } }
+	collections.array_alloc_destroy(&b.keys)
+	collections.array_alloc_destroy(&b.vals)
+	memory.allocator_free_ptr(o.allocator, b)
+}
+
+// First entry whose key is >= `key` (> with `strict`); the end when there is none.
+ordered_seek :: proc(o: ^Ordered, key: []byte, strict: bool = false) -> Pos {
+	lo, hi := 0, o.blocks.count
+	for lo < hi {
+		mid := (lo + hi) / 2
+		b := o.blocks.data[mid]
+		c := bytes_compare(b.keys.data[b.keys.count - 1], key)
+		if c < 0 || (strict && c == 0) { lo = mid + 1 } else { hi = mid }
+	}
+	if lo == o.blocks.count { return Pos{lo, 0} }
+	b := o.blocks.data[lo]
+	l, h := 0, b.keys.count
+	for l < h {
+		mid := (l + h) / 2
+		c := bytes_compare(b.keys.data[mid], key)
+		if c < 0 || (strict && c == 0) { l = mid + 1 } else { h = mid }
+	}
+	return Pos{lo, l}
+}
+
+ordered_first :: proc(o: ^Ordered) -> Pos { return Pos{0, 0} if o.blocks.count > 0 else Pos{0, 0} }
+
+ordered_end :: proc(o: ^Ordered) -> Pos { return Pos{o.blocks.count, 0} }
+
+pos_valid :: proc(o: ^Ordered, p: Pos) -> bool { return p.block >= 0 && p.block < o.blocks.count }
+
+pos_entry :: proc(o: ^Ordered, p: Pos) -> (key: []byte, val: rawptr) {
+	b := o.blocks.data[p.block]
+	return b.keys.data[p.index], b.vals.data[p.index]
+}
+
+pos_next :: proc(o: ^Ordered, p: ^Pos) {
+	if p.block >= o.blocks.count { return }
+	p.index += 1
+	if p.index >= o.blocks.data[p.block].keys.count { p.block += 1; p.index = 0 }
+}
+
+// Moves to the entry before; false (and no move) at the first entry. From the end it goes to the last entry.
+pos_prev :: proc(o: ^Ordered, p: ^Pos) -> bool {
+	if p.index > 0 { p.index -= 1; return true }
+	if p.block == 0 { return false }
+	p.block -= 1
+	p.index = o.blocks.data[p.block].keys.count - 1
+	return true
+}
+
+ordered_get :: proc(o: ^Ordered, key: []byte) -> (val: rawptr, found: bool) {
+	p := ordered_seek(o, key)
+	if !pos_valid(o, p) { return nil, false }
+	k, v := pos_entry(o, p)
+	if bytes_equal(k, key) { return v, true }
+	return nil, false
+}
+
+// Inserts or replaces; returns the value replaced.
+ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, replaced: bool) {
+	_ctx_0 := context; _ctx_0.allocator = o.allocator; context = _ctx_0
+	p := ordered_seek(o, key)
+	if o.blocks.count == 0 {
+		b := memory.allocator_new(context.allocator, Block)
+		b.keys = collections.array_alloc_make(context.allocator, []byte, 0)
+		b.vals = collections.array_alloc_make(context.allocator, rawptr, 0)
+		collections.array_alloc_append(&o.blocks, b)
+		p = Pos{0, 0}
+	} else if p.block == o.blocks.count {
+		p = Pos{o.blocks.count - 1, o.blocks.data[o.blocks.count - 1].keys.count}   // past every key: the end of the last block
+	}
+	b := o.blocks.data[p.block]
+	if p.index < b.keys.count && bytes_equal(b.keys.data[p.index], key) {
+		old = b.vals.data[p.index]
+		b.vals.data[p.index] = val
+		if o.borrow { b.keys.data[p.index] = key }   // (the old value's key goes with it)
+		return old, true
+	}
+	owned := key
+	if !o.borrow {
+		owned = memory.allocator_make_slice(context.allocator, byte, len(key))
+		copy(owned, key)
+	}
+	collections.array_alloc_inject_at(&b.keys, p.index, owned)
+	collections.array_alloc_inject_at(&b.vals, p.index, val)
+	o.count += 1
+	if b.keys.count > BLOCK_MAX {
+		half := b.keys.count / 2
+		nb := memory.allocator_new(context.allocator, Block)
+		nb.keys = collections.array_alloc_make(context.allocator, []byte, int(BLOCK_MAX))
+		nb.vals = collections.array_alloc_make(context.allocator, rawptr, int(BLOCK_MAX))
+		collections.array_alloc_append_slice(&nb.keys, collections.array_alloc_slice(&b.keys)[half:])
+		collections.array_alloc_append_slice(&nb.vals, collections.array_alloc_slice(&b.vals)[half:])
+		_ = collections.array_alloc_resize(&b.keys, half)
+		_ = collections.array_alloc_resize(&b.vals, half)
+		collections.array_alloc_inject_at(&o.blocks, p.block + 1, nb)
+	}
+	return nil, false
+}
+
+ordered_delete :: proc(o: ^Ordered, key: []byte) -> (old: rawptr, found: bool) {
+	p := ordered_seek(o, key)
+	if !pos_valid(o, p) { return nil, false }
+	b := o.blocks.data[p.block]
+	if !bytes_equal(b.keys.data[p.index], key) { return nil, false }
+	old = b.vals.data[p.index]
+	if !o.borrow { memory.allocator_free_slice(o.allocator, b.keys.data[p.index]) }
+	collections.array_alloc_ordered_remove(&b.keys, p.index)
+	collections.array_alloc_ordered_remove(&b.vals, p.index)
+	o.count -= 1
+	if b.keys.count == 0 {
+		block_free(o, b)
+		collections.array_alloc_ordered_remove(&o.blocks, p.block)
+	}
+	return old, true
+}
+
+// Checks the invariants (tests): blocks non-empty and sorted, keys strictly increasing across blocks, count right.
+ordered_check :: proc(o: ^Ordered) -> bool {
+	n := 0
+	prev: []byte
+	have := false
+	for b in collections.array_alloc_slice(&o.blocks) {
+		if b.keys.count == 0 || b.keys.count != b.vals.count || b.keys.count > BLOCK_MAX { return false }
+		for k in collections.array_alloc_slice(&b.keys) {
+			if have && bytes_compare(prev, k) >= 0 { return false }
+			prev, have = k, true
+			n += 1
+		}
+	}
+	return n == o.count
+}

@@ -31,15 +31,15 @@ returns -1 for a closed AudioData, which the engine maps to null).
 
 | member | value | |
 |---|---:|---|
-| `None` | 0 |  |%!(EXTRA false)
-| `U8` | 1 |  |%!(EXTRA false)
-| `S16` | 2 |  |%!(EXTRA false)
-| `S32` | 3 |  |%!(EXTRA false)
-| `F32` | 4 |  |%!(EXTRA false)
-| `U8_Planar` | 5 |  |%!(EXTRA false)
-| `S16_Planar` | 6 |  |%!(EXTRA false)
-| `S32_Planar` | 7 |  |%!(EXTRA false)
-| `F32_Planar` | 8 |  |%!(EXTRA false)
+| `None` | 0 |  |
+| `U8` | 1 |  |
+| `S16` | 2 |  |
+| `S32` | 3 |  |
+| `F32` | 4 |  |
+| `U8_Planar` | 5 |  |
+| `S16_Planar` | 6 |  |
+| `S32_Planar` | 7 |  |
+| `F32_Planar` | 8 |  |
 
 ## Functions
 

@@ -1,0 +1,67 @@
+#module host
+
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+#import "wb:base"
+#import "std:collections"
+
+@(test)
+file_retry_grows_to_its_last :: proc(t: ^testing.T) {
+	testing.expect_value(t, file_retry_ms(1), FILE_RETRY_FIRST_MS)
+	testing.expect_value(t, file_retry_ms(2), 2 * FILE_RETRY_FIRST_MS)
+	testing.expect_value(t, file_retry_ms(100), FILE_RETRY_LAST_MS)
+}
+
+@(private = "file")
+test_dir :: proc() -> string {
+	dir := (strings.concatenate(context.temp_allocator, []string{base.temp_dir(context.temp_allocator), "/wren-profile-file-", base.unique_name(context.temp_allocator)}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	return dir
+}
+
+@(private = "file")
+read_text :: proc(path: string) -> string {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	return err == .None ? string(data) : "(absent)"
+}
+
+// The texts given while a write runs: only the newest reaches the disk, after the pool's write, and a removal after it.
+@(test)
+profile_write_keeps_the_newest_text :: proc(t: ^testing.T) {
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	l: Loop
+	loop_init(&l)
+	defer loop_destroy(&l)
+	p: Blocking_Pool
+	blocking_init(&p, &l, 1)
+	w: File_Writer
+	file_writer_init(&w, &l, &p)
+	path := (strings.concatenate(context.temp_allocator, []string{dir, "/a.txt"}) or_else "")
+	profile_write(&w, path, "one")
+	profile_write(&w, path, "two")
+	profile_write(&w, path, "three")
+	blocking_settle(&p)
+	testing.expect_value(t, read_text(path), "three")
+	profile_remove(&w, path)
+	file_writer_flush(&w)
+	testing.expect_value(t, read_text(path), "(absent)")
+	profile_write(&w, path, "late")   // closing: written at once
+	testing.expect_value(t, read_text(path), "late")
+	blocking_destroy(&p)
+	file_writer_destroy(&w)
+}
+
+// A writer that is not set up writes on the calling thread (unit tests, tools).
+@(test)
+profile_write_without_a_writer :: proc(t: ^testing.T) {
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	path := (strings.concatenate(context.temp_allocator, []string{dir, "/b.txt"}) or_else "")
+	profile_write(nil, path, "now")
+	testing.expect_value(t, read_text(path), "now")
+	w: File_Writer
+	profile_remove(&w, path)
+	testing.expect_value(t, read_text(path), "(absent)")
+}

@@ -1,0 +1,14 @@
+#+build windows
+#module wasm
+
+win32 :: #import "std:sys/windows"
+
+kernel32_shipped :: #foreign "system:Kernel32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32_shipped {
+	VirtualUnlock :: proc(addr: win32.LPVOID, size: win32.SIZE_T) -> win32.BOOL ---
+}
+
+// `code` was copied: its pages of the program's file leave the process's working set, 21 MB. (On pages that were not locked VirtualUnlock says it failed, and takes them out.)
+@(private)
+shipped_pages_drop :: proc(code: []byte) { _ = VirtualUnlock(raw_data(code), uint(len(code))) }

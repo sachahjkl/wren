@@ -21,9 +21,9 @@ attribute (script-src-attr), a javascript: URL.
 
 | member | value | |
 |---|---:|---|
-| `Element` | 0 |  |%!(EXTRA false)
-| `Attribute` | 1 |  |%!(EXTRA false)
-| `Navigation` | 2 |  |%!(EXTRA false)
+| `Element` | 0 |  |
+| `Attribute` | 1 |  |
+| `Navigation` | 2 |  |
 
 ### enum `ModuleType` : i32
 
@@ -31,9 +31,9 @@ The type of a module (import attributes: `with {type: "json"}`, `with {type: "cs
 
 | member | value | |
 |---|---:|---|
-| `JavaScript` | 0 |  |%!(EXTRA false)
-| `Json` | 1 |  |%!(EXTRA false)
-| `Css` | 2 |  |%!(EXTRA false)
+| `JavaScript` | 0 |  |
+| `Json` | 1 |  |
+| `Css` | 2 |  |
 
 ### enum `WorkerType` : i32
 
@@ -41,8 +41,8 @@ The type of a worker's script (`new Worker(url, {type})`).
 
 | member | value | |
 |---|---:|---|
-| `Classic` | 0 |  |%!(EXTRA false)
-| `Module` | 1 |  |%!(EXTRA false)
+| `Classic` | 0 |  |
+| `Module` | 1 |  |
 
 ## Functions
 

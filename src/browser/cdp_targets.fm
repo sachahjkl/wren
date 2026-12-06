@@ -1,0 +1,169 @@
+#module browser
+
+// CDP targets, the /json HTTP endpoints, the DevToolsActivePort file, and the translation of Wren's events to CDP
+// events. A Wren tab is a CDP "target" of type "page"; its id as a decimal string is the CDP targetId and the
+// WebSocket path /devtools/page/<id> (a tool connects there; this adapter serves one WebSocket for the whole browser,
+// and the target a message is about is carried in its params, so the path's id is informational).
+
+fmt :: #import "std:format"
+#import "std:text/strconv"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+#import "wb:remote"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+////////////////////////////////
+// /json endpoints
+
+@(private)
+cdp_ws_base :: proc() -> string { return fmt.printf_alloc(context.temp_allocator, "ws://127.0.0.1:%d", fmt.value(the_cdp.port)) }
+
+@(private)
+cdp_version_json :: proc(app: ^App) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&b, `{"Browser":"Wren/%s","Protocol-Version":"1.3","User-Agent":%s,"V8-Version":"0","WebKit-Version":"0","webSocketDebuggerUrl":"%s/devtools/browser"}`, fmt.value(APP_VERSION), fmt.value(base.json_quote(fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION)))), fmt.value(cdp_ws_base()))
+	return strings.allocator_builder_to_string(&b)
+}
+
+@(private)
+cdp_version_result :: proc(app: ^App) -> string {
+	return fmt.printf_alloc(context.temp_allocator, `{"protocolVersion":"1.3","product":"Wren/%s","revision":%s,"userAgent":%s,"jsVersion":"0"}`, fmt.value(APP_VERSION), fmt.value(base.json_quote(app_commit())), fmt.value(base.json_quote(fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION)))))
+}
+
+@(private)
+cdp_list_json :: proc(app: ^App) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_byte(&b, '[')
+	first := true
+	for t in tabs_all(app) {
+		if t.view != nil { continue }   // only top-level tabs are targets
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		cdp_target_entry(&b, app, t)
+	}
+	strings.allocator_builder_append_byte(&b, ']')
+	return strings.allocator_builder_to_string(&b)
+}
+
+@(private = "file")
+cdp_target_entry :: proc(b: ^strings.Allocator_Builder, app: ^App, t: ^Tab) {
+	id := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(t.id))
+	fmt.printf_builder(b, `{"id":"%s","type":"page","title":%s,"url":%s,"webSocketDebuggerUrl":"%s/devtools/page/%s","devtoolsFrontendUrl":""}`, fmt.value(id), fmt.value(base.json_quote(t.title)), fmt.value(base.json_quote(t.url)), fmt.value(cdp_ws_base()), fmt.value(id))
+}
+
+@(private)
+cdp_new_target :: proc(app: ^App, url: string) -> string {
+	t := tab_open(app, url, origin = .User)
+	b := strings.allocator_builder_make(context.temp_allocator)
+	cdp_target_entry(&b, app, t)
+	return strings.allocator_builder_to_string(&b)
+}
+
+@(private)
+cdp_close_target :: proc(app: ^App, id: string) {
+	if n, ok := strconv.parse_u64(id); ok { if t := tab_by_id(app, n); t != nil { tab_close_tab(app, t) } }
+}
+
+@(private)
+cdp_activate_target :: proc(app: ^App, id: string) {
+	if n, ok := strconv.parse_u64(id); ok { if t := tab_by_id(app, n); t != nil { tab_reveal(app, t) } }
+}
+
+////////////////////////////////
+// Target.* answered in the adapter (envelope only)
+
+@(private)
+cdp_attach :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: json_obj) {
+	target, _ := remote.param_string(params, "targetId")
+	// a flat session id: the target's id (CDP's sessionId is opaque; we reuse the target id)
+	memory.allocator_free_string(context.allocator, cl.session)
+	cl.session = strings.clone_or_empty(context.allocator, target)
+	cdp_send_result(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"sessionId":%s}`, fmt.value(base.json_quote(target))))
+}
+
+@(private)
+cdp_target_info :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: json_obj) {
+	target, _ := remote.param_string(params, "targetId")
+	n, _ := strconv.parse_u64(target)
+	t := tab_by_id(app, n)
+	if t == nil { t = current_tab(app) }
+	if t == nil { cdp_send_error(cl, id_text, -32000, "no target", false); return }
+	cdp_send_result(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"targetInfo":%s}`, fmt.value(cdp_target_info_object(t))))
+}
+
+@(private)
+cdp_target_info_object :: proc(t: ^Tab) -> string {
+	return fmt.printf_alloc(context.temp_allocator, `{"targetId":"%d","type":"page","title":%s,"url":%s,"attached":true,"browserContextId":"default"}`, fmt.value(t.id), fmt.value(base.json_quote(t.title)), fmt.value(base.json_quote(t.url)))
+}
+
+// Target.getTargets: reshape Wren's {targetInfos:[{targetId:<int>,...}]} into CDP's string-id form.
+@(private)
+cdp_targets_result :: proc(app: ^App, wren_result: json_obj) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&b, `{"targetInfos":[`)
+	first := true
+	for t in tabs_all(app) {
+		if t.view != nil { continue }
+		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		first = false
+		strings.allocator_builder_append_string(&b, cdp_target_info_object(t))
+	}
+	strings.allocator_builder_append_string(&b, "]}")
+	return strings.allocator_builder_to_string(&b)
+}
+
+////////////////////////////////
+// Events: Wren's events (remote_event) to the connected CDP / BiDi clients.
+
+// Called for each CDP / BiDi subscriber when a Wren event fires (remote_shell.odin remote_event). `name` is the Wren
+// event name, `params` its JSON.
+cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
+	c := &the_cdp
+	cl := collections.map_alloc_get_or_zero(&c.clients, conn & ~CDP_CONN_TAG)
+	if cl == nil || !cl.upgraded { return }
+	params: json_obj
+	if root, err := json_parse(params_json); err { params, _ = root.(json_obj) }
+	tab, _ := remote.param_int(params, "tabId")
+	url, _ := remote.param_string(params, "url")
+	if cl.flavor == .Bidi {
+		cdp_bidi_event(cl, name, u64(tab), url)
+		return
+	}
+	switch name {
+	case "Page.loadEventFired":
+		cdp_emit(cl, "Page.loadEventFired", fmt.printf_alloc(context.temp_allocator, `{"timestamp":0}`))
+		cdp_emit(cl, "Page.frameNavigated", fmt.printf_alloc(context.temp_allocator, `{"frame":{"id":"%d","url":%s,"loaderId":"0","securityOrigin":"","mimeType":"text/html"}}`, fmt.value(tab), fmt.value(base.json_quote(url))))
+		cdp_emit(cl, "Page.lifecycleEvent", fmt.printf_alloc(context.temp_allocator, `{"frameId":"%d","loaderId":"0","name":"load","timestamp":0}`, fmt.value(tab)))
+	case "Runtime.consoleAPICalled":
+		kind, _ := remote.param_string(params, "type")
+		text, _ := remote.param_string(params, "text")
+		cdp_emit(cl, "Runtime.consoleAPICalled", fmt.printf_alloc(context.temp_allocator, `{"type":%s,"args":[{"type":"string","value":%s}],"executionContextId":1,"timestamp":0}`, fmt.value(base.json_quote(kind == "" ? "log" : kind)), fmt.value(base.json_quote(text))))
+	}
+}
+
+// A CDP event frame to one client (no sessionId: the flat session CDP tools accept for a single page).
+@(private)
+cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&b, `{"method":%s,"params":%s}`, fmt.value(base.json_quote(method)), fmt.value(params == "" ? "{}" : params))
+	cdp_frame_text(cl, strings.allocator_builder_to_string(&b))
+}
+
+////////////////////////////////
+// DevToolsActivePort: the file a tool reads to find the browser endpoint (Chrome writes it in the profile).
+
+@(private)
+cdp_write_active_port :: proc(app: ^App) {
+	path := (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/DevToolsActivePort"}) or_else "")
+	body := fmt.printf_alloc(context.temp_allocator, "%d\n/devtools/browser\n", fmt.value(the_cdp.port))
+	host.profile_write(&app.writer, path, body)   // (a failure is told in the log and a toast, and tried again)
+}
+
+@(private)
+cdp_remove_active_port :: proc(app: ^App) {
+	path := (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/DevToolsActivePort"}) or_else "")
+	host.profile_remove(&app.writer, path)
+}

@@ -1,0 +1,262 @@
+#module layout
+
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:style"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+// Fonts a pass is ready to find without growing its lists (a page uses a few).
+FONTS_RESERVE :: 32
+
+// Entry points. A pass is one of:
+//   * refresh (refresh.odin): only paint-only values changed; boxes and display list stay, values are re-read;
+//   * incremental (incremental.odin): from the journals of what changed (document mutations, style changes, viewport,
+//     natural sizes, fonts), only the boxes concerned are rebuilt and laid out again;
+//   * full: everything from scratch. What survives is the scroll offset of each scroll container.
+// All per-pass memory is either the layout's own arrays (reused, their capacity kept) or the temp allocator.
+
+// Lays out the document. The result stays valid until the next call (strings of the document are referenced, not copied).
+run :: proc(l: ^Layout, input: Input) {
+	context = base.ensure_temp_allocator()
+	if !(can_refresh(l, input) && refresh(l, input)) && !run_incremental(l, input) {
+		run_full(l, input)
+		if input.settings.incremental { inc_after_full(l, input) }
+	}
+	// classic scroll bars that came or went: what they hold is laid out again (scrollbars.odin); a page with vertical
+	// writing modes or columns from scratch (its partial passes do not follow a viewport that changes height alone)
+	for pass in 0 ..< BAR_PASSES_MAX {
+		if !bars_settle(l, pass == 0) { break }
+		if l.frames_on || !run_incremental(l, input) { run_full(l, input) }
+	}
+	collections.array_alloc_clear(&l.bar_dirty)
+	read_pass(l, input.styled)
+}
+
+// A whole pass over a layout of its own, for one paint: what a chrome frame shows of animated layout values (browser/shell_shown.odin).
+// It holds no claim on the styles (read_pass): its boxes are not read once painted, and the next pass starts from nothing.
+run_shown :: proc(l: ^Layout, input: Input) {
+	context = base.ensure_temp_allocator()
+	l.valid = false
+	run_full(l, input)
+	for pass in 0 ..< BAR_PASSES_MAX {
+		if !bars_settle(l, pass == 0) { break }
+		run_full(l, input)
+	}
+	collections.array_alloc_clear(&l.bar_dirty)
+}
+
+// What the layout reads from now on; the pass it read until now may go (at the end of a pass: it read the old records to the last).
+@(private)
+read_pass :: proc(l: ^Layout, s: ^style.Styled) {
+	if l.reading != s {
+		if s != nil { style.styled_read_begin(s) }
+		style.styled_read_end(l.reading)
+		l.reading = s
+	}
+	if s != nil { style.styled_read_caught_up(s) }
+}
+
+@(private)
+ctx_make :: proc(l: ^Layout, input: Input, marker: ^u8) -> Ctx {
+	c := Ctx{
+		l = l, d = input.doc, st = input.styled, set = &l.settings, text = input.text, replaced = input.replaced,
+		scale = input.scale, vp = doc_port(l, input.viewport), sa = base.arena_allocator(&l.arena),
+		stack_base = uintptr(marker), stack_limit = l.settings.max_stack_bytes, rebuilding = NONE,
+	}
+	c.flat = dom.has_shadow_trees(input.doc)
+	l.inc.pass_serial += 1
+	c.pass_serial = l.inc.pass_serial
+	c.font_keys = collections.array_alloc_make(context.temp_allocator, Font_Key, int(max(l.fonts.count, FONTS_RESERVE)))
+	c.font_order = collections.array_alloc_make(context.temp_allocator, i32, int(FONTS_RESERVE))
+	c.anon_cs = collections.map_alloc_make(context.temp_allocator, Anon_Key, ^style.Computed, 16)
+	c.counters = collections.map_alloc_make(context.temp_allocator, base.Handle, List_Counter, 16)
+	c.lb_bufs = collections.array_alloc_make(context.temp_allocator, ^LB_Buffers, 8)
+	c.seg_cache = memory.allocator_new(context.temp_allocator, Seg_Cache)
+	return c
+}
+
+@(private)
+note_inputs :: proc(l: ^Layout, input: Input) {
+	l.mutations = input.doc.mutations
+	l.serial = input.styled.serial
+	l.layout_serial = input.styled.layout_serial
+	l.canvas = input.styled.canvas
+	l.styled = input.styled
+	l.styled_pass = input.styled.pass_id
+	l.viewport = input.viewport
+	l.icb = doc_port(l, input.viewport)
+	l.scale = input.scale
+	l.settings = input.settings^
+	l.valid = true
+	l.inc.doc = input.doc
+	l.inc.images_gen = input.images_generation
+	l.inc.fonts_gen = input.fonts_generation
+	l.inc.lh_normal = input.styled.line_height_normal
+}
+
+@(private)
+run_full :: proc(l: ^Layout, input: Input) {
+	if !l.arena_ready {
+		_ = base.arena_init_growing(&l.arena)
+		l.arena_ready = true
+	} else {
+		base.arena_free_all(&l.arena)
+	}
+	if (l.scroll.entries == nil) { l.scroll = collections.map_alloc_make(context.allocator, base.Handle, Vec2, 0) }
+	collections.array_alloc_clear(&l.boxes); collections.array_alloc_clear(&l.cold); collections.array_alloc_clear(&l.fin); collections.array_alloc_clear(&l.cache); collections.map_alloc_clear(&l.alt_cache); collections.array_alloc_clear(&l.inline_items); collections.array_alloc_clear(&l.lines); collections.array_alloc_clear(&l.frags); collections.array_alloc_clear(&l.fonts); collections.array_alloc_clear(&l.items)
+	collections.array_alloc_clear(&l.planes)
+	collections.map_alloc_clear(&l.font_lookup)
+	collections.array_alloc_clear(&l.node_box)
+	collections.array_alloc_clear(&l.foreign_objects)
+	inc_reset(l)
+	anchor_reset(l)
+	frames_reset(l)
+	note_inputs(l, input)
+	l.last_pass = .Full
+	l.passes[.Full] += 1
+	l.tree_gen += 1
+
+	marker: u8
+	c := ctx_make(l, input, &marker)
+
+	t0 := os.tick_now()
+	reserve_tree(l, input.doc)
+	style_sums(&c)
+	l.tree_order = true
+	build_tree(&c)
+	l.canvas_els = {c.root_el, c.body_el}
+	mark_bfc_floats(&c, 0)
+	c.sums = nil
+	reserve_lines(l)
+	t1 := os.tick_now()
+	pre_run(&c, layout_root)
+	t2 := os.tick_now()
+	finish(&c)
+	t3 := os.tick_now()
+	collections.array_alloc_reserve(&l.items, l.boxes.count + l.frags.count + 64)
+	build_display_list(&c)
+	note_refresh_inputs(l)
+	t4 := os.tick_now()
+	build_bands(l, max(input.band_h, BAND_MIN_H) * input.scale)
+	t5 := os.tick_now()
+	l.stats = {ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5)}
+	inc_note_full(l)
+}
+
+// The block layout of a pass: the initial containing block at the viewport, and everything in it.
+@(private)
+layout_root :: proc(c: ^Ctx) {
+	l := c.l
+	root := &l.boxes.data[0]
+	root.pos = {0, 0}
+	root.size = c.vp
+	layout_contents(c, 0, c.vp.x, c.vp.y, -1, nil)
+	l.boxes.data[0].size = c.vp
+	// (with frames: once boxes are physical, parallel.odin)
+	if l.anchor_uses && !l.frames_on { anchored_pass(c) }
+}
+
+@(private)
+ms :: proc(a, b: time.Tick) -> f32 { return f32(time.duration_milliseconds(os.tick_diff(a, b))) }
+
+// A layout's arrays keep their capacity from one pass to the next; the first pass over a document (a fresh layout, a
+// larger page) sizes them from the document instead of doubling them as it goes (each doubling copies everything and
+// touches fresh memory). Estimates from the node count: about 3 boxes and 4 inline items for every 4 nodes.
+@(private)
+reserve_tree :: proc(l: ^Layout, d: ^dom.Document) {
+	n := d.nodes.count
+	collections.array_alloc_reserve(&l.boxes, n * 3 / 4 + 64)
+	collections.array_alloc_reserve(&l.cold, n * 3 / 4 + 64)
+	collections.array_alloc_reserve(&l.fin, n * 3 / 4 + 64)
+	collections.array_alloc_reserve(&l.cache, n * 3 / 4 + 64)
+	collections.array_alloc_reserve(&l.inc.info, n * 3 / 4 + 64)
+	collections.array_alloc_reserve(&l.inline_items, n + 64)
+	// handle index -> box: every slot the document handed out, none yet
+	used := int(d.nodes.used)
+	if l.node_box.count < used {
+		old := l.node_box.count
+		_ = collections.array_alloc_resize(&l.node_box, used)
+		for i in old ..< used { l.node_box.data[i] = NONE }
+	}
+}
+
+// Lines and fragments, once the inline items are known: about one fragment per item, a line per two.
+@(private)
+reserve_lines :: proc(l: ^Layout) {
+	n := l.inline_items.count
+	collections.array_alloc_reserve(&l.frags, n + n / 4 + 64)
+	collections.array_alloc_reserve(&l.lines, n / 2 + 64)
+}
+
+// An array past this keeps no capacity for the next document: the first pass sizes them from the document anyway
+// (reserve_tree), and a tab that left a page of long text carried 300 MB of its arrays to every page after it.
+LAYOUT_KEEP_BYTES :: 1 << 20
+
+@(private = "file")
+release_large :: proc(l: ^Layout) {
+	drop :: proc(a: ^collections.Array($T)) { if a.capacity * size_of(T) > LAYOUT_KEEP_BYTES { collections.array_alloc_destroy(a); a^ = nil } }
+	drop(&l.boxes); drop(&l.cold); drop(&l.fin); drop(&l.cache); drop(&l.planes); drop(&l.inline_items); drop(&l.lines); drop(&l.frags); drop(&l.items); drop(&l.band_items); drop(&l.node_box)
+	drop(&l.item_index.start); drop(&l.item_index.list)
+	drop(&l.inc.info); drop(&l.inc.segs); drop(&l.inc.spare_lines); drop(&l.inc.spare_frags)
+}
+
+// Forgets the result (and, unless kept, the scroll offsets): a new document is coming.
+reset :: proc(l: ^Layout, keep_scroll: bool = false) {
+	collections.array_alloc_clear(&l.boxes); collections.array_alloc_clear(&l.cold); collections.array_alloc_clear(&l.fin); collections.array_alloc_clear(&l.cache); collections.map_alloc_clear(&l.alt_cache); collections.array_alloc_clear(&l.inline_items); collections.array_alloc_clear(&l.lines); collections.array_alloc_clear(&l.frags); collections.array_alloc_clear(&l.fonts); collections.array_alloc_clear(&l.items)
+	collections.array_alloc_clear(&l.planes); collections.map_alloc_clear(&l.font_lookup)
+	collections.array_alloc_clear(&l.spaces); collections.array_alloc_clear(&l.clips); collections.array_alloc_clear(&l.groups); collections.array_alloc_clear(&l.band_start); collections.array_alloc_clear(&l.band_items); collections.array_alloc_clear(&l.node_box)
+	l.items_ver += 1
+	collections.array_alloc_clear(&l.item_index.start); collections.array_alloc_clear(&l.item_index.list)
+	if !keep_scroll { collections.map_alloc_clear(&l.scroll); l.doc_scroll_x = 0 }
+	collections.map_alloc_clear(&l.bars)
+	collections.array_alloc_clear(&l.deco_items)
+	collections.array_alloc_clear(&l.foreign_objects)
+	inc_reset(l)
+	anchor_reset(l)
+	frames_reset(l)
+	collections.map_alloc_clear(&l.anchor_last)
+	pre_destroy(l)
+	dl_walks_destroy(&l.dl_walks)
+	l.tree_gen += 1
+	if l.arena_ready { base.arena_free_all(&l.arena) }
+	release_large(l)
+	l.valid = false
+	l.last_pass = .None
+	l.styled = nil
+	read_pass(l, nil)
+	l.height = 0
+	l.doc_width, l.doc_min_x = 0, 0
+	l.doc_min_y = 0
+}
+
+destroy :: proc(l: ^Layout) {
+	read_pass(l, nil)
+	collections.array_alloc_destroy(&l.boxes); collections.array_alloc_destroy(&l.cold); collections.array_alloc_destroy(&l.fin); collections.array_alloc_destroy(&l.cache); collections.map_alloc_destroy(&l.alt_cache); collections.array_alloc_destroy(&l.inline_items); collections.array_alloc_destroy(&l.lines); collections.array_alloc_destroy(&l.frags); collections.array_alloc_destroy(&l.fonts); collections.array_alloc_destroy(&l.items); collections.map_alloc_destroy(&l.font_lookup)
+	collections.array_alloc_destroy(&l.spaces); collections.array_alloc_destroy(&l.planes); collections.array_alloc_destroy(&l.clips); collections.array_alloc_destroy(&l.groups); collections.array_alloc_destroy(&l.band_start); collections.array_alloc_destroy(&l.band_items); collections.array_alloc_destroy(&l.node_box)
+	collections.map_alloc_destroy(&l.scroll)
+	collections.map_alloc_destroy(&l.bars)
+	collections.array_alloc_destroy(&l.bar_dirty)
+	collections.array_alloc_destroy(&l.scratch)
+	collections.array_alloc_destroy(&l.deco_items)
+	collections.array_alloc_destroy(&l.item_index.start); collections.array_alloc_destroy(&l.item_index.list)
+	collections.array_alloc_destroy(&l.anchored)
+	collections.map_alloc_destroy(&l.anchor_grid_areas)
+	collections.map_alloc_destroy(&l.anchor_last)
+	collections.map_alloc_destroy(&l.anchor_chosen)
+	collections.array_alloc_destroy(&l.foreign_objects)
+	frames_destroy(l)
+	inc_destroy(l)
+	pre_destroy(l)
+	dl_walks_destroy(&l.dl_walks)
+	if l.arena_ready { base.arena_destroy(&l.arena) }
+	l^ = {}
+}
+
+// Font of a display item (Text, Marker).
+item_font :: proc(l: ^Layout, it: ^Display_Item) -> ^Font_Info {
+	if it.fi < 0 || int(it.fi) >= l.fonts.count { return nil }
+	return &l.fonts.data[it.fi]
+}

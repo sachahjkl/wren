@@ -1,0 +1,2556 @@
+#module browser
+
+#import "base:target"
+#import "std:collections"
+#import "std:encoding/json"
+#import "std:log"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "trame:debug"
+#import "trame:draw"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:forms"
+#import "wb:html"
+#import "wb:net"
+#import "wb:page"
+#import "wb:style"
+config :: #import "trame:config"
+fmt :: #import "std:format"
+lay :: #import "wb:layout"
+lucide :: #import "trame:lucide"
+wren_desktop :: #import "wb:desktop"
+
+// ======== compositor_test.fm ========
+// The compositor (retained pictures) against direct drawing, on an offscreen renderer (WARP): the same pixels for
+// representative pages, scrolled, with moving transforms, changed paint values and partial layout changes; and what it
+// records each time (nothing for a scroll or a transform, one chunk for a color).
+
+@(private = "file")
+Cx :: struct {
+	r:     render.Renderer,
+	fonts: font.State,
+	face:  font.Font_Id,
+	dc:    draw.Context,
+	doc:   ^dom.Document,
+	eng:   ^style.Engine,
+	st:    ^style.Styled,
+	l:     Layout,
+	prefs: config.Prefs,
+	real:  bool,             // the browser's text stack (DirectWrite cascades, shaping, bidi) instead of a fake one
+	m:     Measure,
+	ss:    style.Settings,
+}
+
+COMP_SIZE :: [2]int{360, 300}
+
+@(private = "file")
+cx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Cx)(user).face) }
+@(private = "file")
+cx_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Cx)(user).fonts, font.Font_Id(f), size, text) }
+@(private = "file")
+cx_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} }
+
+@(private = "file")
+cx_layout :: proc(f: ^Cx) {
+	api := lay.Text_Api{user = f, font = cx_font, width = cx_width, metrics = cx_metrics}
+	if f.real { api = page_text_api(&the_app.page_render.fonts, &f.m, &f.ss) }
+	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+		text = api,
+		viewport = {f32(COMP_SIZE.x), f32(COMP_SIZE.y)}, scale = 1, band_h = 256})
+}
+
+@(private = "file")
+cx_open :: proc(f: ^Cx, src: string, real: bool = false) -> bool {
+	f.prefs = config.prefs_make()
+	register_all_prefs(&f.prefs)
+	s := render_settings_from_prefs(&f.prefs)
+	if !render.init_offscreen(&f.r, COMP_SIZE, software = true, space = s.space) { return false }
+	render.set_text_rendering(&f.r, s.text)
+	font.init(&f.fonts)
+	ok: bool
+	f.face, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA)
+	if real {
+		f.real = true
+		ui, uok := font.load_system(&f.fonts, "Segoe UI")
+		if !uok { ui, uok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA) }
+		if !uok { return false }
+		page_fonts_init(&the_app.page_render.fonts, &f.fonts, ui)
+		f.ss = style.settings_default()
+	}
+	draw.init(&f.dc, &f.r, &f.fonts)
+	the_app.page_render.settings = lay.settings_from_prefs(&f.prefs)
+	the_app.effects_settings = effects_settings_from_prefs(&f.prefs)
+	the_app.compositor_settings = compositor_settings_from_prefs(&f.prefs)
+	the_app.compositor_settings.chunk_items = 8   // several chunks even on a small page
+	the_app.compositor_settings.settle_ms = 0   // record right after each layout pass
+	f.doc = dom.document_create(nil)
+	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
+	ss := style.settings_default()
+	f.eng = style.engine_make(ss)
+	style.settings_destroy(&ss)
+	style.sync_document_sheets(f.eng, f.doc, "about:test")
+	f.st = style.compute_styles(f.eng, f.doc, {})
+	cx_layout(f)
+	return ok
+}
+
+@(private = "file")
+cx_close :: proc(f: ^Cx) {
+	layout_destroy(&f.l)
+	style.styled_destroy(f.st)
+	style.engine_destroy(f.eng)
+	dom.document_destroy(f.doc)
+	draw.destroy(&f.dc)
+	render.destroy(&f.r)
+	if f.real {
+		page_fonts_destroy(&the_app.page_render.fonts)
+		style.settings_destroy(&f.ss)
+	}
+	font.destroy(&f.fonts)
+	config.prefs_destroy(&f.prefs)
+}
+
+@(private = "file")
+cx_paint :: proc(f: ^Cx, composited: bool, scroll: f32 = 0) -> []u8 {
+	the_app.compositor_settings.enabled = composited
+	the_app.compositor_settings.settle_ms = 0
+	size := draw.Vec2{f32(COMP_SIZE.x), f32(COMP_SIZE.y)}
+	draw.begin_frame(&f.dc, size)
+	render.frame_begin(&f.r, {1, 1, 1, 1})
+	paint(&f.l, &f.dc, f.doc, {0, 0}, size, scroll, {{0, 0}, size})
+	draw.end_frame(&f.dc)
+	render.frame_end(&f.r)
+	return render.read_pixels(&f.r, context.temp_allocator)
+}
+
+@(private = "file")
+cx_diff :: proc(a, b: []u8) -> (worst, count: int) {
+	for i in 0 ..< len(a) {
+		d := abs(int(a[i]) - int(b[i]))
+		worst = max(worst, d)
+		if d > 0 { count += 1 }
+	}
+	return
+}
+
+// Composited, then direct: the same pixels (`tol`: worst channel difference allowed, for content drawn under rotations,
+// whose matrices are composed in another order).
+@(private = "file")
+cx_same :: proc(t: ^testing.T, f: ^Cx, what: string, scroll: f32 = 0, tol: int = 1, loc := #caller_location) -> (recorded: int) {
+	a := cx_paint(f, true, scroll)
+	recorded = composite_stats.recorded
+	stats := composite_stats
+	b := cx_paint(f, false, scroll)
+	worst, count := cx_diff(a, b)
+	log.info(fmt.printf_alloc(context.allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Composite_Stats>")))
+	// Under Vulkan (lavapipe on Linux), a replayed scroll matrix can shift a single conic-gradient or rounded-edge
+	// pixel by 1 ULP; keep exact `worst <= tol` on Direct3D 12 and allow at most a couple of seam pixels on Vulkan.
+	ok := worst <= tol
+	if render.renderer_backend(&f.r) == .Vulkan {
+		if !ok && count <= 8 && worst <= 24 { ok = true }
+	}
+	testing.expectf(t, ok, "%s: composited differs from direct drawing (%d bytes, worst %d; %v)", fmt.value(what), fmt.value(count), fmt.value(worst), fmt.value("<Composite_Stats>"), loc = loc)
+	testing.expectf(t, stats.replayed > 0, "%s: something was replayed (%v)", fmt.value(what), fmt.value("<Composite_Stats>"), loc = loc)
+	return
+}
+
+COMP_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #f4f6fb; font-size: 13px; color: #1d2433 }
+.row { display: flex; gap: 8px; padding: 6px }
+.card { width: 70px; height: 46px; border-radius: 9px; background: #4dabf7; border: 2px solid #1c7ed6; box-shadow: 0 3px 6px rgba(0,0,0,.3) }
+.lin { background: linear-gradient(45deg, red, gold 40%, blue) }
+.rad { background: radial-gradient(circle at 30% 40%, #fff, #e64980 60%, #5f3dc4) }
+.con { background: conic-gradient(from 30deg, red, yellow, lime, aqua, blue, magenta, red) }
+.rep { background: repeating-linear-gradient(90deg, #333 0 4px, #ddd 4px 9px) }
+.inset { background: #fff; box-shadow: inset 2px 3px 6px 1px rgba(0,0,0,.5) }
+.layers { background: linear-gradient(rgba(255,255,255,.6), transparent), radial-gradient(#ffd43b, #f08c00) }
+.clip { width: 120px; height: 60px; overflow: hidden; border-radius: 16px; border: 3px solid #364fc7 }
+.clip p { margin: 4px 8px }
+.scroll { width: 140px; height: 70px; overflow: auto; border: 1px solid #888 }
+.scroll div { height: 18px; margin: 2px; background: #d0bfff }
+.ghost { opacity: .6; position: relative; width: 60px; height: 40px }
+.ghost div { position: absolute; width: 36px; height: 30px; background: #e03131 }
+.ghost div + div { left: 20px; top: 8px; background: #1971c2 }
+ul { margin: 4px 24px } li { text-decoration: underline }
+.out { outline: 2px dashed #e8590c; outline-offset: 2px; display: inline-block; padding: 2px }
+.tall { height: 400px; background: linear-gradient(#fff, #c5f6fa) }
+.cols { column-count: 3; column-gap: 12px; column-rule: 2px dashed #e03131; width: 300px }
+.cols div { height: 90px; background: #b2f2bb }
+.vert { writing-mode: vertical-rl; height: 70px; width: 90px; border: 1px solid #888 }
+</style></head><body>
+<div class="cols"><div></div>Text in columns, and more text to go in the other columns, so that each of them shows something.</div>
+<div class="vert">Vertical 縦書き <u>text</u></div>
+<div class="row"><div class="card"></div><div class="card lin"></div><div class="card rad"></div><div class="card con"></div></div>
+<div class="row"><div class="card rep"></div><div class="card inset"></div><div class="card layers"></div><div class="ghost"><div></div><div></div></div></div>
+<div class="row"><div class="clip"><p>Clipped text inside a rounded box that hides what overflows it.</p></div>
+<div class="scroll" id="sc"><div>one</div><div>two</div><div>three</div><div>four</div><div>five</div><div>six</div></div></div>
+<ul><li>first item</li><li>second item</li></ul><p>Plain <b>bold</b> <span class="out">outlined</span> text.</p>
+<div class="tall"></div>
+</body></html>`
+
+// One test: the scenarios switch the compositor on and off.
+// The compositor's state is the process's (its layer cache, the frame clock, settle_ms): its tests run one at a time
+// (the test runner runs tests on several threads; one test's frame reset another's cache under it). effects_cache_test.odin
+// takes it too.
+compositor_test_lock: sync.Mutex
+
+@(test)
+compositor_matches_direct_drawing :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	composited_pages(t)
+	transforms_move_slots(t)
+	recording_follows_changes(t)
+	multilingual_text(t)
+	masks_clip_text_fieldset(t)
+}
+
+MASK_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #fff; font-size: 13px; color: #111 }
+.row { display: flex; gap: 8px; padding: 6px }
+.b { width: 60px; height: 40px; background: linear-gradient(90deg, #e03131, #1c7ed6) }
+#fade { mask-image: linear-gradient(to right, black, transparent) }
+#dot { background: #2b8a3e; -webkit-mask: radial-gradient(circle, black 49%, transparent 51%) center / 30px 30px no-repeat }
+#lum { mask-image: linear-gradient(white, black); mask-mode: luminance }
+#xor { mask-image: linear-gradient(black, black), linear-gradient(90deg, black 50%, transparent 50%); mask-size: 100% 50%, 100% 100%; mask-repeat: no-repeat; mask-composite: exclude }
+#op { opacity: .5; mask-image: linear-gradient(black, transparent) }
+.ct { font: bold 30px sans-serif; background: linear-gradient(90deg, #f00, #00f); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 4px; display: inline-block }
+fieldset { margin: 6px; border: 3px solid #364fc7; padding: 4px 10px; width: 200px }
+legend { margin-left: 12px; padding: 0 6px; font-size: 16px }
+#fs2 { border-width: 3px; padding: 4px 10px }
+#lg2 { line-height: 20px; color: #fff }
+.long { height: 500px }
+</style></head><body>
+<div class="row"><div class="b" id="fade"></div><div class="b" id="dot"></div><div class="b" id="lum"></div><div class="b" id="xor"></div><div class="b" id="op"></div></div>
+<div class="ct" id="ct">Fire <span>text</span></div>
+<fieldset id="fs"><legend id="lg">Navigation</legend>content of the fieldset</fieldset>
+<fieldset id="fs2"><legend id="lg2">Navigation</legend>x</fieldset>
+<div class="long"></div>
+</body></html>`
+
+// Masks (gradients, luminance, composition, under opacity), background-clip: text and a fieldset's legend: the
+// compositor draws what direct drawing draws, and what it draws is masked.
+@(private = "file")
+masks_clip_text_fieldset :: proc(t: ^testing.T) {
+	f := memory.allocator_new(context.allocator, Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cx_open(f, MASK_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer cx_close(f)
+	cx_paint(f, false)
+	cx_same(t, f, "masks, clip text, fieldset")
+	again := cx_same(t, f, "masks scrolled", 9)
+	testing.expectf(t, again == 0, "scrolling masked content records nothing (%d)", fmt.value(again))
+	img := cx_paint(f, false)
+	px :: proc(img: []u8, x, y: f32) -> [3]int {
+		o := (int(y) * COMP_SIZE.x + int(x)) * 4
+		return {int(img[o]), int(img[o + 1]), int(img[o + 2])}
+	}
+	rect :: proc(f: ^Cx, id: string) -> lay.Rect {
+		r, _ := lay.box_of(&f.l, dom.find_by_id(f.doc, id), {f32(COMP_SIZE.x), f32(COMP_SIZE.y)}, 0)
+		return r.border
+	}
+	// fade: opaque red on the left, white on the right
+	fr := rect(f, "fade")
+	l, r := px(img, fr.min.x + 2, fr.min.y + 20), px(img, fr.max.x - 1, fr.min.y + 20)
+	testing.expectf(t, l[0] > 200 && l[1] < 70, "masked start %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]))))
+	testing.expectf(t, r[0] > 240 && r[1] > 240 && r[2] > 240, "masked end %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]))))
+	// a 30 px disc in the middle of the green box: green at its center, white in the corners
+	dr := rect(f, "dot")
+	cpx := px(img, (dr.min.x + dr.max.x) * 0.5, (dr.min.y + dr.max.y) * 0.5)
+	corner := px(img, dr.min.x + 3, dr.min.y + 3)
+	testing.expectf(t, cpx[1] > 100 && cpx[0] < 80, "disc center %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(cpx[0]), fmt.value(cpx[1]), fmt.value(cpx[2]))))
+	testing.expectf(t, corner == {255, 255, 255}, "outside the disc %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(corner[0]), fmt.value(corner[1]), fmt.value(corner[2]))))
+	// luminance: the top shows, the bottom does not
+	lr := rect(f, "lum")
+	top, bottom := px(img, lr.min.x + 30, lr.min.y + 2), px(img, lr.min.x + 30, lr.max.y - 2)
+	testing.expectf(t, top[1] < 120 && bottom[0] > 235 && bottom[1] > 235, "luminance mask top %v bottom %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(top[0]), fmt.value(top[1]), fmt.value(top[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(bottom[0]), fmt.value(bottom[1]), fmt.value(bottom[2]))))
+	// exclude: the top half minus its left half, plus the bottom-left quarter
+	xr := rect(f, "xor")
+	tl, tr := px(img, xr.min.x + 10, xr.min.y + 10), px(img, xr.max.x - 10, xr.min.y + 10)
+	bl, br := px(img, xr.min.x + 10, xr.max.y - 10), px(img, xr.max.x - 10, xr.max.y - 10)
+	testing.expectf(t, tl == {255, 255, 255} && tr != {255, 255, 255} && bl != {255, 255, 255} && br == {255, 255, 255}, "exclude: %v %v %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(tl[0]), fmt.value(tl[1]), fmt.value(tl[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(tr[0]), fmt.value(tr[1]), fmt.value(tr[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(bl[0]), fmt.value(bl[1]), fmt.value(bl[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(br[0]), fmt.value(br[1]), fmt.value(br[2]))))
+	// clip text: the gradient through the glyphs, the box itself white, no gray of the text color
+	cr := rect(f, "ct")
+	colored, gray := 0, 0
+	for y := cr.min.y; y < cr.max.y; y += 1 {
+		for x := cr.min.x; x < cr.max.x; x += 1 {
+			p := px(img, x, y)
+			if p[1] < 60 && (p[0] > 150 || p[2] > 150) { colored += 1 }
+			if abs(p[0] - p[1]) < 12 && abs(p[1] - p[2]) < 12 && p[0] < 180 { gray += 1 }
+		}
+	}
+	testing.expectf(t, colored > 150 && gray < 5, "background-clip: text: %d gradient pixels, %d gray", fmt.value(colored), fmt.value(gray))
+	testing.expectf(t, px(img, cr.max.x - 2, cr.min.y + 2) == {255, 255, 255}, "around the glyphs the box shows nothing")
+	// the fieldset's top border runs through the legend's middle, interrupted behind it
+	fs, lg := rect(f, "fs"), rect(f, "lg")
+	mid := (lg.min.y + lg.max.y) * 0.5
+	testing.expectf(t, lg.min.y < fs.min.y + 2 && lg.min.x > fs.min.x + 20, "the legend is on the top border ((%.1f,%.1f) in (%.1f,%.1f))", fmt.value(lg.min.x), fmt.value(lg.min.y), fmt.value(fs.min.x), fmt.value(fs.min.y))
+	border := px(img, fs.min.x + 6, mid)
+	testing.expectf(t, border[2] > 150 && border[0] < 90, "top border at the legend's middle %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(border[0]), fmt.value(border[1]), fmt.value(border[2]))))
+	testing.expectf(t, px(img, lg.min.x + 1, mid) == {255, 255, 255}, "the border stops at the legend's border box %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(px(img, lg.min.x + 1, mid)[0]), fmt.value(px(img, lg.min.x + 1, mid)[1]), fmt.value(px(img, lg.min.x + 1, mid)[2]))))
+	above := px(img, fs.min.x + 6, fs.min.y + 1)
+	testing.expectf(t, above == {255, 255, 255}, "above the moved border: nothing %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(above[0]), fmt.value(above[1]), fmt.value(above[2]))))
+	// a border through the legend's middle at a fractional y (a 20 px legend on a 3 px border: 8.5 px down): the pixel
+	// row the border only partly covers is not drawn behind the legend either (its text is white: all white)
+	fs2, lg2 := rect(f, "fs2"), rect(f, "lg2")
+	shift, _, ok := lay.fieldset_border(&f.l, lay.box_index(&f.l, dom.find_by_id(f.doc, "fs2")))
+	testing.expectf(t, ok && shift != f32(int(shift)), "a fractional shift (%v)", fmt.value(shift))
+	for composited in ([2]bool{false, true}) {
+		pic := cx_paint(f, composited)
+		leaked := 0
+		for y := fs2.min.y; y < lg2.max.y; y += 1 {
+			for x := lg2.min.x + 1; x < lg2.max.x - 1; x += 1 {
+				if px(pic, x, y) != {255, 255, 255} { leaked += 1 }
+			}
+		}
+		testing.expectf(t, leaked == 0, "composited %v: %d pixels of the border behind the legend (%.1f,%.1f)", fmt.value(composited), fmt.value(leaked), fmt.value(lg2.min.x), fmt.value(lg2.min.y))
+	}
+}
+
+@(private = "file")
+composited_pages :: proc(t: ^testing.T) {
+	f := memory.allocator_new(context.allocator, Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cx_open(f, COMP_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer cx_close(f)
+	cx_paint(f, false)   // the glyph atlas fills in the same order for both
+	first := cx_same(t, f, "first frame")
+	testing.expectf(t, first > 2, "several chunks recorded (%d)", fmt.value(first))
+	cx_same(t, f, "scrolled down", 57)   // records what comes into view
+	// the document scrolls back between both: only the replay matrix changes
+	again := cx_same(t, f, "scrolled", 30)
+	testing.expectf(t, again == 0, "scrolling records nothing (%d)", fmt.value(again))
+	// a container scrolls: one slot changes
+	sc := dom.find_by_id(f.doc, "sc")
+	collections.map_alloc_set(&f.l.scroll, sc, [2]f32{0, 23})
+	moved := cx_same(t, f, "container scrolled")
+	testing.expectf(t, moved == 0, "scrolling a container records nothing (%d)", fmt.value(moved))
+	// the document scrolls across: as down, only the replay matrix changes
+	lay.set_doc_scroll_x(&f.l, 11)
+	across := cx_same(t, f, "scrolled across", 30)
+	testing.expectf(t, across == 0, "scrolling across records nothing (%d)", fmt.value(across))
+	lay.set_doc_scroll_x(&f.l, 0)
+}
+
+TRANSFORM_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #fff; font-size: 13px }
+.t { margin: 30px; width: 120px; height: 60px; background: #ffd8a8; border: 2px solid #e8590c; border-radius: 10px; transform: rotate(12deg) }
+.u { margin: 10px 40px; width: 100px; height: 40px; background: #b2f2bb; transform: translate(20px, 4px) }
+.f { position: fixed; right: 4px; bottom: 4px; width: 50px; height: 30px; background: #e64980 }
+.s { position: sticky; top: 0; height: 20px; background: #845ef7 }
+.long { height: 900px }
+</style></head><body><div class="s">sticky</div><div class="t">Turned <b>text</b></div><div class="u">moved</div><div class="f"></div><div class="long"></div></body></html>`
+
+@(private = "file")
+transforms_move_slots :: proc(t: ^testing.T) {
+	f := memory.allocator_new(context.allocator, Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cx_open(f, TRANSFORM_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer cx_close(f)
+	cx_paint(f, false)
+	cx_same(t, f, "transformed page", 0, 2)
+	cx_same(t, f, "scrolled under fixed and sticky boxes", 40, 2)
+	// a transform animation: the refresh path gives the space another matrix
+	turned := -1
+	for &sp, i in collections.array_alloc_slice(&f.l.spaces) { if sp.kind == .Transform && sp.data.transform.mat[1] != 0 { turned = i } }
+	testing.expect(t, turned >= 0)
+	f.l.spaces.data[turned].data.transform.mat = lay.mat_mul(f.l.spaces.data[turned].data.transform.mat, lay.Matrix{0.96, 0.28, -0.28, 0.96, 0, 0})
+	f.l.passes[.Refresh] += 1
+	n := cx_same(t, f, "rotated further", 40, 2)
+	testing.expectf(t, n == 0, "a moved transform records nothing (%d)", fmt.value(n))
+}
+
+@(private = "file")
+recording_follows_changes :: proc(t: ^testing.T) {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
+	for i in 0 ..< 60 { fmt.printf_builder(&sb, `<p id="p%d">Paragraph %d with a little text.</p>`, fmt.value(i), fmt.value(i)) }
+	strings.allocator_builder_append_string(&sb, `</body></html>`)
+	f := memory.allocator_new(context.allocator, Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cx_open(f, strings.allocator_builder_to_string(&sb)) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer cx_close(f)
+	at :: 650   // paragraphs 32 to 47 show
+	cx_paint(f, false, at)
+	total := cx_same(t, f, "paragraphs", at)
+	c := collections.map_alloc_get_or_zero(&comps, &f.l)
+	testing.expectf(t, total >= 4 && c.chunks.count >= 4, "several chunks (%d recorded, %d chunks)", fmt.value(total), fmt.value(c.chunks.count))
+	// a paint value changes (a new style record for one paragraph, as a hover restyle gives): one chunk records again
+	p44 := dom.find_by_id(f.doc, "p44")
+	for &it in collections.array_alloc_slice(&f.l.items) {
+		if it.node != p44 || it.kind != .Box { continue }
+		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc^ = it.cs^
+		nc.background_color = {1, 0.8, 0.2, 1}
+		it.cs = nc
+	}
+	f.l.restyled += 1
+	f.l.passes[.Refresh] += 1
+	n := cx_same(t, f, "a background color changed", at)
+	testing.expectf(t, n == 1, "one chunk recorded again (%d)", fmt.value(n))
+	// a layout pass that changes one paragraph's text: the chunks before it keep their pictures
+	// pictures by content, before
+	versions := collections.map_alloc_make(context.temp_allocator, u64, u64, c.chunks.count)
+	for ch in collections.array_alloc_slice(&c.chunks) { if ch.recorded && ch.pic != nil { collections.map_alloc_set(&versions, ch.sig, ch.pic.version) } }
+	dom.set_text_content(f.doc, dom.find_by_id(f.doc, "p40"), "Paragraph forty, longer now: it wraps onto a second line because it holds much more text than before.")
+	old := f.st
+	f.st = style.compute_styles(f.eng, f.doc, {})
+	cx_layout(f)
+	style.styled_destroy(old)
+	m := cx_same(t, f, "after a layout pass", at)
+	c = collections.map_alloc_get_or_zero(&comps, &f.l)
+	kept, changed := 0, 0
+	for ch in collections.array_alloc_slice(&c.chunks) {
+		if !ch.visible || ch.immediate { continue }
+		if v, ok := collections.map_alloc_get(&versions, ch.sig); ok {
+			kept += 1
+			testing.expectf(t, ch.pic.version == v, "chunk [%d, %d): same content, not recorded again", fmt.value(ch.first), fmt.value(ch.end))
+		} else {
+			changed += 1
+		}
+	}
+	testing.expectf(t, kept > 0 && m == changed, "a layout pass records the changed chunks only (%d recorded, %d changed, %d kept, %d before)", fmt.value(m), fmt.value(changed), fmt.value(kept), fmt.value(total))
+}
+
+// Text through the browser's text stack: fallback (the arrow in a Latin font, emoji), ligatures, bidi (an Arabic
+// paragraph with digits and Latin), color emoji with modifiers and ZWJ sequences, letter-spacing, justification,
+// small caps, and text rotated and scaled by a transform (rasterized at its screen size in the picture as directly).
+TEXT_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #fff; color: #111; font: 15px 'Segoe UI' }
+p { margin: 3px 6px }
+.sp { letter-spacing: 2px; word-spacing: 4px }
+.j { text-align: justify; width: 220px }
+.t { margin: 18px 30px; width: 200px; transform: rotate(-8deg) scale(1.3); background: #fff3bf }
+.sc { font-variant: small-caps }
+.long { height: 600px }
+</style></head><body>
+<p>office &#x2190; back, affluent fjords</p>
+<p dir="rtl">&#x645;&#x631;&#x62D;&#x628;&#x627; &#x628;&#x627;&#x644;&#x639;&#x627;&#x644;&#x645; 123 abc</p>
+<p>emoji &#x1F600;&#x1F44D;&#x1F3FD; family &#x1F468;&#x200D;&#x1F469;&#x200D;&#x1F467; &#x5E9;&#x5DC;&#x5D5;&#x5DD; end</p>
+<p class="sp">spaced out words</p>
+<p class="j">justified text that wraps onto more than one line in this narrow box</p>
+<div class="t">Turned &#x639;&#x631;&#x628;&#x64A; &#x1F600; text</div>
+<p class="sc">Small Caps Here</p>
+<div class="long"></div>
+</body></html>`
+
+@(private = "file")
+multilingual_text :: proc(t: ^testing.T) {
+	f := memory.allocator_new(context.allocator, Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cx_open(f, TEXT_PAGE, real = true) { testing.fail_now(t, "no D3D11 device (WARP) or Segoe UI") }
+	defer cx_close(f)
+	cx_paint(f, false)   // the glyph atlas fills in the same order for both
+	cx_same(t, f, "multilingual text", 0, 2)
+	again := cx_same(t, f, "multilingual text scrolled", 31, 2)
+	testing.expectf(t, again == 0, "scrolling text records nothing (%d)", fmt.value(again))
+	// the atlas pages its glyphs are on are cleared: every picture with text is stale and records again
+	font.clear_atlas(&f.fonts)
+	n := cx_same(t, f, "after the glyph atlas was cleared", 31, 2)
+	testing.expectf(t, n > 0, "pictures with text recorded again (%d)", fmt.value(n))
+}
+////////////////////////////////
+// 3D planes: the same pixels composited and drawn directly, and what is on screen where it should be.
+
+@(private = "file")
+cx_px :: proc(img: []u8, x, y: int) -> [4]int {
+	o := (y * COMP_SIZE.x + x) * 4
+	return {int(img[o]), int(img[o + 1]), int(img[o + 2]), int(img[o + 3])}
+}
+
+@(test)
+planes_paint_members_of_a_3d_context :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 700px; width: 340px; height: 280px; position: relative }
+		.root { position: absolute; left: 40px; top: 30px; width: 120px; height: 120px; transform-style: preserve-3d }
+		.m { position: absolute; inset: 0; background: rgb(255, 0, 0) }
+		.n { position: absolute; left: 150px; top: 0; width: 60px; height: 60px; background: rgb(0, 0, 255); transform: translateZ(10px) }
+		</style></head><body><div class=stage><div class=root><div class=m style="transform:translateZ(1px)"></div><div class=n></div></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	for composited in ([]bool{true, false}) {
+		img := cx_paint(&f, composited)
+		testing.expectf(t, cx_px(img, 100, 90) == {255, 0, 0, 255}, "composited %v: the member plane shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 100, 90)[0]), fmt.value(cx_px(img, 100, 90)[1]), fmt.value(cx_px(img, 100, 90)[2]), fmt.value(cx_px(img, 100, 90)[3]))))
+		testing.expectf(t, cx_px(img, 220, 50) == {0, 0, 255, 255}, "composited %v: the second member (outside its root's own box) shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 220, 50)[0]), fmt.value(cx_px(img, 220, 50)[1]), fmt.value(cx_px(img, 220, 50)[2]), fmt.value(cx_px(img, 220, 50)[3]))))
+	}
+}
+// Planes: a plane whose content did not change is kept: tilting it again records nothing and draws nothing again, and the
+// pixels are the ones direct drawing gives.
+@(test)
+planes_tilt_is_a_matrix_only :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 500px; width: 340px; height: 280px; position: relative }
+		.card { position: absolute; left: 60px; top: 50px; width: 200px; height: 120px; background: linear-gradient(135deg, #e03131, #1971c2); border-radius: 12px; transform: rotateY(20deg) }
+		</style></head><body><div class=stage><div class=card>Card</div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	// settle: recorded, then drawn twice so the toolkit keeps the layer
+	for _ in 0 ..< 3 { cx_paint(&f, true) }
+	card := &f.l.spaces.data[0]
+	card_i := i32(0)
+	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
+	testing.expect(t, lay.space_is_plane(card), "the card is a plane")
+	for deg in ([]f32{30, 40, 50}) {
+		a := deg * 3.1415927 / 180
+		co, si := math.cos(a), math.sin(a)
+		// rotateY(deg) about the middle of the card: translate(c) * rotateY * translate(-c)
+		c := lay.Vec2{f.l.boxes.data[card.box].abs.x + 100, f.l.boxes.data[card.box].abs.y + 60}
+		ry := style.Matrix4{co, 0, -si, 0, 0, 1, 0, 0, si, 0, co, 0, 0, 0, 0, 1}
+		lay.space_plane(&f.l, card_i).mat4 = style.m4_mul(style.m4_translate(c.x, c.y, 0), style.m4_mul(ry, style.m4_translate(-c.x, -c.y, 0)))
+		img := cx_paint(&f, true)
+		stats := composite_stats
+		kept := draw.layer_cache_stats(&f.dc)
+		testing.expectf(t, stats.recorded == 0, "%v degrees: nothing is recorded again (%v)", fmt.value(deg), fmt.value("<Composite_Stats>"))
+		testing.expectf(t, kept.hits >= 1 && kept.misses == 0, "%v degrees: the plane comes from the cache (%v)", fmt.value(deg), fmt.value("<Layer_Cache_Stats>"))
+		// the same frame with nothing kept: drawn again, the same pixels (at the scale the plane has while it moves: at rest it
+		// would be rasterized sharper)
+		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_alloc_set(&plane_mem, k, Plane_Mem{scale = v.scale, mat = 0, ms = v.ms}) }
+		draw.set_layer_cache(&f.dc, 0)
+		again := cx_paint(&f, true)
+		draw.set_layer_cache(&f.dc, draw.LAYER_CACHE_DEFAULT_BUDGET)
+		worst, count := cx_diff(img, again)
+		testing.expectf(t, worst <= 1, "%v degrees: kept plane differs from drawing it (%d bytes, worst %d)", fmt.value(deg), fmt.value(count), fmt.value(worst))
+		for _ in 0 ..< 2 { cx_paint(&f, true) }   // (kept again for the next angle)
+	}
+}
+
+// backface-visibility: hidden hides what faces away inside a preserve-3d context; a layer lifted above a tilted card stays
+// above it whatever the tilt (it is drawn after the plane it rides on).
+@(test)
+planes_backfaces_and_depth_order :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 600px; width: 340px; height: 280px; position: relative }
+		.flip { position: absolute; left: 20px; top: 20px; width: 120px; height: 120px; transform-style: preserve-3d; transform: rotateY(180deg) }
+		.face { position: absolute; inset: 0; backface-visibility: hidden; background: rgb(255, 0, 0) }
+		.back { position: absolute; inset: 0; backface-visibility: hidden; background: rgb(0, 160, 0); transform: rotateY(180deg) }
+		.scene { position: absolute; left: 180px; top: 20px; width: 140px; height: 140px; transform-style: preserve-3d; transform: rotateX(55deg) rotateY(40deg) }
+		.base { position: absolute; inset: 0; background: rgb(255, 0, 0) }
+		.lift { position: absolute; left: 40px; top: 40px; width: 60px; height: 60px; background: rgb(0, 0, 255); transform: translateZ(25px) }
+		</style></head><body><div class=stage><div class=flip><div class=face></div><div class=back></div></div>
+		<div class=scene><div class=base></div><div class=lift></div></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	for composited in ([]bool{true, false}) {
+		img := cx_paint(&f, composited)
+		// the card is turned over: its green back shows, its red front does not
+		p := cx_px(img, 80, 80)
+		testing.expectf(t, p[1] > 150 && p[0] < 40, "composited %v: the back shows where the front faces away: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+		// the lifted layer is above the base at its own projected middle
+		v := lay.view_make(&f.l, {f32(COMP_SIZE.x), f32(COMP_SIZE.y)}, 0, cull = false)
+		var_lift: lay.Box
+		for &b in collections.array_alloc_slice(&f.l.boxes) { if .Plane in b.flags && b.cs != nil && b.cs.width.v == 60 { var_lift = b } }
+		mid, ok := lay.plane_project(&f.l, &v, var_lift.space, {var_lift.abs.x + 30, var_lift.abs.y + 30})
+		testing.expect(t, ok)
+		q := cx_px(img, int(mid.x), int(mid.y))
+		testing.expectf(t, q[2] > 200 && q[0] < 60, "composited %v: the lifted layer is over its base at (%.1f,%.1f): %v", fmt.value(composited), fmt.value(mid.x), fmt.value(mid.y), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
+	}
+}
+
+// A face with backface-visibility: hidden that is turned away is not painted at all (open_plane counts it in planes_culled). The same page
+// with the face visible skips none, and both show the same picture (the back is over where the front would be).
+@(test)
+planes_a_hidden_turned_away_face_is_not_painted :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	layers: [2]int
+	pictures: [2][]u8   // (the temporary allocator's)
+	for hidden, k in ([]bool{true, false}) {
+		f: Cx
+		page := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+			.stage { perspective: 600px; width: 200px; height: 200px; position: relative }
+			.flip { position: absolute; left: 20px; top: 20px; width: 120px; height: 120px; transform-style: preserve-3d; transform: rotateY(180deg) }
+			.face { position: absolute; inset: 0; background: rgb(255, 0, 0); `, hidden ? "backface-visibility: hidden" : "", ` }
+			.back { position: absolute; inset: 0; background: rgb(0, 160, 0); transform: rotateY(180deg) translateZ(1px) }
+			</style></head><body><div class=stage><div class=flip><div class=face></div><div class=back></div></div></div></body></html>`}) or_else "")
+		if !cx_open(&f, page) {
+			cx_close(&f)
+			testing.fail_now(t, "no device")
+		}
+		before := planes_culled
+		for _ in 0 ..< 3 { cx_paint(&f, true) }
+		img := cx_paint(&f, true)
+		layers[k] = planes_culled - before
+		pictures[k] = img
+		cx_close(&f)
+	}
+	testing.expectf(t, layers[0] == 4 && layers[1] == 0, "the hidden face is skipped at each of the four frames, the visible one never (%d with it hidden, %d visible)", fmt.value(layers[0]), fmt.value(layers[1]))
+	worst, count := cx_diff(pictures[0], pictures[1])
+	testing.expectf(t, worst <= 1, "the same picture (%d bytes differ, worst %d)", fmt.value(count), fmt.value(worst))
+}
+
+// Planes that cut through each other: two members of a preserve-3d context in an X (rotateY +45 and -45 about the same axis)
+// are split along their line of intersection, each in front on its own side.
+@(test)
+planes_cutting_through_each_other_are_split :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 600px; width: 340px; height: 280px; position: relative }
+		.root { position: absolute; left: 100px; top: 60px; width: 120px; height: 120px; transform-style: preserve-3d }
+		.a, .b { position: absolute; inset: 0 }
+		.a { background: rgb(255, 0, 0); transform: rotateY(45deg) }
+		.b { background: rgb(0, 0, 255); transform: rotateY(-45deg) }
+		</style></head><body><div class=stage><div class=root><div class=a></div><div class=b></div></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	for composited in ([]bool{true, false}) {
+		img := cx_paint(&f, composited)
+		testing.expectf(t, cx_px(img, 140, 120)[0] > 240 && cx_px(img, 140, 120)[2] < 20, "composited %v: left of the crossing is the first plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 140, 120)[0]), fmt.value(cx_px(img, 140, 120)[1]), fmt.value(cx_px(img, 140, 120)[2]), fmt.value(cx_px(img, 140, 120)[3]))))
+		testing.expectf(t, cx_px(img, 180, 120)[2] > 240 && cx_px(img, 180, 120)[0] < 20, "composited %v: right of the crossing is the second plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 180, 120)[0]), fmt.value(cx_px(img, 180, 120)[1]), fmt.value(cx_px(img, 180, 120)[2]), fmt.value(cx_px(img, 180, 120)[3]))))
+	}
+}
+
+// mix-blend-mode and backdrop-filter on a plane act on the projected quad.
+@(test)
+planes_blend_and_backdrop_filter :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 600px; width: 340px; height: 280px; position: relative; background: repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px) }
+		.m { position: absolute; left: 20px; top: 20px; width: 120px; height: 100px; background: rgb(128, 128, 128); mix-blend-mode: multiply; transform: rotateY(25deg) }
+		.g { position: absolute; left: 200px; top: 20px; width: 120px; height: 100px; border-radius: 20px; backdrop-filter: blur(8px); transform: rotateY(25deg) }
+		</style></head><body><div class=stage><div class=m></div><div class=g></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	for composited in ([]bool{true, false}) {
+		img := cx_paint(&f, composited)
+		// multiply: black stripes stay black, white ones become the gray of the plane
+		whites, blacks, grays := 0, 0, 0
+		for x in 60 ..< 100 {
+			p := cx_px(img, x, 70)
+			if p[0] < 8 { blacks += 1 }
+			if p[0] > 110 && p[0] < 145 { grays += 1 }
+			if p[0] > 245 { whites += 1 }
+		}
+		testing.expectf(t, blacks > 12 && grays > 12 && whites == 0, "composited %v: multiply on the turned plane: %d black, %d gray, %d white", fmt.value(composited), fmt.value(blacks), fmt.value(grays), fmt.value(whites))
+		// backdrop blur: inside the glass the stripes are gone, outside they stay
+		lo, hi := 255, 0
+		for x in 235 ..< 275 {
+			v := cx_px(img, x, 70)[0]
+			lo, hi = min(lo, v), max(hi, v)
+		}
+		testing.expectf(t, hi - lo < 90, "composited %v: the glass blurs what is under it (levels %d..%d)", fmt.value(composited), fmt.value(lo), fmt.value(hi))
+		lo, hi = 255, 0
+		for x in 160 ..< 180 {
+			v := cx_px(img, x, 70)[0]
+			lo, hi = min(lo, v), max(hi, v)
+		}
+		testing.expectf(t, hi - lo > 240, "composited %v: outside the glass the stripes stay (levels %d..%d)", fmt.value(composited), fmt.value(lo), fmt.value(hi))
+	}
+}
+
+// A form control painted in a plane: the pointer maps back through the projection (and the layer's texel map and the stack's
+// transform), exactly, to the coordinates its content rect is in.
+@(test)
+planes_painted_control_projection :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><body>x`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	// frame -> screen: a 50 degree turn about the y axis with a 300 px perspective, about (100, 80)
+	a := f32(50 * 3.14159265358979323846 / 180)
+	co, si := math.cos(a), math.sin(a)
+	ry := style.Matrix4{co, 0, -si, 0, 0, 1, 0, 0, si, 0, co, 0, 0, 0, 0, 1}
+	pers := style.IDENTITY_MATRIX4
+	pers[11] = -1.0 / 300
+	m := style.m4_mul(style.m4_translate(100, 80, 0), style.m4_mul(pers, style.m4_mul(ry, style.m4_translate(-100, -80, 0))))
+	draw.begin_frame(&f.dc, {f32(COMP_SIZE.x), f32(COMP_SIZE.y)})
+	ctl_plane = Ctl_Plane{ok = true, h = lay.plane_h3(m)}
+	defer ctl_plane = {}
+	draw.push_plane(&f.dc, draw.Rect{{10, 20}, {210, 140}}, 2)
+	draw.push_transform(&f.dc, draw.affine_translate({5, 7}))
+	fwd, inv, ok := painted_projection(&f.dc, draw.current_transform(&f.dc))
+	testing.expect(t, ok)
+	for u in ([]lay.Vec2{{40, 50}, {10, 20}, {180, 110}, {95, 66}}) {
+		p, pok := lay.h3_apply(fwd, u)
+		want, _ := lay.h3_apply(ctl_plane.h, u + lay.Vec2{5, 7})
+		testing.expectf(t, pok && math.absolute(p.x - want.x) < 0.01 && math.absolute(p.y - want.y) < 0.01, "(%.1f,%.1f) goes where the plane puts it: (%.2f,%.2f), want (%.2f,%.2f)", fmt.value(u.x), fmt.value(u.y), fmt.value(p.x), fmt.value(p.y), fmt.value(want.x), fmt.value(want.y))
+		back, bok := lay.h3_apply(inv, p)
+		testing.expectf(t, bok && math.absolute(back.x - u.x) < 0.01 && math.absolute(back.y - u.y) < 0.01, "the pointer at (%.2f,%.2f) is back at (%.2f,%.2f), want (%.1f,%.1f)", fmt.value(p.x), fmt.value(p.y), fmt.value(back.x), fmt.value(back.y), fmt.value(u.x), fmt.value(u.y))
+	}
+	draw.pop_transform(&f.dc)
+	draw.discard_plane(&f.dc, draw.pop_plane(&f.dc))
+	draw.end_frame(&f.dc)
+}
+
+// The density a plane's projection asks for is the larger singular value of the Jacobian (the smaller is the stretch along the
+// slant): both match finite differences, and the scale steps are a quarter octave.
+@(test)
+planes_density_is_the_jacobian :: proc(t: ^testing.T) {
+	test_app(t)
+	a := f32(60 * 3.14159265358979323846 / 180)
+	co, si := math.cos(a), math.sin(a)
+	ry := style.Matrix4{co, 0, -si, 0, 0, 1, 0, 0, si, 0, co, 0, 0, 0, 0, 1}
+	pers := style.IDENTITY_MATRIX4
+	pers[11] = -1.0 / 250
+	m := style.m4_mul(style.m4_translate(150, 100, 0), style.m4_mul(pers, style.m4_mul(ry, style.m4_translate(-100, -60, 0))))
+	proj :: proc(m: style.Matrix4, p: lay.Vec2) -> lay.Vec2 {
+		h := style.m4_apply(m, p.x, p.y, 0)
+		return {h[0] / h[3], h[1] / h[3]}
+	}
+	for p in ([]lay.Vec2{{0, 0}, {200, 0}, {200, 120}, {100, 60}, {10, 100}}) {
+		h := style.m4_apply(m, p.x, p.y, 0)
+		got, got_least := plane_density_at(m, Plane_Vert{p, {h[0], h[1], h[3]}})
+		e := f32(0.01)
+		dx := (proj(m, p + lay.Vec2{e, 0}) - proj(m, p - lay.Vec2{e, 0})) / (2 * e)
+		dy := (proj(m, p + lay.Vec2{0, e}) - proj(m, p - lay.Vec2{0, e})) / (2 * e)
+		g11, g12, g22 := dx.x * dx.x + dx.y * dx.y, dx.x * dy.x + dx.y * dy.y, dy.x * dy.x + dy.y * dy.y
+		root := math.sqrt((g11 - g22) * (g11 - g22) + 4 * g12 * g12)
+		want, want_least := math.sqrt(0.5 * (g11 + g22 + root)), math.sqrt(0.5 * (g11 + g22 - root))
+		testing.expectf(t, math.absolute(got - want) < 0.01 * want, "density at (%.1f,%.1f): %.4f, finite differences %.4f", fmt.value(p.x), fmt.value(p.y), fmt.value(got), fmt.value(want))
+		testing.expectf(t, math.absolute(got_least - want_least) < 0.01 * want, "along the slant at (%.1f,%.1f): %.4f, finite differences %.4f", fmt.value(p.x), fmt.value(p.y), fmt.value(got_least), fmt.value(want_least))
+	}
+	testing.expect(t, quantize_scale(1.0001) == 1 && quantize_scale(0.5) == 0.5 && math.absolute(quantize_scale(1.3) - 1.4142135) < 1e-4)
+	// the polygon that shows: a plane partly behind the eye is cut at the eye plane, the rest by the screen
+	poly := plane_visible_polygon(m, lay.Rect{{-400, -300}, {600, 400}}, lay.Rect{{0, 0}, {360, 300}})
+	testing.expect(t, len(poly) >= 3)
+	for v in poly {
+		testing.expectf(t, v.h[2] > 0 && v.h[0] >= -0.01 * v.h[2] && v.h[0] <= 360.01 * v.h[2] && v.h[1] >= -0.01 * v.h[2] && v.h[1] <= 300.01 * v.h[2], "the vertex %v is on the screen", fmt.value("<Plane_Vert>"))
+	}
+}
+
+// A card of 440 x 277 css px (perspective 900px, device scale 1.75) tilted by a pointer at most (rotateX 14deg, rotateY 18deg) is
+// shown nowhere reduced enough to need mip levels: its layer, rasterized again at every frame of the tilt, builds none. Turned further
+// it builds them once the slant is more than the anisotropic taps take.
+@(test)
+planes_tilted_by_the_pointer_build_no_mips :: proc(t: ^testing.T) {
+	test_app(t)
+	W, H, PERSPECTIVE, DPR, TAPS :: 440, 277.4, 900, 1.75, 8
+	card :: proc(ax, ay: f32) -> style.Matrix4 {
+		rad :: 3.14159265358979323846 / 180
+		cx, sx, cy, sy := math.cos(ax * rad), math.sin(ax * rad), math.cos(ay * rad), math.sin(ay * rad)
+		rx := style.Matrix4{1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1}
+		ry := style.Matrix4{cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1}
+		pers := style.IDENTITY_MATRIX4
+		pers[11] = -1.0 / PERSPECTIVE
+		about_middle := style.m4_mul(style.m4_translate(W / 2, H / 2, 0), style.m4_mul(pers, style.m4_mul(rx, style.m4_mul(ry, style.m4_translate(-W / 2, -H / 2, 0)))))
+		return style.m4_mul(style.m4_scale(DPR, DPR, 1), about_middle)
+	}
+	needs :: proc(m: style.Matrix4) -> bool {
+		poly := plane_visible_polygon(m, lay.Rect{{0, 0}, {W, H}}, lay.Rect{{-1e9, -1e9}, {1e9, 1e9}})
+		density: f32
+		for v in poly { d, _ := plane_density_at(m, v); density = max(density, d) }
+		return plane_needs_mips(m, poly, quantize_scale(density), TAPS)
+	}
+	for tilt in ([][2]f32{{0, 0}, {14, 18}, {-14, -18}, {14, -18}}) {
+		testing.expectf(t, !needs(card(tilt.x, tilt.y)), "tilted by %v degrees the card needs no mip levels", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(tilt[0]), fmt.value(tilt[1]))))
+	}
+	testing.expect(t, !needs(card(0, 80)), "turned 80 degrees the anisotropic taps take the slant")
+	testing.expect(t, needs(card(0, 88)), "nearly edge-on it needs them")
+}
+
+// A plane turned toward the viewer so that perspective makes its near edge much larger than the layout size is rasterized
+// denser than 1 (it stays sharp), and one too big for the layer budget is rasterized for the part that shows, still dense.
+@(test)
+planes_are_rasterized_as_dense_as_they_show :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 260px; width: 360px; height: 300px; position: relative; overflow: hidden }
+		.card { position: absolute; left: 80px; top: 60px; width: 200px; height: 120px; background: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); transform: translateZ(120px) rotateY(55deg) }
+		.big { position: absolute; left: -1400px; top: -1400px; width: 3200px; height: 3200px; background: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); transform: rotateY(8deg) }
+		</style></head><body><div class=stage><div class=card></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	collections.map_alloc_clear(&plane_mem)
+	cx_paint(&f, true)
+	best: f32
+	for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; v := _me0.value; best = max(best, v.scale) }
+	testing.expectf(t, best >= 1.4, "the card nearer than its size is rasterized denser than 1 (%.2f)", fmt.value(best))
+	// the same on a page with a plane much bigger than the budget: the part that shows is rasterized, at a scale of at least 1
+	collections.map_alloc_clear(&plane_mem)
+	the_app.plane_settings.layer_bytes = 6 << 20
+	cx_close(&f)
+	f = {}
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 900px; width: 360px; height: 300px; position: relative; overflow: hidden }
+		.big { position: absolute; left: -1400px; top: -1400px; width: 3200px; height: 3200px; background: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); transform: rotateY(8deg) }
+		</style></head><body><div class=stage><div class=big></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	img := cx_paint(&f, true)
+	p := cx_px(img, 180, 150)
+	testing.expectf(t, p[0] > 20 && p[2] > 20 && p[1] < 12, "the visible part of the big plane is drawn: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+	best = 0
+	for _me1 in plane_mem.entries { if _me1.state != .Occupied do continue; v := _me1.value; best = max(best, v.scale) }
+	testing.expectf(t, best >= 0.9, "...at full density, not scaled down to fit (%.2f)", fmt.value(best))
+}
+
+// While a plane moves it keeps the scale it was rasterized at (no new layer at every frame); once its matrix has held still for
+// settle_ms it is rasterized at the scale it needs.
+@(test)
+planes_keep_their_scale_while_moving_and_sharpen_at_rest :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 300px; width: 360px; height: 300px; position: relative }
+		.card { position: absolute; left: 60px; top: 50px; width: 200px; height: 120px; background: linear-gradient(135deg, #e03131, #1971c2); transform: rotateY(1deg) }
+		</style></head><body><div class=stage><div class=card></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	collections.map_alloc_clear(&plane_mem)
+	scale_now :: proc() -> f32 {
+		s: f32
+		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; v := _me0.value; s = max(s, v.scale) }
+		return s
+	}
+	cx_paint(&f, true)
+	cx_paint(&f, true)
+	at_rest := scale_now()
+	card := &f.l.spaces.data[0]
+	card_i := i32(0)
+	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
+	a := f32(50 * 3.14159265358979323846 / 180)
+	co, si := math.cos(a), math.sin(a)
+	c := lay.Vec2{f.l.boxes.data[card.box].abs.x + 100, f.l.boxes.data[card.box].abs.y + 60}
+	ry := style.Matrix4{co, 0, -si, 0, 0, 1, 0, 0, si, 0, co, 0, 0, 0, 0, 1}
+	lay.space_plane(&f.l, card_i).mat4 = style.m4_mul(style.m4_translate(c.x, c.y, 0), style.m4_mul(ry, style.m4_translate(-c.x, -c.y, 0)))
+	cx_paint(&f, true)
+	moving := scale_now()
+	// a frame without a move between two moves (a pointer that drives the tilt): the scale holds
+	cx_paint(&f, true)
+	paused := scale_now()
+	pacer_of(the_app).frame_ms += the_app.plane_settings.settle_ms
+	cx_paint(&f, true)
+	settled := scale_now()
+	testing.expectf(t, at_rest <= 1.2, "at 1 degree the card needs about 1 texel per pixel (%.2f)", fmt.value(at_rest))
+	testing.expectf(t, moving == at_rest, "the first frame of the move keeps the scale (%.2f, was %.2f)", fmt.value(moving), fmt.value(at_rest))
+	testing.expectf(t, paused == moving, "a frame still for less than settle_ms keeps it (%.2f, was %.2f)", fmt.value(paused), fmt.value(moving))
+	testing.expectf(t, settled > moving * 1.2, "still for settle_ms, it is rasterized at the scale it needs (%.2f, was %.2f)", fmt.value(settled), fmt.value(moving))
+}
+
+// A flat 3D child on a plain 3D parent is composited on its own: animating it draws the parent again not at all (its layer
+// comes from the cache), and z-order is kept (what the parent paints after the child is over it).
+@(test)
+planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	f: Cx
+	if !cx_open(&f, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		.stage { perspective: 800px; width: 360px; height: 300px; position: relative }
+		.parent { position: absolute; left: 20px; top: 20px; width: 300px; height: 240px; background: rgb(200, 200, 255); transform: rotateY(12deg) }
+		.pre { position: absolute; left: 10px; top: 10px; width: 80px; height: 50px; background: rgb(255, 0, 0) }
+		.child { position: absolute; left: 110px; top: 60px; width: 90px; height: 90px; background: rgb(0, 160, 0); transform: rotateX(20deg) }
+		.post { position: absolute; left: 150px; top: 100px; width: 90px; height: 60px; background: rgb(0, 0, 255) }
+		</style></head><body><div class=stage><div class=parent><div class=pre></div><div class=child></div><div class=post></div></div></div></body></html>`) {
+		cx_close(&f)
+		testing.fail_now(t, "no device")
+	}
+	defer cx_close(&f)
+	for _ in 0 ..< 3 { cx_paint(&f, true) }
+	child: ^lay.Space
+	child_i := lay.NONE
+	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) && f.l.boxes.data[sp.box].cs != nil && f.l.boxes.data[sp.box].cs.width.v == 90 { child, child_i = &sp, i32(si) } }
+	testing.expect(t, child != nil, "the child is a plane")
+	if child == nil { return }
+	base_mat := lay.space_plane(&f.l, child_i).mat4
+	c := lay.Vec2{f.l.boxes.data[child.box].abs.x + 45, f.l.boxes.data[child.box].abs.y + 45}
+	for deg in ([]f32{30, 40, 50, 60}) {
+		a := deg * 3.14159265358979323846 / 180
+		co, si := math.cos(a), math.sin(a)
+		rx := style.Matrix4{1, 0, 0, 0, 0, co, si, 0, 0, -si, co, 0, 0, 0, 0, 1}
+		lay.space_plane(&f.l, child_i).mat4 = style.m4_mul(style.m4_translate(c.x, c.y, 0), style.m4_mul(rx, style.m4_translate(-c.x, -c.y, 0)))
+		img := cx_paint(&f, true)
+		stats := draw.layer_cache_stats(&f.dc)
+		testing.expectf(t, composite_stats.recorded == 0 && stats.misses == 0 && stats.hits >= 3, "%v degrees: nothing is drawn again, parent segments and child come from the cache (%v)", fmt.value(deg), fmt.value("<Layer_Cache_Stats>"))
+		// z-order: the child over the parent's content before it, the blue block (painted after) over the child
+		testing.expectf(t, cx_px(img, 60, 60)[0] > 240 && cx_px(img, 60, 60)[1] < 20, "%v degrees: the content before the child shows: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 60, 60)[0]), fmt.value(cx_px(img, 60, 60)[1]), fmt.value(cx_px(img, 60, 60)[2]), fmt.value(cx_px(img, 60, 60)[3]))))
+		blue := cx_px(img, 205, 160)
+		testing.expectf(t, blue[2] > 240 && blue[0] < 20, "%v degrees: what the parent paints after the child is over it: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(blue[0]), fmt.value(blue[1]), fmt.value(blue[2]), fmt.value(blue[3]))))
+		_ = base_mat
+		for _ in 0 ..< 2 { cx_paint(&f, true) }
+	}
+	// the same pixels with the child drawn into its parent's layer (the preference off), but for resampling at the edges
+	img := cx_paint(&f, true)
+	the_app.plane_settings.detach = false   // (the test's App)
+	again := cx_paint(&f, false)
+	worst, count := cx_diff(img, again)
+	log.info(fmt.printf_alloc(context.allocator, "detached vs merged: %d bytes differ, worst %d", fmt.value(count), fmt.value(worst)))
+	inside := 0
+	for y in 120 ..< 180 { for x in 110 ..< 150 {
+		a, b := cx_px(img, x, y), cx_px(again, x, y)
+		if abs(a[0] - b[0]) > 24 || abs(a[1] - b[1]) > 24 || abs(a[2] - b[2]) > 24 { inside += 1 }
+	} }
+	testing.expectf(t, inside < 40, "inside the child both ways give the same picture (%d pixels differ)", fmt.value(inside))
+}
+
+// Flat CSR storage in compute_floors and node_items_make produces exact clip chains and node item lists across rebuilds.
+@(test)
+compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
+	l: Layout
+	defer lay.destroy(&l)
+	defer composite_forget(&l)
+	c := comp_of(&l)
+
+	// Clip tree: 0 -> 1 -> 2, plus independent root clip 3.
+	collections.array_alloc_append(&l.clips, lay.Clip{parent = lay.NONE})
+	collections.array_alloc_append(&l.clips, lay.Clip{parent = 0})
+	collections.array_alloc_append(&l.clips, lay.Clip{parent = 1})
+	collections.array_alloc_append(&l.clips, lay.Clip{parent = lay.NONE})
+	collections.array_alloc_append(&l.boxes, lay.Box{clip = 0})
+	collections.array_alloc_append(&l.boxes, lay.Box{clip = 1})
+	collections.array_alloc_append(&l.boxes, lay.Box{clip = 2})
+	collections.array_alloc_append(&l.boxes, lay.Box{clip = 3})
+	// Group 0: [0]; Group 1 extends 0: [0, 1]; Group 2 breaks prefix on 1: [0, 1, 3]; Group 3 breaks prefix on 2: [0, 1, 3, 0, 1, 2].
+	collections.array_alloc_append(&l.groups, lay.Group{parent = lay.NONE, box = 0})
+	collections.array_alloc_append(&l.groups, lay.Group{parent = 0, box = 1})
+	collections.array_alloc_append(&l.groups, lay.Group{parent = 1, box = 3})
+	collections.array_alloc_append(&l.groups, lay.Group{parent = 2, box = 2})
+	compute_floors(c, &l)
+	eq_i32 :: proc(a, b: []i32) -> bool {
+		if len(a) != len(b) { return false }
+		for v, i in a { if v != b[i] { return false } }
+		return true
+	}
+	testing.expect_value(t, c.floor_start.count, 5)
+	testing.expect(t, eq_i32(comp_floor_clips(c, 0), {0}))
+	testing.expect(t, eq_i32(comp_floor_clips(c, 1), {0, 1}))
+	testing.expect(t, eq_i32(comp_floor_clips(c, 2), {0, 1, 3}))
+	testing.expect(t, eq_i32(comp_floor_clips(c, 3), {0, 1, 3, 0, 1, 2}))
+	testing.expect(t, comp_floor_clips(c, -1) == nil && comp_floor_clips(c, 99) == nil)
+
+	chain := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	it_ext := lay.Display_Item{group = 1, clip = 2}
+	testing.expect(t, eq_i32(local_clips(c, &l, &it_ext, &chain), {2}))
+	it_brk := lay.Display_Item{group = 1, clip = 3}
+	testing.expect(t, eq_i32(local_clips(c, &l, &it_brk, &chain), {3}))
+
+	// Shrink groups and rebuild CSR floors.
+	_ = collections.array_alloc_resize(&l.groups, 1)
+	compute_floors(c, &l)
+	testing.expect_value(t, c.floor_start.count, 2)
+	testing.expect(t, eq_i32(comp_floor_clips(c, 0), {0}))
+
+	// Interleaved items per DOM node, including NIL_HANDLE entries.
+	h1 := base.handle_make(1, 1)
+	h2 := base.handle_make(2, 1)
+	h3 := base.handle_make(3, 1)
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = base.NIL_HANDLE})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h2})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h3})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
+	collections.array_alloc_append(&l.items, lay.Display_Item{node = h3})
+	node_items_make(c, &l)
+	testing.expect(t, c.node_items_ok)
+	testing.expect_value(t, c.node_item_ranges.count, 3)
+	testing.expect_value(t, c.node_item_list.count, 6)
+	r1 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h1)
+	r2 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h2)
+	r3 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h3)
+	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r1[0]:r1[1]], {0, 3, 5}))
+	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r2[0]:r2[1]], {2}))
+	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r3[0]:r3[1]], {4, 6}))
+
+	// Rebuild CSR node items after shrinking display list.
+	_ = collections.array_alloc_resize(&l.items, 2)
+	node_items_make(c, &l)
+	testing.expect_value(t, c.node_item_ranges.count, 1)
+	testing.expect_value(t, c.node_item_list.count, 1)
+	r1 = collections.map_alloc_get_or_zero(&c.node_item_ranges, h1)
+	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r1[0]:r1[1]], {0}))
+}
+
+// ======== config_ui_test.fm ========
+// about:config's model: the rows and the category counts for a search, the filters and the folded groups.
+
+@(private = "file")
+kinds :: proc(v: ^Config_View) -> string {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	for r, i in collections.array_alloc_slice(&v.model) {
+		if i > 0 { strings.allocator_builder_append_byte(&sb, ' ') }
+		switch r.kind {
+		case .Header:  strings.allocator_builder_append_string(&sb, "#"); strings.allocator_builder_append_string(&sb, r.group)
+		case .Pref:    strings.allocator_builder_append_string(&sb, r.name)
+		case .Desktop: strings.allocator_builder_append_string(&sb, "desktop")
+		case .Engines: strings.allocator_builder_append_string(&sb, "engines")
+		}
+	}
+	return strings.allocator_builder_to_string(&sb)
+}
+
+@(test)
+config_model_groups_searches_and_filters :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	defs := [5]config.Def{
+		{name = "blocker.badge.enabled", kind = .Bool, default = {b = true}, description = "Show the number of blocked requests on the shield."},
+		{name = "blocker.badge.style", kind = .String, default = {s = "corner"}, choices = {"corner", "inside"}, description = "Where the count goes. More words."},
+		{name = "browser.homepage", kind = .String, default = {s = "about:home"}, description = "The page a new window opens."},
+		{name = "network.http.max_connections", kind = .Int, default = {i = 6}, bounded = true, min = 1, max = 64, description = "Connections per host."},
+		{name = "security.webauthn.testing.virtual_mode", kind = .String, default = {s = "accept"}, description = "A virtual authenticator."},
+	}
+	config.register(&p, defs[:])
+	v: Config_View
+	defer config_view_destroy(&v)
+
+	// everything, by category then name; the desktop row first in Browser
+	config_model(&v, &p, "", true)
+	testing.expect_value(t, kinds(&v), "#blocker blocker.badge.enabled blocker.badge.style #browser desktop browser.homepage #network network.http.max_connections #security security.webauthn.testing.virtual_mode")
+	testing.expect_value(t, v.labels.data[1], "Badge")
+	testing.expect_value(t, v.labels.data[2], "Badge style")
+	testing.expect_value(t, v.labels.data[4], "Desktop integration")
+	testing.expect_value(t, v.labels.data[6], "Network")
+	testing.expect_value(t, v.labels.data[7], "HTTP max connections")
+	testing.expect_value(t, v.model.data[0].count, 2)
+	testing.expect_value(t, v.model.data[3].count, 1)   // the desktop row is not a preference
+	testing.expect_value(t, v.cats.count, 4)
+	testing.expect_value(t, v.shown, 5)
+	testing.expect_value(t, v.modified, 0)
+
+	// a search: every word, over titles, names and descriptions; categories keep their counts of matches
+	config_model(&v, &p, "badge style", true)
+	testing.expect_value(t, kinds(&v), "#blocker blocker.badge.style")
+	testing.expect_value(t, v.cats.data[0].shown, 1)
+	testing.expect_value(t, v.cats.data[0].total, 2)
+	testing.expect_value(t, v.cats.data[1].shown, 0)
+	config_model(&v, &p, "start menu", true)
+	testing.expect_value(t, kinds(&v), "#browser desktop")
+	config_model(&v, &p, "nothing like this", true)
+	testing.expect_value(t, v.model.count, 0)
+
+	// a category: its rows only, no header
+	v.category = strings.clone_or_empty(context.allocator, "blocker")   // (config_set_category also scrolls the list: a toolkit call)
+	config_model(&v, &p, "", true)
+	testing.expect_value(t, kinds(&v), "blocker.badge.enabled blocker.badge.style")
+	memory.allocator_free_string(context.allocator, v.category)
+	v.category = ""
+
+	// modified only (and the counts follow the registry)
+	testing.expect_value(t, config.set_from_string(&p, "network.http.max_connections", "8", .User), config.Set_Error.None)
+	v.modified_only = true
+	config_model(&v, &p, "", true)
+	testing.expect_value(t, kinds(&v), "#network network.http.max_connections")
+	testing.expect_value(t, v.modified, 1)
+	testing.expect_value(t, v.cats.data[2].modified, 1)
+	v.modified_only = false
+
+	// a folded group keeps its header; a search shows it unfolded
+	toggle_group(&v, "blocker", true)
+	config_model(&v, &p, "", false)
+	testing.expect_value(t, kinds(&v), "#blocker #browser browser.homepage #network network.http.max_connections #security security.webauthn.testing.virtual_mode")
+	config_model(&v, &p, "badge", false)
+	testing.expect_value(t, kinds(&v), "#blocker blocker.badge.enabled blocker.badge.style")
+	toggle_group(&v, "blocker", false)
+
+	// opening a row's details or an error under it changes its identity (its height is measured again)
+	config_model(&v, &p, "", false)
+	before := v.ids.data[1]
+	toggle_details(&v, "blocker.badge.enabled", true)
+	config_model(&v, &p, "", false)
+	testing.expect(t, v.ids.data[1] != before)
+}
+
+// The tabs' preferences (browser.tabs.*: the row of tabs, the sidebar, pinned tabs, groups, sound) are the Tabs category of
+// about:config, titled without their "browser.tabs" ("Sidebar width"), and nothing else is in it.
+@(test)
+tab_preferences_make_the_tabs_category :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_all_prefs(&p)
+	v: Config_View
+	defer config_view_destroy(&v)
+	v.category = strings.clone_or_empty(context.allocator, "tabs")
+	config_model(&v, &p, "", false)
+	n := 0
+	for e in collections.array_alloc_slice(&p.entries) { if strings.has_prefix(e.def.name, "browser.tabs.") { n += 1; testing.expect_value(t, config_category(e.def.name), "tabs") } }
+	testing.expect(t, n >= 25)
+	rows := 0
+	for r in collections.array_alloc_slice(&v.model) { if r.kind == .Pref { rows += 1 } }
+	testing.expect_value(t, rows, n)
+	found := false
+	for r, i in collections.array_alloc_slice(&v.model) {
+		testing.expect(t, strings.has_prefix(r.name, "browser.tabs."), r.name)
+		if r.name == "browser.tabs.sidebar_width" { found = true; testing.expect_value(t, v.labels.data[i], "Sidebar width") }
+	}
+	testing.expect(t, found)
+	cat := false
+	for c in collections.array_alloc_slice(&v.cats) { if c.name == "tabs" { cat = true; testing.expect_value(t, config_category_title(c.name), "Tabs") } }
+	testing.expect(t, cat)
+}
+
+// Every preference the browser ships gets a title, and no two of a category read the same (two that differ by their unit
+// only keep it: "max body KB", "max body MB").
+@(test)
+every_preference_has_a_distinct_title :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_all_prefs(&p)
+	v: Config_View
+	defer config_view_destroy(&v)
+	config_model(&v, &p, "", false)
+	testing.expect_value(t, v.shown, p.entries.count)
+	seen := collections.map_alloc_make(context.temp_allocator, string, string, 0)
+	for r, i in collections.array_alloc_slice(&v.model) {
+		if r.kind != .Pref { continue }
+		title := v.labels.data[i]
+		testing.expect(t, title != "", r.name)
+		key := (strings.concatenate(context.temp_allocator, []string{r.group, "\x00", title}) or_else "")
+		if other, dup := collections.map_alloc_get(&seen, key); dup {
+			testing.expectf(t, false, "%s and %s both read %q", fmt.value(other), fmt.value(r.name), fmt.value(title))
+		}
+		collections.map_alloc_set(&seen, key, r.name)
+	}
+}
+
+// Editing a free-text String (such as network.user_agent), Int or Float preference in about:config commits on blur,
+// filter/unmount and tab leave (not only Enter); Reset and Escape clear fields whose default is empty; and the saved
+// prefs.txt reloads cleanly into net.settings_from_prefs.
+@(test)
+config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_prefs_init(app)
+	app_settings_read(app)
+	defer config_view_destroy(&app.config_view)
+	defer profile_writes_destroy(&app.recovery.writes)
+
+	fonts: font.State
+	font.init(&fonts)
+	defer font.destroy(&fonts)
+	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	s := memory.allocator_new(context.allocator, ui.State)
+	defer memory.allocator_free_ptr(context.allocator, s)
+	ui.init(s, &fonts, &theme)
+	defer ui.destroy(s)
+
+	build_cfg :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, events: []platform.Event = nil) {
+		ui.begin_build(s, {
+			window_size = {1100, 800}, events = events, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+		})
+		config_page(app, &app.config_view, &app.prefs)
+		ui.end_build()
+	}
+
+	edit_and_blur :: proc(t: ^testing.T, app: ^App, s: ^ui.State, ui_font: font.Font_Id, pref_name, text: string) {
+		ui.line_edit_set(&app.config_view.search, pref_name)
+		build_cfg(app, s, ui_font)
+		build_cfg(app, s, ui_font)
+		st, has := collections.map_alloc_get(&app.config_view.rows, pref_name)
+		if !testing.expectf(t, has && st.editor != 0, "editor built for %s", fmt.value(pref_name)) { return }
+		// Focus the field, replace its text, then blur by clicking outside without pressing Enter.
+		ui.set_focus(st.editor)
+		build_cfg(app, s, ui_font)
+		ui.line_edit_set(&st.field, text)
+		build_cfg(app, s, ui_font)
+		ui.set_focus(0)
+		build_cfg(app, s, ui_font)
+	}
+
+	// 1. Free-text String (network.user_agent), Int, and Float all commit on blur without Enter.
+	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 CustomWren/2.0")
+	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "Mozilla/5.0 CustomWren/2.0")
+	testing.expect_value(t, config.entry(&app.prefs, config.ref_of(&app.prefs, "network.user_agent")).source, config.Source.User)
+
+	edit_and_blur(t, app, s, ui_font, "network.max_connections_per_host", "12")
+	testing.expect_value(t, config.int_of(&app.prefs, "network.max_connections_per_host"), i64(12))
+
+	edit_and_blur(t, app, s, ui_font, "browser.scroll.key_line_px", "64.5")
+	testing.expect_value(t, config.float_of(&app.prefs, "browser.scroll.key_line_px"), f64(64.5))
+
+	// 2. Filtering away while the field still holds focus commits the edit instead of dropping it.
+	ui.line_edit_set(&app.config_view.search, "network.user_agent")
+	build_cfg(app, s, ui_font)
+	st := collections.map_alloc_get_or_zero(&app.config_view.rows, "network.user_agent")
+	ui.set_focus(st.editor)
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&st.field, "FilteredOutUA/3.0")
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&app.config_view.search, "browser.homepage")
+	build_cfg(app, s, ui_font)
+	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "FilteredOutUA/3.0")
+
+	// 3. Leaving the about:config tab while focused (page_view switching away) commits the edit.
+	ui.line_edit_set(&app.config_view.search, "network.user_agent")
+	build_cfg(app, s, ui_font)
+	st = collections.map_alloc_get_or_zero(&app.config_view.rows, "network.user_agent")
+	ui.set_focus(st.editor)
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&st.field, "TabLeaveUA/4.0")
+	build_cfg(app, s, ui_font)
+	ui.begin_build(s, {
+		window_size = {1100, 800}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+		base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+	})
+	page_view(app, nil)
+	ui.end_build()
+	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "TabLeaveUA/4.0")
+
+	// 4. Reset and Escape resync fields whose default/current value is "" (empty-string sentinel check).
+	build_cfg(app, s, ui_font)
+	config_reset(&app.config_view, &app.prefs, st, "network.user_agent")
+	build_cfg(app, s, ui_font)
+	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "")
+	testing.expect_value(t, ui.line_edit_string(&st.field), "")
+
+	ui.set_focus(st.editor)
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&st.field, "CancelledDraft")
+	esc := [1]platform.Event{{kind = .Key_Press, key = .Escape}}
+	build_cfg(app, s, ui_font, esc[:])
+	build_cfg(app, s, ui_font)
+	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "")
+	testing.expect_value(t, ui.line_edit_string(&st.field), "")
+
+	// 5. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
+	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
+	_ = os.make_directory_all_err("build/tmp")
+	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+	prefs_path := (strings.concatenate(context.temp_allocator, []string{dir, "/prefs.txt"}) or_else "")
+	profile_prefs_save(app, prefs_path)
+
+	reloaded := config.prefs_make()
+	defer config.prefs_destroy(&reloaded)
+	config.load_file(&reloaded, prefs_path, .User)
+	register_all_prefs(&reloaded)
+	testing.expect_value(t, config.string_of(&reloaded, "network.user_agent"), "Mozilla/5.0 PersistedWren/9.9")
+	testing.expect_value(t, config.int_of(&reloaded, "network.max_connections_per_host"), i64(12))
+	testing.expect_value(t, config.float_of(&reloaded, "browser.scroll.key_line_px"), f64(64.5))
+	ns := net.settings_from_prefs(&reloaded)
+	defer net.settings_destroy(&ns)
+	testing.expect_value(t, ns.user_agent, "Mozilla/5.0 PersistedWren/9.9")
+}
+
+// ======== confirm_shell_test.fm ========
+// A folder that holds something is asked about (nothing removed yet); an empty one, or a bookmark, goes at once.
+@(test)
+a_full_folder_is_asked_about_first :: proc(t: ^testing.T) {
+	app := test_app(t)
+	defer { confirm_destroy(app); bookmarks_list_destroy(&app.bms.items) }
+	f := bookmark_add(&app.bms.items, &app.bms.next_id, 0, "Docs", "", true, 0)
+	_ = bookmark_add(&app.bms.items, &app.bms.next_id, f, "MDN", "https://developer.mozilla.org/", false, 0)
+	empty := bookmark_add(&app.bms.items, &app.bms.next_id, 0, "Empty", "", true, 0)
+	bookmark_remove_asked(app, f)
+	testing.expect(t, app.confirm.open && app.confirm.kind == .Bookmark_Folder && app.confirm.id == f)
+	testing.expect_value(t, len(app.bms.items), 3)   // nothing removed before the answer
+	testing.expect_value(t, app.confirm.lines.count, 1)
+	confirm_destroy(app)
+	bookmark_remove_asked(app, empty)
+	testing.expect(t, !app.confirm.open)
+	testing.expect_value(t, len(app.bms.items), 2)
+}
+
+// ======== crash_recovery_test.fm ========
+@(private = "file")
+LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries = 50, keep_backups = 3, stamp = "2026-10-25 12-00-00"}
+
+@(private = "file")
+scratch :: proc(name: string) -> string {
+	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_", name}) or_else "")
+	base.remove_tree(dir)
+	_ = os.make_directory_all_err(dir)
+	return dir
+}
+
+@(private = "file")
+snapshot_of :: proc(urls: []string) -> string {
+	tabs := memory.allocator_make_slice(context.temp_allocator, Session_Tab, len(urls))
+	for u, i in urls {
+		entries := memory.allocator_make_slice(context.temp_allocator, page.Saved_Entry, 2)
+		entries[0] = {id = 1, url = "https://start.example/", title = "Start", visited_ms = 5}
+		entries[1] = {id = 2, parent = 1, url = u, title = "T\tab\nbreak", scroll = {0, 120.5}, zoom = 1.25, seq = 2}
+		tabs[i] = {url = u, entries = entries, current = 2}
+	}
+	return session_serialize_tabs(tabs, 0, 1024, 1024)
+}
+
+@(private = "file")
+write_text :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte)text) }
+
+@(private = "file")
+never_alive :: proc(pid: u32, created: u64) -> bool { return false }
+@(private = "file")
+always_alive :: proc(pid: u32, created: u64) -> bool { return true }
+
+@(test)
+marker_round_trip_and_garbage :: proc(t: ^testing.T) {
+	test_app(t)
+	m := Run_Marker{pid = 4242, created = 133_800_000_000_000_000, restoring = true}
+	back, ok := marker_parse(marker_text(m))
+	testing.expect(t, ok)
+	testing.expect_value(t, back, m)
+	back, ok = marker_parse(marker_text({pid = 7}))
+	testing.expect(t, ok && back.pid == 7 && !back.restoring)
+	// not a marker; truncated; unknown and unparsable lines; far too long
+	_, ok = marker_parse("")
+	testing.expect(t, !ok)
+	_, ok = marker_parse("pid 4\n")
+	testing.expect(t, !ok)
+	_, ok = marker_parse("\x00\xff\xfe binary")
+	testing.expect(t, !ok)
+	back, ok = marker_parse("wren-running 1\npid 99999999999999\ncreated x\nwhat ever\nrestoring 1")
+	testing.expect(t, ok && back.pid == 0 && back.created == 0 && back.restoring)
+	back, ok = marker_parse("wren-running 1\r\npid 12\r\n")
+	testing.expect(t, ok && back.pid == 12)
+	_, ok = marker_parse(strings.repeat_alloc(context.temp_allocator, "wren-running 1\n", 100))
+	testing.expect(t, !ok)
+	// every prefix of a marker is read without harm
+	full := marker_text({pid = 31, created = 12345, restoring = true})
+	for n in 0 ..= len(full) { _, _ = marker_parse(full[:n]) }
+}
+
+@(test)
+start_decision :: proc(t: ^testing.T) {
+	test_app(t)
+	m := Run_Marker{pid = 10}
+	testing.expect_value(t, start_decide(false, {}, false), Start_Kind.Clean)
+	testing.expect_value(t, start_decide(false, m, true), Start_Kind.Clean)         // (no marker: nothing runs, whatever alive says)
+	testing.expect_value(t, start_decide(true, m, false), Start_Kind.Crashed)
+	testing.expect_value(t, start_decide(true, {}, false), Start_Kind.Crashed)      // (an unreadable marker is still an end that was not clean)
+	testing.expect_value(t, start_decide(true, m, true), Start_Kind.Live)           // a Wren that runs is not a crash
+	m.restoring = true
+	testing.expect_value(t, start_decide(true, m, false), Start_Kind.Crashed_Twice)
+	testing.expect_value(t, start_decide(true, m, true), Start_Kind.Live)           // (a live restoring Wren is still live)
+}
+
+@(test)
+snapshot_round_trip :: proc(t: ^testing.T) {
+	test_app(t)
+	text := snapshot_of({"https://a.example/x?y=1#z", "about:config", "file:///C:/x.html"})
+	tabs, cur, ok := session_parse_tabs(text, 100, 1024, context.temp_allocator, 50)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(tabs), 3)
+	testing.expect_value(t, cur, 0)
+	if len(tabs) == 3 {
+		testing.expect_value(t, tabs[0].url, "https://a.example/x?y=1#z")
+		testing.expect_value(t, tabs[2].url, "file:///C:/x.html")
+		testing.expect_value(t, len(tabs[1].entries), 2)
+		testing.expect_value(t, tabs[1].current, u64(2))
+		e := tabs[1].entries[1]
+		testing.expect_value(t, e.title, "T\tab\nbreak")   // (escaped on the way out, restored on the way in)
+		testing.expect_value(t, e.scroll, [2]f32{0, 120.5})
+		testing.expect_value(t, e.zoom, f32(1.25))
+		testing.expect_value(t, e.parent, u64(1))
+	}
+	testing.expect_value(t, snapshot_tabs(text, LIMITS), 3)
+}
+
+// A file cut anywhere (the write was interrupted, a disk problem), and one made to hurt: nothing crashes, nothing grows past the limits.
+@(test)
+snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
+	test_app(t)
+	text := snapshot_of({"https://a.example/", "https://b.example/"})
+	for n in 0 ..= len(text) {
+		tabs, _, ok := session_parse_tabs(text[:n], 100, 1024, context.temp_allocator, 50)
+		if ok { testing.expect(t, len(tabs) <= 2) }
+		_ = snapshot_tabs(text[:n], LIMITS)
+	}
+	// the tab count, an address, the entries of a tab
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&sb, SESSION_HEADER)
+	strings.allocator_builder_append_string(&sb, "\ncurrent 99999999999999999999\n")
+	for i in 0 ..< 500 {
+		strings.allocator_builder_append_string(&sb, "tab https://t.example/")
+		strings.allocator_builder_append_int(&sb, i64(i))
+		strings.allocator_builder_append_string(&sb, "\n")
+		for j in 0 ..< 200 {
+			strings.allocator_builder_append_string(&sb, "e\t")
+			strings.allocator_builder_append_int(&sb, i64(j + 1))
+			strings.allocator_builder_append_string(&sb, "\t0\t1\t0\t0\t0\t0\t0\t1\thttps://t.example/e\t\t\t\n")   // (a parent of 0: all of them top level)
+		}
+	}
+	strings.allocator_builder_append_string(&sb, "tab https://long.example/")
+	strings.allocator_builder_append_string(&sb, strings.repeat_alloc(context.temp_allocator, "x", 5000))
+	strings.allocator_builder_append_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
+	strings.allocator_builder_append_string(&sb, strings.repeat_alloc(context.temp_allocator, "y", 5000))
+	strings.allocator_builder_append_string(&sb, "\t\t\t\n")
+	trap := strings.allocator_builder_to_string(&sb)
+	tabs, cur, ok := session_parse_tabs(trap, 100, 1024, context.temp_allocator, 50)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(tabs), 100)
+	testing.expect(t, cur >= 0 && cur < len(tabs))
+	for tab in tabs {
+		testing.expect(t, len(tab.url) <= 1024)
+		testing.expect(t, len(tab.entries) <= 50)
+		for e in tab.entries { testing.expect(t, len(e.url) <= 1024) }
+	}
+	// whatever the entries say about their parents (itself, a later one, one that is not there), the tree is built and walked
+	hostile := "wren-session 2\ncurrent 0\ntab https://a.example/\n" +
+		"e\t1\t1\t1\t0\t0\t2\t0\t0\t1\thttps://a.example/1\t\t\t\n" +
+		"e\t2\t3\t2\t0\t0\t0\t0\t0\t1\thttps://a.example/2\t\t\t\n" +
+		"e\t3\t2\t3\t0\t0\t0\t0\t0\t1\thttps://a.example/3\t\t\t\n" +
+		"e\t4\t99\t4\t0\t0\t0\t-5\tnan\tinf\thttps://a.example/4\t\t\t\n" +
+		"e\t1\t0\t5\t0\t0\t0\t0\t0\t1\thttps://a.example/dup\t\t\t\n"
+	tabs, _, ok = session_parse_tabs(hostile, 100, 1024, context.temp_allocator, 50)
+	testing.expect(t, ok && len(tabs) == 1)
+	if len(tabs) == 1 {
+		sh: page.Session_History
+		defer page.session_destroy(&sh)
+		page.session_load(&sh, tabs[0].entries, tabs[0].current, 50, 100)
+		testing.expect(t, len(page.session_flatten(&sh)) <= len(tabs[0].entries))
+	}
+	// not a session file at all
+	testing.expect_value(t, snapshot_tabs("\x00\x01\x02", LIMITS), 0)
+	testing.expect_value(t, snapshot_tabs(strings.repeat_alloc(context.temp_allocator, "tab https://a/\n", 10), LIMITS), 0)
+	testing.expect_value(t, snapshot_tabs(snapshot_of({"about:blank", "about:blank"}), LIMITS), 0)   // a blank page is not worth opening
+}
+
+// The three starts of the loop that must not happen: a crash, a start that restores it and crashes before it is stable, and the start after.
+@(test)
+two_crashes_in_a_row :: proc(t: ^testing.T) {
+	test_app(t)
+	dir := scratch("twice")
+	defer base.remove_tree(dir)
+	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	tabs := snapshot_of({"https://a.example/", "https://b.example/", "about:config"})
+
+	// start 1: nothing before it. Its marker and its snapshot are left behind by the crash.
+	p := recovery_plan(dir, true, never_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Clean)
+	testing.expect(t, !p.restoring)
+	recovery_plan_destroy(&p)
+	testing.expect(t, recovery_mark(dir, {pid = 100, created = 1}))
+	write_text(snap, tabs)
+
+	// start 2: the last run ended abnormally; the tabs come back and this start's marker says it is restoring
+	p = recovery_plan(dir, true, never_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed)
+	testing.expect_value(t, p.tabs, 3)
+	testing.expect(t, p.restoring)
+	testing.expect_value(t, p.text, tabs)
+	testing.expect_value(t, p.prev.pid, u32(100))
+	testing.expect(t, os.path_exists(snap), "the snapshot stays until the restoring start writes its own")
+	recovery_plan_destroy(&p)
+	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
+	// ... it crashes before it is stable (its snapshot, if it wrote one, holds the same tabs)
+
+	// start 3: the restoring start ended too: no tabs, the snapshot is kept in a file
+	p = recovery_plan(dir, true, never_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed_Twice)
+	testing.expect(t, !p.restoring && p.text == "")
+	testing.expect_value(t, p.backup, (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}) or_else ""))
+	saved, ok := read_bounded(p.backup, SNAPSHOT_MAX_BYTES)
+	testing.expect(t, ok && saved == tabs)
+	testing.expect(t, !os.path_exists(snap), "the snapshot moved: the blank page this start opens cannot overwrite it")
+	recovery_plan_destroy(&p)
+	testing.expect(t, recovery_mark(dir, {pid = 102, created = 3}))
+
+	// start 4, after this one crashed too: it has nothing but a blank page, which is not worth restoring, and it is not a third loop
+	write_text(snap, snapshot_of({"about:blank"}))
+	p = recovery_plan(dir, true, never_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed)
+	testing.expect(t, p.tabs == 0 && !p.restoring && p.text == "")
+	recovery_plan_destroy(&p)
+	testing.expect(t, os.path_exists(saved_path(dir)), "the backup of the earlier crash is still there")
+
+	// a normal end (no marker) and then a stray snapshot: nothing to restore, the file goes
+	_ = os.remove((strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else ""))
+	write_text(snap, tabs)
+	p = recovery_plan(dir, true, never_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Clean)
+	testing.expect(t, !os.path_exists(snap))
+	recovery_plan_destroy(&p)
+}
+
+@(private = "file")
+saved_path :: proc(dir: string) -> string {
+	return (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}) or_else "")
+}
+
+// A marker of a Wren that runs is not a crash, and what it is writing is left alone; the single instance mutex outranks the process check.
+@(test)
+live_instance_is_not_a_crash :: proc(t: ^testing.T) {
+	test_app(t)
+	dir := scratch("live")
+	defer base.remove_tree(dir)
+	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	testing.expect(t, recovery_mark(dir, {pid = 100, created = 1, restoring = true}))
+	write_text(snap, snapshot_of({"https://a.example/"}))
+
+	p := recovery_plan(dir, false, always_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Live)
+	testing.expect(t, !p.restoring && p.text == "" && p.backup == "")
+	testing.expect(t, os.path_exists(snap), "the running Wren's snapshot is not moved or deleted")
+	marker, _ := read_bounded((strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else ""), MARKER_MAX_BYTES)
+	m, _ := marker_parse(marker)
+	testing.expect_value(t, m.pid, u32(100))
+	recovery_plan_destroy(&p)
+
+	// this process holds the profile's mutex: the process the marker names, alive or not, is a recycled number or a Wren that has ended
+	p = recovery_plan(dir, true, always_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed_Twice)
+	recovery_plan_destroy(&p)
+
+	// the real check: this very process is alive with its own creation time, another creation time or an unknown pid is not
+	self := current_pid()
+	created, alive := process_created(self)
+	testing.expect(t, alive && created != 0)
+	again, _ := process_created(self)
+	testing.expect_value(t, again, created)   // the same at each reading (Linux: from the boot time, not from the time now)
+	testing.expect(t, marker_process_alive(self, created))
+	testing.expect(t, !marker_process_alive(self, created + 10_000_000_000))
+	testing.expect(t, marker_process_alive(self, 0))
+}
+
+@(test)
+backups_keep_the_newest :: proc(t: ^testing.T) {
+	test_app(t)
+	dir := scratch("backups")
+	defer base.remove_tree(dir)
+	for d in 1 ..= 6 {
+		name := (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-0", string([]u8{u8('0' + d)}), " 10-00-00.txt"}) or_else "")
+		write_text(name, "x")
+	}
+	write_text((strings.concatenate(context.temp_allocator, []string{dir, "/prefs.txt"}) or_else ""), "x")
+	backups_prune(dir, 3)
+	entries, _ := os.read_directory_entries_err(context.temp_allocator, dir)
+	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for e in entries { collections.array_alloc_append(&names, e.name) }
+	testing.expect_value(t, names.count, 4)
+	has :: proc(names: []string, n: string) -> bool { for x in names { if strings.has_suffix(x, n) { return true } }; return false }
+	testing.expect(t, has(collections.array_alloc_slice(&names), "2026-10-06 10-00-00.txt") && has(collections.array_alloc_slice(&names), "2026-10-04 10-00-00.txt") && !has(collections.array_alloc_slice(&names), "2026-10-03 10-00-00.txt"))
+	testing.expect(t, has(collections.array_alloc_slice(&names), "prefs.txt"), "only the backups are pruned")
+}
+
+@(test)
+banner_path_is_shortened :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, path_tail("C:\\Users\\a\\AppData\\Roaming\\Wren\\crashed-session 1.txt", 2), "\u2026\\Wren\\crashed-session 1.txt")
+	testing.expect_value(t, path_tail("C:/x/y.txt", 5), "C:/x/y.txt")
+	testing.expect_value(t, path_tail("y.txt", 2), "y.txt")
+	testing.expect_value(t, path_tail("", 2), "")
+}
+
+@(test)
+crash_preferences :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_all_prefs(&p)
+	testing.expect_value(t, config.bool_of(&p, "browser.session.crash_recovery"), true)
+	testing.expect_value(t, config.int_of(&p, "browser.session.crash_snapshot_ms"), 3000)
+	testing.expect_value(t, config.int_of(&p, "browser.session.crash_stable_ms"), 30_000)
+	testing.expect_value(t, config.int_of(&p, "browser.session.crash_backups"), 5)
+	testing.expect(t, config.set_from_string(&p, "browser.session.crash_snapshot_ms", "10", .User) != config.Set_Error.None)   // too often
+	testing.expect_value(t, config.set_from_string(&p, "browser.session.crash_recovery", "false", .User), config.Set_Error.None)
+	testing.expect_value(t, config.bool_of(&p, "browser.session.crash_recovery"), false)
+}
+
+// ======== date_display_test.fm ========
+// The short forms depend on the user's locale: the test checks what does not (the parts are there, in some order;
+// invalid values are shown as they are).
+@(test)
+date_field_display_forms :: proc(t: ^testing.T) {
+	test_app(t)
+	d := date_field_display(.Date, "2026-09-21")
+	testing.expectf(t, strings.contains(d, "2026") && strings.contains(d, "21") && !strings.contains(d, "2026-09-21"), "date: %q", fmt.value(d))
+	dt := date_field_display(.Datetime_Local, "2026-09-21T07:05")
+	testing.expectf(t, strings.contains(dt, "2026") && strings.contains(dt, "05"), "datetime-local: %q", fmt.value(dt))
+	tm := date_field_display(.Time, "18:30")
+	testing.expectf(t, strings.contains(tm, "30"), "time: %q", fmt.value(tm))
+	m := date_field_display(.Month, "2026-09")
+	testing.expectf(t, strings.contains(m, "2026"), "month: %q", fmt.value(m))
+	for bad in ([]string{"", "2026-13-01", "2026-02-x1", "1500-01-01", "21/09/2026", "2026-09-21T25:00"}) {
+		testing.expectf(t, date_field_display(.Date, bad) == "" || bad == "2026-09-21T25:00", "invalid date %q shown as it is", fmt.value(bad))
+		testing.expectf(t, date_field_display(.Datetime_Local, bad) == "", "invalid datetime %q", fmt.value(bad))
+	}
+	testing.expect_value(t, date_field_display(.Week, "2026-W38"), "")
+	testing.expect_value(t, date_field_display(forms.Input_Type.Text, "2026-09-21"), "")
+}
+
+// ======== debug_panel_test.fm ========
+// Wren's debug panel (debug_panel.odin) answers the tools by its paths: its counts are listed, a switch set through the
+// panel changes the preference by the same path as the status bar's toggle, and an act runs.
+@(test)
+the_debug_panel_lists_its_counts_sets_a_switch_and_runs_an_act :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	register_all_prefs(&app.prefs)
+
+	s := memory.allocator_new(context.allocator, ui.State)
+	defer memory.allocator_free_ptr(context.allocator, s)
+	theme: ui.Theme
+	defer ui.theme_destroy(&theme)
+	ui.init(s, nil, &theme)
+	defer ui.destroy(s)
+	debug_panel_attach(app, s)
+
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	debug.list(s, &sb)
+	listed := strings.allocator_builder_to_string(&sb)
+	for path in ([]string{"Wren/pages/tabs", "Wren/pages/pages", "Wren/tab/url", "Wren/images/bytes", "Wren/frames/fps", "Wren/memory/trims", "Wren/Preferences/browser.shell.page_thread", "Wren/Trim memory", "Wren/Print"}) {
+		testing.expectf(t, strings.contains(listed, path), "%s is not listed: %s", fmt.value(path), fmt.value(listed))
+	}
+
+	testing.expect(t, config.bool_of(&app.prefs, "browser.shell.page_thread"))
+	testing.expect_value(t, debug.set(s, "Wren/Preferences/browser.shell.page_thread", "false"), "")
+	testing.expect(t, !config.bool_of(&app.prefs, "browser.shell.page_thread"))
+
+	testing.expect_value(t, debug.press(s, "Wren/Reload all tabs"), "")   // (no tab: it runs and reloads nothing)
+	testing.expect(t, debug.press(s, "Wren/No such act") != "")
+}
+
+// ======== demos_index_test.fm ========
+@(private = "file") WRITE_DEMOS_INDEX :: #config(WREN_WRITE_DEMOS_INDEX, false)
+
+// examples\site\index.html is made from the DEMOS table (demos_index.odin). Run from the repository root, as the test
+// suite does. After a change to the table:
+//   odin test src/browser -collection:toolkit=ext/gui_toolkit/src -collection:wb=src -define:WREN_WRITE_DEMOS_INDEX=true -define:ODIN_TEST_NAMES=browser.demos_index_is_up_to_date
+@(test)
+demos_index_is_up_to_date :: proc(t: ^testing.T) {
+	test_app(t)
+	want := demos_index_html()
+	#if WRITE_DEMOS_INDEX {
+		testing.expect(t, os.write_entire_file(DEMOS_INDEX_PATH, transmute([]byte)want), "cannot write " + DEMOS_INDEX_PATH)
+	}
+	have, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, DEMOS_INDEX_PATH)
+	testing.expectf(t, err == .None, "%s is missing", fmt.value(DEMOS_INDEX_PATH))
+	testing.expectf(t, string(have) == want, "%s no longer matches the DEMOS table of demos.odin: write it again with -define:WREN_WRITE_DEMOS_INDEX=true (see demos_index_test.odin)", fmt.value(DEMOS_INDEX_PATH))
+}
+
+@(test)
+demos_index_links :: proc(t: ^testing.T) {
+	test_app(t)
+	html := demos_index_html()
+	for d in DEMOS {
+		href := demos_index_href(d)
+		switch {
+		case d.path == "" || d.perf: testing.expect_value(t, href, "")
+		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		case d.server: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765/site/", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		case: testing.expectf(t, href == d.path && !strings.contains(href, ":"), "%s is relative", fmt.value(d.path))
+		}
+		if href != "" { testing.expectf(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`href="`, href, `"`}) or_else "")), "%s is linked", fmt.value(href)) }
+	}
+	testing.expect(t, strings.contains(html, `href="counter.html"`), "the counter page is a demo like the others")
+	testing.expect(t, strings.contains(html, "color-scheme"), "light and dark")
+	testing.expect(t, strings.contains(html, `class="badge srv"`), "the test server badge")
+	testing.expect(t, !strings.contains(html, "<script"), "no module: the index is a plain page")
+}
+
+// ======== demos_test.fm ========
+// about:demos lists every page of examples\site (run from the repository root, as the test suite does), its links
+// point where they should, and folder paths become file: URLs.
+@(test)
+demos_cover_every_page :: proc(t: ^testing.T) {
+	test_app(t)
+	listed := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	for d in DEMOS {
+		if d.path == "" || d.perf || strings.has_prefix(d.path, "/") { continue }
+		collections.map_alloc_set(&listed, d.path, true)
+		testing.expectf(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{"examples/site/", d.path}) or_else "")), "%s is listed but not in examples/site", fmt.value(d.path))
+	}
+	pages := collections.array_alloc_make(context.temp_allocator, string, 0)
+	walk :: proc(dir, rel: string, pages: ^collections.Array(string)) {
+		list, _ := os.read_directory_entries_err(context.temp_allocator, dir)
+		for fi in list {
+			sub := rel == "" ? fi.name : (strings.concatenate(context.temp_allocator, []string{rel, "/", fi.name}) or_else "")
+			if fi.type == .Directory {
+				walk((strings.concatenate(context.temp_allocator, []string{dir, "/", fi.name}) or_else ""), sub, pages)
+			} else if strings.has_suffix(fi.name, ".html") {
+				collections.array_alloc_append(pages, sub)
+			}
+		}
+	}
+	walk("examples/site", "", &pages)
+	testing.expect(t, pages.count >= 20, "the pages of examples/site are found")
+	for p in collections.array_alloc_slice(&pages) {
+		if p == "index.html" { continue }   // the index of them all, made from the table (demos_index.odin)
+		if strings.has_prefix(p, "firstpaint/") { continue }   // the fixtures of src\tools\e2e\held_styles.odin
+		if strings.has_prefix(p, "partition/") { continue }   // the fixtures of src\tools\e2e\partition.odin (a page that embeds the third party given in the query): not demos
+		if strings.has_prefix(p, "extensions/") { continue }   // the fixtures of src\tools\e2e\extensions.odin (pages for content scripts): not demos
+		testing.expectf(t, collections.map_alloc_get_or_zero(&listed, p), "examples/site/%s is missing from about:demos (demos.odin, DEMOS)", fmt.value(p))
+	}
+}
+
+@(test)
+demos_links :: proc(t: ^testing.T) {
+	#if target.OS == .Windows {
+		testing.expect_value(t, file_url_of_dir(`C:\wren\my demos\`), "file:///C:/wren/my%20demos/")
+		testing.expect_value(t, file_url_of_dir(`\\host\share\d`), "file://host/share/d/")
+		testing.expect_value(t, file_url_of_dir(`D:\Privé`), "file:///D:/Priv%C3%A9/")
+		demos_dir :: `C:\demos`
+		want_base :: "file:///C:/demos/"
+	} else {
+		testing.expect_value(t, file_url_of_dir("/wren/my demos/"), "file:///wren/my%20demos/")
+		testing.expect_value(t, file_url_of_dir("/Privé"), "file:///Priv%C3%A9/")
+		demos_dir :: "/demos"
+		want_base :: "file:///demos/"
+	}
+
+	app := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.demos.path", demos_dir, .User), config.Set_Error.None)
+	base_url, source := demos_base(app)
+	testing.expect_value(t, base_url, want_base)
+	testing.expect_value(t, source, Demos_Source.Preference)
+	for d in DEMOS {
+		href := demo_href(app, d, base_url)
+		switch {
+		case d.path == "": testing.expect_value(t, href, "")
+		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		case d.server: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765/site/", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		case !d.perf: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{want_base, d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		}
+	}
+	html := demos_html(app)
+	testing.expect(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`href="`, want_base, `effects.html"`}) or_else "")), "a static page links into the folder")
+	testing.expect(t, strings.contains(html, `href="http://127.0.0.1:8765/site/images.html"`), "a server page links to the server")
+}
+
+// ======== desktop_shell_test.fm ========
+_ :: wren_desktop.LAUNCHER_MARK   // (Linux uses nothing of it: the import stays, as -vet counts)
+
+@(test)
+desktop_identity_is_well_formed :: proc(t: ^testing.T) {
+	test_app(t)
+	id := desktop_identity()
+	testing.expect(t, id.name != "" && id.key != "" && id.slug != "" && id.aumid != "", "no empty field")
+	testing.expect(t, !strings.contains_any(id.aumid, " \t") && len(id.aumid) <= 128, "an AppUserModelID has no space and at most 128 characters")
+	testing.expect(t, strings.has_prefix(id.aumid, "FromentSoftware."), "vendor-prefixed")
+	#if IS_DEV_BUILD {
+		testing.expect(t, strings.contains(id.key, "Dev") && strings.contains(id.slug, "dev") && strings.contains(id.aumid, "Dev"), "a development build has entries of its own")
+	} else {
+		testing.expect(t, !strings.contains(id.key, "Dev") && !strings.contains(id.aumid, "Dev"), "the release has the plain ones")
+	}
+}
+
+// What Setup writes as wren.com is what build.bat built from src/tools/wrencom: a console program (PE, subsystem 3) that
+// carries the mark by which the integration tells it from another program's file of that name.
+@(test)
+the_embedded_console_launcher_is_the_launcher :: proc(t: ^testing.T) {
+	#if target.OS == .Windows {
+		exe := CONSOLE_LAUNCHER
+		testing.expect(t, len(exe) > 4096 && exe[0] == 'M' && exe[1] == 'Z', "a program")
+		testing.expect(t, strings.contains(string(exe), wren_desktop.LAUNCHER_MARK), "it carries the mark")
+		pe := int(exe[0x3C]) | int(exe[0x3D]) << 8 | int(exe[0x3E]) << 16 | int(exe[0x3F]) << 24
+		testing.expect(t, pe + 0x5C < len(exe), "a PE header")
+		if pe + 0x5C < len(exe) {
+			testing.expect_value(t, string(exe[pe:pe + 4]), "PE\x00\x00")
+			testing.expect_value(t, int(exe[pe + 0x5C]), 3)   // optional header's Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CUI
+		}
+		app := app_make()
+		defer app_free(app)
+		app_prefs_init(app)   // (the desktop shell's among them)
+		o := desktop_options(app)
+		testing.expect_value(t, len(o.launcher), len(exe))
+	}
+}
+
+@(test)
+first_run_integration_defaults_to_the_release_channel_only :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_desktop_shell_prefs(&p)
+	register_standard_prefs(&p)
+	testing.expect_value(t, config.bool_of(&p, "browser.desktop_integration.on_first_run"), APP_CHANNEL == .Release)
+	testing.expect_value(t, config.bool_of(&p, "browser.desktop_integration.desktop_shortcut"), false)
+	testing.expect_value(t, config.bool_of(&p, "browser.desktop_integration.add_to_path"), false)
+	#if UPDATES_SELF {
+		testing.expect_value(t, config.bool_of(&p, "update.auto"), false)   // no network request unless asked
+	}
+	testing.expect_value(t, config.bool_of(&p, "browser.desktop_integration.register_browser"), true)
+}
+
+@(test)
+disposable_profiles_never_integrate :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app.cfg.persist_profile = true
+	app.profile_dir = "C:/Users/someone/AppData/Roaming/Wren"
+	testing.expect(t, !desktop_profile_is_disposable(app, false), "the user's own profile")
+	testing.expect(t, desktop_profile_is_disposable(app, true), "given with --profile")
+	app.cfg.persist_profile = false
+	testing.expect(t, desktop_profile_is_disposable(app, false), "a profile that is not kept")
+	app.cfg.persist_profile = true
+	tmp, _ := os.temp_directory(context.temp_allocator)
+	app.profile_dir = (strings.concatenate(context.temp_allocator, []string{tmp, "\\wren_test_profile"}) or_else "")
+	testing.expect(t, desktop_profile_is_disposable(app, false), "a profile in the temporary folder")
+	app.profile_dir = (strings.concatenate(context.temp_allocator, []string{strings.to_upper_alloc(context.temp_allocator, tmp), "/x/y"}) or_else "")
+	testing.expect(t, desktop_profile_is_disposable(app, false), "(case and slash direction do not matter)")
+}
+
+// ======== devtools_net_test.fm ========
+@(test)
+net_profiles_roundtrip :: proc(t: ^testing.T) {
+	test_app(t)
+	defer net_profiles_destroy()
+	net_profiles_load("c_a|My A|1000|500|80|2;c_b|B|0|0|0|0;;bad|x")
+	a, ok := net_profile_find("c_a")
+	testing.expect(t, ok && a.name == "My A" && a.down_kbps == 1000 && a.up_kbps == 500 && a.latency_ms == 80 && a.loss_pct == 2, "a custom profile is read")
+	_, bad := net_profile_find("bad")
+	testing.expect(t, !bad, "a short item is skipped")
+	testing.expect_value(t, net_profiles_text(), "c_a|My A|1000|500|80|2;c_b|B|0|0|0|0")
+	f, fok := net_profile_find("fast_3g")
+	testing.expect(t, fok && f.builtin && f.down_kbps == 1600 && f.latency_ms == 150, "Fast 3G")
+	s, _ := net_profile_find("slow_3g")
+	testing.expect(t, s.down_kbps == 400 && s.up_kbps == 400 && s.latency_ms == 400, "Slow 3G")
+	o, _ := net_profile_find("offline")
+	testing.expect(t, o.offline && net_profile_active(o), "Offline holds everything")
+	n, _ := net_profile_find("none")
+	testing.expect(t, !net_profile_active(n), "no throttling")
+	_, missing := net_profile_find("nope")
+	testing.expect(t, !missing)
+}
+
+@(test)
+net_messages_are_kept_by_kind :: proc(t: ^testing.T) {
+	test_app(t)
+	e: Net_Entry
+	defer net_free_entry(&e)
+	net_msg_push(&e, 100, true, false, false, transmute([]byte)string("hello"), "", "")
+	net_msg_push(&e, 150, false, true, false, []byte{1, 2, 250}, "", "")
+	net_msg_push(&e, 200, false, false, true, nil, "close 1000 done", "")
+	net_msg_push(&e, 250, false, false, false, transmute([]byte)string("data"), "tick", "42")
+	testing.expect_value(t, e.msgs.count, 4)
+	testing.expect_value(t, e.msgs_total, 4)
+	testing.expect(t, e.msgs.data[0].out && e.msgs.data[0].text == "hello" && e.msgs.data[0].size == 5, "a sent text message")
+	testing.expect(t, e.msgs.data[1].binary && e.msgs.data[1].text == "01 02 fa" && e.msgs.data[1].size == 3, "a binary message is shown as hex")
+	testing.expect(t, e.msgs.data[2].control && e.msgs.data[2].name == "close 1000 done", "a close frame")
+	testing.expect(t, e.msgs.data[3].name == "tick" && e.msgs.data[3].id == "42", "an event of a stream")
+	testing.expect(t, e.msgs.data[1].at == 150 - 0, "time since the request began")
+}
+
+@(test)
+net_messages_are_bounded :: proc(t: ^testing.T) {
+	test_app(t)
+	e: Net_Entry
+	defer net_free_entry(&e)
+	for i in 0 ..< NET_MSG_KEEP + 5 { net_msg_push(&e, f64(i), false, false, false, transmute([]byte)string("x"), "", "") }
+	testing.expect(t, e.msgs.count <= NET_MSG_KEEP, "the oldest go first")
+	testing.expect_value(t, e.msgs_total, NET_MSG_KEEP + 5)
+	big := memory.allocator_make_slice(context.allocator, byte, int(NET_MSG_TEXT * 2))
+	defer memory.allocator_free_slice(context.allocator, big)
+	for &b in big { b = 'a' }
+	net_msg_push(&e, 1, false, false, false, big, "", "")
+	last := e.msgs.data[e.msgs.count - 1]
+	testing.expect(t, last.size == len(big) && len(last.text) == NET_MSG_TEXT, "a long text keeps its start and its size")
+}
+
+// ======== devtools_test.fm ========
+@(test)
+console_lines_carry_their_level :: proc(t: ^testing.T) {
+	test_app(t)
+	l, text := con_split("error: boom")
+	testing.expect_value(t, l, Con_Level.Error)
+	testing.expect_value(t, text, "boom")
+	l, text = con_split("warn: careful")
+	testing.expect_value(t, l, Con_Level.Warn)
+	testing.expect_value(t, text, "careful")
+	l, text = con_split("> 1 + 1")
+	testing.expect_value(t, l, Con_Level.Log)
+	testing.expect_value(t, text, "> 1 + 1")
+}
+
+// Each window has its own developer tools: those showing a tab that moves go with it to a window that has none open; when the
+// window it goes to has its own open, each keeps its own.
+@(test)
+devtools_go_with_their_tab_to_a_window_without_them :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	a, b := memory.allocator_new(context.allocator, Browser_Window), memory.allocator_new(context.allocator, Browser_Window)
+	defer { memory.allocator_free_ptr(context.allocator, a); memory.allocator_free_ptr(context.allocator, b) }
+	a.id, b.id = 1, 2
+	a.own.devtools.visible, a.own.devtools.panel, a.own.devtools.dock = true, .Network, .Right
+	devtools_follow_tab(app, a, b)
+	testing.expect(t, b.own.devtools.visible && b.own.devtools.panel == .Network && b.own.devtools.dock == .Right, "they went with the tab")
+	testing.expect(t, !a.own.devtools.visible, "the window it left has none open")
+	testing.expect(t, .Chrome in b.causes, "destination window invalidated for devtools move")
+
+	a.own.devtools.visible, a.own.devtools.panel = true, .Console
+	devtools_follow_tab(app, a, b)
+	testing.expect(t, a.own.devtools.visible && a.own.devtools.panel == .Console, "both open: each keeps its own")
+	testing.expect(t, b.own.devtools.visible && b.own.devtools.panel == .Network, "both open: each keeps its own")
+
+	b.own.devtools.visible = false
+	devtools_follow_tab(app, b, a)   // (closed ones go nowhere)
+	testing.expect(t, a.own.devtools.panel == .Console && a.own.devtools.visible, "closed developer tools do not move")
+}
+
+@(test)
+console_line_numbers_do_not_move_when_old_lines_go :: proc(t: ^testing.T) {
+	test_app(t)
+	tab := Tab{console_added = 10}
+	collections.array_alloc_append_slice(&tab.console, []string{"a", "b", "c"})   // lines 7, 8, 9
+	defer collections.array_alloc_destroy(&tab.console)
+	testing.expect_value(t, con_abs(&tab, 0), 7)
+	testing.expect_value(t, con_abs(&tab, 2), 9)
+}
+
+// A navigation clears the console, and a line said before the next frame looks like "only lines were added": the rows of the old lines
+// stayed, their indexes past the end of the new list (a bounds check in console_panel, 0.6.28).
+@(test)
+console_rows_never_outlive_the_lines_they_index :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.con_prefs.levels = max(u32)
+	say :: proc(tab: ^Tab, text: string) {
+		collections.array_alloc_append(&tab.console, strings.clone_or_empty(context.allocator, text))
+		tab.console_added += 1
+	}
+	drop :: proc(tab: ^Tab, n: int) {
+		for l in collections.array_alloc_slice(&tab.console)[:n] { memory.allocator_free_string(context.allocator, l) }
+		collections.array_alloc_remove_range(&tab.console, 0, n)
+	}
+	indexes_hold :: proc(t: ^testing.T, tab: ^Tab, c: ^Dev_Console, want: int) {
+		testing.expect_value(t, c.rows.count, want)
+		for r in collections.array_alloc_slice(&c.rows) { testing.expect(t, r.idx < tab.console.count && con_abs(tab, r.idx) == r.abs, "a row's index names its line") }
+	}
+	tab: Tab
+	c: Dev_Console
+	defer {
+		for l in collections.array_alloc_slice(&tab.console) { memory.allocator_free_string(context.allocator, l) }
+		collections.array_alloc_destroy(&tab.console)
+		collections.array_alloc_destroy(&c.rows)
+		collections.array_alloc_destroy(&c.offs)
+	}
+	for text in ([]string{"a", "b", "c", "d"}) { say(&tab, text) }
+	con_refresh(&tab, &c)
+	indexes_hold(t, &tab, &c, 4)
+
+	drop(&tab, 4)   // the navigation's console_reset
+	say(&tab, "new page")
+	con_refresh(&tab, &c)
+	indexes_hold(t, &tab, &c, 1)
+
+	say(&tab, "e")
+	say(&tab, "f")
+	say(&tab, "g")
+	con_refresh(&tab, &c)
+	indexes_hold(t, &tab, &c, 4)
+
+	drop(&tab, 2)   // con_trim: the first lines go as more come
+	say(&tab, "h")
+	con_refresh(&tab, &c)
+	indexes_hold(t, &tab, &c, 3)
+}
+
+@(test)
+labels_never_hold_an_id_marker_or_a_line_break :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect(t, !contains(dev_line("a###b"), "###"), "### is broken")
+	testing.expect_value(t, dev_line("a\nb"), "a \u00b6 b")
+	testing.expect_value(t, dev_line("a\r\nb\tc"), "a \u00b6 b  c")
+	testing.expect_value(t, dev_line("abcdef", 3), "abc\u2026")
+}
+
+@(private = "file")
+contains :: proc(s, sub: string) -> bool {
+	for i in 0 ..= len(s) - len(sub) { if s[i:i + len(sub)] == sub { return true } }
+	return false
+}
+
+// The loader's observer turns requests into the rows of the tab whose scope they run in; a new navigation starts the
+// list over; an answer and its end update the row.
+@(test)
+requests_are_logged_in_the_tab_they_run_in :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)   // (the tab with it)
+	tab := tab_new_bare(app, active_window(app))   // (in the strip and the map of ids, as tab_new puts it: the observer finds tabs there)
+	tab.scope = base.scope_make("tab")   // (a child of the process's scope, as tab_new makes it: the App's is nil here)
+	defer { net_log_destroy(&tab.net); base.scope_close(tab.scope); tab.scope = nil; net_destroy_owner(app) }
+
+	nav1 := base.scope_make("navigation", tab.scope)
+	page1 := base.scope_make("page", nav1)
+	net_observe(app, &fetch.Observed{kind = .Started, id = 1, scope = nav1, method = "GET", url = "https://x.test/", destination = .Document})
+	net_observe(app, &fetch.Observed{kind = .Started, id = 2, scope = page1, method = "POST", url = "https://x.test/api"})
+	net_observe(app, &fetch.Observed{kind = .Response, id = 1, url = "https://x.test/index", status = 200, mime = "text/html", headers = "Content-Length: 1234\r\nServer: t", status_text = "OK"})
+	net_observe(app, &fetch.Observed{kind = .Done, id = 1, bytes = 1234})
+	net_observe(app, &fetch.Observed{kind = .Failed, id = 2, error = .Transport, detail = "connection reset"})
+	testing.expect_value(t, tab.net.entries.count, 2)
+	e := tab.net.entries.data[0]
+	testing.expect_value(t, e.url, "https://x.test/index")   // the URL after redirects
+	testing.expect_value(t, e.status, 200)
+	testing.expect_value(t, e.status_text, "OK")
+	testing.expect_value(t, e.bytes, 1234)
+	testing.expect_value(t, e.transfer, 1234)
+	testing.expect(t, e.ms >= 0, "it ended")
+	testing.expect_value(t, e.type, Net_Type.Doc)
+	testing.expect(t, tab.net.entries.data[1].failed && tab.net.entries.data[1].error == "connection reset", "the failure is kept")
+	testing.expect_value(t, tab.net.bytes, i64(1234))
+	testing.expect_value(t, e.res_headers, "")   // the Network panel never showed this tab: no headers kept
+	testing.expect_value(t, tab.net.pending, 0)
+
+	// shown once: its requests keep their headers from then on
+	tab.net.detailed = true
+	net_observe(app, &fetch.Observed{kind = .Started, id = 5, scope = page1, method = "GET", url = "https://x.test/h"})
+	net_observe(app, &fetch.Observed{kind = .Response, id = 5, url = "https://x.test/h", status = 204, headers = "Server: t"})
+	testing.expect_value(t, tab.net.entries.data[2].res_headers, "Server: t")
+	testing.expect_value(t, tab.net.pending, 1)
+	net_observe(app, &fetch.Observed{kind = .Done, id = 5})
+	testing.expect_value(t, tab.net.pending, 0)
+
+	// a request of no tab is not logged
+	other := base.scope_make("elsewhere")
+	net_observe(app, &fetch.Observed{kind = .Started, id = 3, scope = other, method = "GET", url = "https://y.test/"})
+	testing.expect_value(t, tab.net.entries.count, 3)
+	base.scope_close(other)
+
+	// a new navigation: the list starts over
+	base.scope_close(nav1)
+	nav2 := base.scope_make("navigation", tab.scope)
+	net_observe(app, &fetch.Observed{kind = .Started, id = 4, scope = nav2, method = "GET", url = "https://x.test/next"})
+	testing.expect_value(t, tab.net.entries.count, 1)
+	base.scope_close(nav2)
+}
+
+////////////////////////////////
+// The filter field
+
+@(private = "file")
+filter_of :: proc(text: string, regex: bool = false, cased: bool = false, invert: bool = false) -> Dt_Filter {
+	f: Dt_Filter
+	ui.line_edit_set(&f.field, text)
+	f.use_re, f.cased, f.invert = regex, cased, invert
+	dt_filter_prepare(&f)
+	return f
+}
+
+@(test)
+filter_matches_words_and_excludes_with_a_minus :: proc(t: ^testing.T) {
+	test_app(t)
+	f := filter_of("cat -dog")
+	defer dt_filter_destroy(&f)
+	testing.expect(t, dt_filter_match(&f, "A Cat sat"), "a word, any case")
+	testing.expect(t, !dt_filter_match(&f, "cat and dog"), "-dog excludes")
+	testing.expect(t, !dt_filter_match(&f, "a bird"), "all the words are needed")
+	g := filter_of("Cat", cased = true)
+	defer dt_filter_destroy(&g)
+	testing.expect(t, !dt_filter_match(&g, "a cat"), "case matters when asked")
+	testing.expect(t, dt_filter_match(&g, "a Cat"), "case matters when asked")
+	h := filter_of("cat", invert = true)
+	defer dt_filter_destroy(&h)
+	testing.expect(t, !dt_filter_match(&h, "cat"), "inverted")
+	testing.expect(t, dt_filter_match(&h, "dog"), "inverted")
+	e := filter_of("")
+	defer dt_filter_destroy(&e)
+	testing.expect(t, dt_filter_match(&e, "anything"), "empty matches all")
+}
+
+@(test)
+filter_regular_expressions :: proc(t: ^testing.T) {
+	test_app(t)
+	f := filter_of("^a.c$", regex = true)
+	defer dt_filter_destroy(&f)
+	testing.expect(t, dt_filter_match(&f, "abc"), "matches")
+	testing.expect(t, dt_filter_match(&f, "ABC"), "case-insensitive by default")
+	testing.expect(t, !dt_filter_match(&f, "abcd"), "anchored")
+	bad := filter_of("(", regex = true)
+	defer dt_filter_destroy(&bad)
+	testing.expect(t, dt_filter_match(&bad, "whatever"), "an invalid pattern shows everything")
+	testing.expect(t, bad.re_bad, "and is marked")
+}
+
+////////////////////////////////
+// The Console's helpers
+
+@(test)
+group_depth_and_source_of_a_line :: proc(t: ^testing.T) {
+	test_app(t)
+	d, rest := con_depth("    deeper")
+	testing.expect_value(t, d, 2)
+	testing.expect_value(t, rest, "deeper")
+	d, rest = con_depth("flat")
+	testing.expect_value(t, d, 0)
+	src := con_source("Error: x\n    at f (http://h/a/b.js:12:34)\n    at http://h/c.js:5:1")
+	testing.expect_value(t, src.file, "b.js")
+	testing.expect_value(t, src.line, 12)
+	testing.expect_value(t, src.col, 34)
+	src = con_parse_location("http://h/p/q.js?v=1:7")
+	testing.expect_value(t, src.file, "q.js")
+	testing.expect_value(t, src.line, 7)
+	src = con_parse_location("nothing")
+	testing.expect_value(t, src.line, 0)
+}
+
+@(test)
+payload_level_reads_the_start :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, payload_level(`{"l":"warn","a":[]}`), "warn")
+	testing.expect_value(t, payload_level(`{"a":[]}`), "")
+}
+
+@(test)
+payload_runs_substitute_and_preview :: proc(t: ^testing.T) {
+	test_app(t)
+	root, ok := con_payload_parse(`{"l":"log","a":[{"t":"s","v":"%s is %d"},{"t":"s","v":"Ada"},{"t":"n","v":"36"}]}`)
+	testing.expect(t, ok, "parses")
+	runs := con_payload_runs(root, 200)
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for r in runs { strings.allocator_builder_append_string(&b, r.text) }
+	testing.expect_value(t, strings.allocator_builder_to_string(&b), "Ada is 36")
+	root, ok = con_payload_parse(`{"l":"log","a":[{"t":"o","c":"Object","m":2,"p":[["a",{"t":"n","v":"1"}],["b",{"t":"o","c":"Array","m":3}]]}]}`)
+	testing.expect(t, ok, "parses")
+	runs = con_payload_runs(root, 200)
+	b = strings.allocator_builder_make(context.temp_allocator)
+	for r in runs { strings.allocator_builder_append_string(&b, r.text) }
+	testing.expect_value(t, strings.allocator_builder_to_string(&b), "{a: 1, b: (3) […]}")
+}
+
+////////////////////////////////
+// The Network's helpers
+
+@(test)
+request_names_types_and_hosts :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, net_name_of("https://x.test/a/b/c.js?v=2"), "c.js?v=2")
+	testing.expect_value(t, net_name_of("https://x.test/"), "x.test")
+	testing.expect_value(t, net_name_of("https://x.test/dir/"), "dir")
+	testing.expect_value(t, net_name_of("data:text/plain,hi"), "data:")
+	testing.expect_value(t, net_host_of("https://u@x.test:8080/p?q"), "x.test:8080")
+	testing.expect_value(t, net_path_of("https://x.test/p/q?z=1#h"), "/p/q?z=1#h")
+	e := Net_Entry{dest = .Script, mime = "application/javascript"}
+	testing.expect_value(t, net_type_of(&e), Net_Type.JS)
+	e = Net_Entry{dest = .Empty, mime = "application/json"}
+	testing.expect_value(t, net_type_of(&e), Net_Type.XHR)
+	e = Net_Entry{dest = .Empty, mime = "image/png"}
+	testing.expect_value(t, net_type_of(&e), Net_Type.Img)
+	e = Net_Entry{dest = .Script, mime = "application/wasm"}
+	testing.expect_value(t, net_type_of(&e), Net_Type.Wasm)
+}
+
+@(test)
+glob_patterns_of_blocked_requests :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect(t, net_glob("https://a.test/x", "https://a.test/x"), "exact")
+	testing.expect(t, !net_glob("https://a.test/x", "https://a.test/y"), "exact")
+	testing.expect(t, net_glob("*://a.test/*", "https://a.test/p/q"), "any scheme and path")
+	testing.expect(t, !net_glob("*://a.test/*", "https://b.test/p"), "other host")
+	testing.expect(t, net_glob("*.png", "http://x/y/z.png"), "suffix")
+	testing.expect(t, !net_glob("*.png", "http://x/y/z.png?v=1"), "suffix is the end")
+}
+
+@(test)
+url_decoding :: proc(t: ^testing.T) {
+	test_app(t)
+	q := net_query_pairs("http://x/?a=1&b=x%20y+z&c")
+	testing.expect_value(t, len(q), 3)
+	testing.expect_value(t, q[1][1], "x y z")
+}
+
+@(test)
+rows_sort_stably_by_a_column :: proc(t: ^testing.T) {
+	test_app(t)
+	entries := []Net_Entry{{url = "http://x/b", status = 200, bytes = 5}, {url = "http://x/a", status = 404, bytes = 50}, {url = "http://x/c", status = 200, bytes = 5}}
+	rows := []int{0, 1, 2}
+	net_sort(rows, entries, .Name, false)
+	testing.expect_value(t, rows[0], 1)
+	testing.expect_value(t, rows[2], 2)
+	net_sort(rows, entries, .Status, true)
+	testing.expect_value(t, rows[0], 1)
+	rows = {0, 1, 2}
+	net_sort(rows, entries, .Size, false)
+	testing.expect_value(t, rows[0], 0)   // ties keep the order of arrival
+	testing.expect_value(t, rows[1], 2)
+	testing.expect_value(t, rows[2], 1)
+}
+
+@(test)
+copy_as_cURL_fetch_and_PowerShell :: proc(t: ^testing.T) {
+	e := Net_Entry{method = "POST", url = "https://x.test/api?a=1", req_headers = "Host: x.test\r\nContent-Type: application/json\r\nX-It: it's", req_body = transmute([]byte)string(`{"a":1}`)}
+	curl := net_curl(&e)
+	testing.expect(t, strings.has_prefix(curl, "curl 'https://x.test/api?a=1'"), curl)
+	testing.expect(t, strings.contains(curl, "-H 'Content-Type: application/json'"), curl)
+	testing.expect(t, strings.contains(curl, "'X-It: it'\\''s'"), "a quote inside is closed, escaped and opened again")
+	testing.expect(t, !strings.contains(curl, "Host:"), "Host is the URL's")
+	testing.expect(t, strings.contains(curl, `--data-raw '{"a":1}'`), curl)
+	testing.expect(t, !strings.contains(curl, " -X POST"), "a body implies POST")
+	f := net_fetch_code(&e)
+	testing.expect(t, strings.has_prefix(f, `fetch("https://x.test/api?a=1", {`), f)
+	testing.expect(t, strings.contains(f, `"body": "{\"a\":1}"`), f)
+	p := net_powershell(&e)
+	testing.expect(t, strings.contains(p, "Invoke-WebRequest -UseBasicParsing -Uri 'https://x.test/api?a=1'"), p)
+	testing.expect(t, strings.contains(p, "'X-It' = 'it''s'"), p)
+	g := Net_Entry{method = "GET", url = "http://x/"}
+	testing.expect(t, !strings.contains(net_curl(&g), "-X"), "GET needs no method")
+}
+
+@(test)
+sizes_and_times_are_written_for_a_person :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, dt_size_text(999), "999 B")
+	testing.expect_value(t, dt_size_text(1500), "1.5\u00a0kB")
+	testing.expect_value(t, dt_size_text(2_500_000), "2.5\u00a0MB")
+	testing.expect_value(t, dt_size_text(13_400_000), "13\u00a0MB")
+	testing.expect_value(t, dt_ms_text(0.5), "0.50 ms")
+	testing.expect_value(t, dt_ms_text(12.34), "12 ms")
+	testing.expect_value(t, dt_ms_text(1500), "1.50 s")
+	testing.expect_value(t, content_length_of("Server: x\r\nContent-Length: 42\r\n"), 42)
+}
+
+////////////////////////////////
+// Syntax coloring
+
+@(test)
+syntax_runs_cover_the_whole_line :: proc(t: ^testing.T) {
+	test_app(t)
+	for lang in Syn_Lang {
+		line := `{"a": [1, true, null, "x\"y"], b: 'z' } // <tag attr="v"> .c { color: #fff; }`
+		runs := syn_runs(line, lang)
+		b := strings.allocator_builder_make(context.temp_allocator)
+		for r in runs { strings.allocator_builder_append_string(&b, r.text) }
+		testing.expect_value(t, strings.allocator_builder_to_string(&b), line)
+	}
+	runs := syn_runs(`{"k": 12}`, .JSON)
+	testing.expect(t, len(runs) >= 4, "keys, numbers and punctuation are runs of their own")
+	testing.expect_value(t, syn_lang_of("application/json; charset=utf-8", ""), Syn_Lang.JSON)
+	testing.expect_value(t, syn_lang_of("", "http://x/a.css?v=1"), Syn_Lang.CSS)
+	testing.expect_value(t, syn_lang_of("image/svg+xml", ""), Syn_Lang.HTML)
+}
+@(test)
+har_export_is_json :: proc(t: ^testing.T) {
+	test_app(t)
+	tab := Tab{}
+	defer net_log_destroy(&tab.net)
+	collections.array_alloc_append(&tab.net.entries, Net_Entry{method = strings.clone_or_empty(context.allocator, "GET"), url = strings.clone_or_empty(context.allocator, "http://x/a?q=\"1\""), status = 200, status_text = strings.clone_or_empty(context.allocator, "OK"), res_headers = strings.clone_or_empty(context.allocator, "A: b\r\nC: d"), req_headers = strings.clone_or_empty(context.allocator, "H: v"), mime = strings.clone_or_empty(context.allocator, "text/html"), bytes = 5, transfer = 7})
+	har := net_har(&tab)
+	v, err := json.parse_value(context.temp_allocator, transmute([]byte)har)
+	testing.expect(t, err.kind == .None, har)
+	root, _ := v.(json.Object)
+	log, _ := (json.object_get(&root, "log") or_else nil).(json.Object)
+	entries, _ := (json.object_get(&log, "entries") or_else nil).(json.Array)
+	testing.expect_value(t, entries.count, 1)
+}
+
+// What is shown is the top of each stack of the layout, not folded away: what "showing" means for the panels that work only
+// while shown (the console's arguments, the network's and memory's timers).
+@(test)
+devtools_shown_panels_are_the_tops_of_their_stacks :: proc(t: ^testing.T) {
+	d := Devtools{visible = true}
+	defer ui.dock_destroy(&d.layout)
+	testing.expect(t, ui.dock_parse(&d.layout, "dock1 y0.700([*elements,network] [console,*memory])", dev_panel_of, nil))
+	testing.expect(t, dev_shows(&d, .Elements) && dev_shows(&d, .Memory) && !dev_shows(&d, .Network) && !dev_shows(&d, .Console), "each stack's top")
+	ui.dock_set_split(&d.layout, d.layout.main, 0.7, true)
+	testing.expect(t, !dev_shows(&d, .Memory), "a folded stack shows nothing")
+	d.visible = false
+	testing.expect(t, !dev_shows(&d, .Elements), "closed, nothing")
+}
+
+// A profile from before the layouts: its drawer becomes a stack under the others (at its height in the panel, the tab it
+// showed), its side pane below the tree folded as it was; both become the new preferences.
+@(test)
+devtools_old_drawer_and_side_pane_become_layouts :: proc(t: ^testing.T) {
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	_ = config.set_from_string(&p, "browser.devtools.drawer_tabs", "console,network", .User)   // (no longer registered: kept as the user's text)
+	_ = config.set_from_string(&p, "browser.devtools.drawer", "0 100 0 auto", .User)
+	_ = config.set_from_string(&p, "browser.devtools.drawer_tab", "console", .User)
+	_ = config.set_from_string(&p, "browser.devtools.elements.sidebar", "0 0 1 below", .User)
+	_ = config.set_from_string(&p, "browser.devtools.elements.side_tab", "computed", .User)
+	register_devtools_prefs(&p)
+	cfg := devtools_settings_from_prefs(&p)
+	defer devtools_settings_destroy(&cfg)
+	d: Devtools
+	defer { ui.dock_destroy(&d.layout); ui.dock_destroy(&d.els.layout) }
+	dev_layout_load(&d, &cfg, &p, true)
+	elements_layout_load(&d.els, &cfg, &p, true)
+	testing.expect_value(t, config.string_of(&p, DEV_LAYOUT_PREF), "dock1 y0.667([*elements,application,performance,memory] [*console,network])")
+	testing.expect_value(t, config.string_of(&p, DEV_ELEMENTS_LAYOUT_PREF), "dock1 y0.550f([*tree] [styles,*computed,layout,listeners,accessibility])")
+	// a profile with none: the panel as it came, every panel in it
+	q := config.prefs_make()
+	defer config.prefs_destroy(&q)
+	register_devtools_prefs(&q)
+	qcfg := devtools_settings_from_prefs(&q)
+	defer devtools_settings_destroy(&qcfg)
+	e: Devtools
+	defer ui.dock_destroy(&e.layout)
+	dev_layout_load(&e, &qcfg, &q, true)
+	testing.expect_value(t, ui.dock_format(&e.layout, dev_panel_name, nil), DEV_LAYOUT_DEFAULT)
+	testing.expect(t, config.is_default(&q, config.ref_of(&q, DEV_LAYOUT_PREF)), "nothing saved")
+}
+
+// The colours of a Styles value (the swatches before them, what the picker edits): each with its place and the style it is
+// written in; none in a string or a url(), none in a word that is not a colour.
+@(test)
+style_values_find_their_colours :: proc(t: ^testing.T) {
+	test_app(t)
+	v := `1px solid #f00, rgba(0, 0, 255, 0.5) url("red.png") "red" blue currentcolor`
+	cs := sty_colors(v)
+	testing.expect_value(t, len(cs), 3)
+	if len(cs) != 3 { return }
+	testing.expect_value(t, v[cs[0].lo:cs[0].hi], "#f00")
+	testing.expect_value(t, cs[0].style, ui.Color_Style{.Hex, true})
+	testing.expect_value(t, v[cs[1].lo:cs[1].hi], "rgba(0, 0, 255, 0.5)")
+	testing.expect_value(t, cs[1].style, ui.Color_Style{.Rgb, true})
+	testing.expect_value(t, cs[1].c, ui.Srgba{0, 0, 1, 0.5})
+	testing.expect_value(t, v[cs[2].lo:cs[2].hi], "blue")
+	testing.expect_value(t, cs[2].style.format, ui.Color_Format.Hex)   // (a name is written back as hex)
+	_, whole := swatch_of("hsl(120deg 100% 25%)")
+	testing.expect(t, whole, "a value that is one colour has a swatch in Computed")
+	_, whole = swatch_of("1px solid red")
+	testing.expect(t, !whole, "one with more has none")
+}
+// The highlight's areas are rings around the next (elements_overlay): the parts of a ring cover the outer box less the
+// inner one exactly, none overlapping, so no pixel of the page gets two layers of color (four stacked layers hid it).
+@(test)
+highlight_rings_paint_each_pixel_once :: proc(t: ^testing.T) {
+	area :: proc(r: draw.Rect) -> f32 { return max(r.max.x - r.min.x, 0) * max(r.max.y - r.min.y, 0) }
+	overlap :: proc(a, b: draw.Rect) -> draw.Rect { return {{max(a.min.x, b.min.x), max(a.min.y, b.min.y)}, {min(a.max.x, b.max.x), min(a.max.y, b.max.y)}} }
+	outer := draw.Rect{{0, 0}, {100, 60}}
+	for inner in ([]draw.Rect{{{10, 5}, {90, 50}}, {{0, 0}, {100, 60}}, {{-5, 10}, {40, 70}}, {{20, 20}, {20, 20}}}) {
+		parts, n := ring_parts(outer, inner)
+		sum: f32
+		for p, i in parts[:n] {
+			sum += area(p)
+			for q in parts[i + 1:n] { testing.expectf(t, area(overlap(p, q)) == 0, "parts %v and %v overlap", fmt.value("<Rect>"), fmt.value("<Rect>")) }
+		}
+		testing.expectf(t, sum == area(outer) - area(overlap(outer, inner)), "the parts of %v cover the ring: %v", fmt.value("<Rect>"), fmt.value(sum))
+	}
+}
+
+// Docked developer tools share the page viewport inside `page_column`, never stealing outer window chrome: tab strip,
+// toolbar, bookmarks bar, tab sidebar and status bar keep their window edges while DevTools and `page_area` partition
+// the viewport inside them.
+@(test)
+devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	WIN_W, WIN_H :: f32(1280), f32(800)
+
+	app := app_make()
+	defer {
+		app_free(app)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	refused := app_prefs_init(app, {
+		"appearance.mode=dark",
+		"browser.devtools.visible=true",
+		"browser.devtools.tab=console",
+		"browser.status_bar.visible=true",
+		"browser.bookmarks.bar=true",
+		"browser.tabs.position=top",
+	})
+	testing.expectf(t, refused == "", "prefs applied: %s", fmt.value(refused))
+	app_settings_read(app)
+	app.favs.disk.offline = true
+	app_loop_init(app)
+	frame_gate_init()
+	app_fonts_init(app)
+	win := platform.open_window_offscreen("devtools-dock", _odin2fm_lc_0_WIN, 1)
+	wnd := window_adopt_primary(app, win)
+	ok: bool
+	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok, "embedded UI font") { return }
+	app.lucide, ok = font.load_embedded(&app.fonts, lucide.DATA)
+	if !testing.expect(t, ok, "embedded icon font") { return }
+	app_ui_init(app)
+	app_interface_init(app)
+	wnd.ui.caption_font_tried = true
+	tab := tab_new_bare(app, wnd, "https://example.test/", "Example")
+	tab.kind = .Web
+
+	find_box :: proc(s: ^ui.State, name: string) -> ^ui.Box {
+		for _me0 in s.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
+			if b.last_build == s.build_index && b.name == name { return b }
+		}
+		return nil
+	}
+	step :: proc(app: ^App, wnd: ^Browser_Window, n: int) {
+		size := draw.Vec2{f32(wnd.win.size.x), f32(wnd.win.size.y)}
+		for _ in 0 ..< n {
+			style := chrome_frame_style(app)
+			window_chrome_frame(app)
+			ui.begin_build(wnd.ui, {
+				window_size = size, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				base = style, disable_zoom = true, window = wnd.win,
+			})
+			build_ui(app)
+			ui.end_build()
+			for _me0 in wnd.ui.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
+				if b.last_build == wnd.ui.build_index && b.name == "page_area" { wnd.page_rect = b.rect; break }
+			}
+			memory.allocator_free_all(context.temp_allocator)
+		}
+	}
+	inside :: proc(inner, outer: draw.Rect) -> bool {
+		return inner.min.x >= outer.min.x - 0.5 && inner.min.y >= outer.min.y - 0.5 &&
+			inner.max.x <= outer.max.x + 0.5 && inner.max.y <= outer.max.y + 0.5
+	}
+	disjoint :: proc(a, b: draw.Rect) -> bool {
+		return a.max.x <= b.min.x + 0.5 || b.max.x <= a.min.x + 0.5 ||
+			a.max.y <= b.min.y + 0.5 || b.max.y <= a.min.y + 0.5
+	}
+	non_empty :: proc(r: draw.Rect) -> bool { return r.max.x > r.min.x + 1 && r.max.y > r.min.y + 1 }
+
+	// 1. Top tabs: every docked edge stays strictly inside the viewport between bookmarks bar and status bar.
+	for dock in ([4]Dev_Dock{.Right, .Left, .Bottom, .Top}) {
+		devtools_set_dock(app, dock)
+		step(app, wnd, 4)
+		win_box := find_box(wnd.ui, "window")
+		strip := find_box(wnd.ui, "tabstrip")
+		bar := find_box(wnd.ui, "toolbar")
+		bm := find_box(wnd.ui, "bookmarks_bar")
+		sb := find_box(wnd.ui, "statusbar")
+		pg := find_box(wnd.ui, "page_area")
+		dt := find_box(wnd.ui, "dt_panel")
+		stack := find_box(wnd.ui, "view_stack_0")
+		hdr := find_box(wnd.ui, "view_head")
+		if !testing.expectf(t, win_box != nil && strip != nil && bar != nil && bm != nil && sb != nil && pg != nil && dt != nil && stack != nil && hdr != nil, "top tabs (%v): all chrome and viewport boxes exist", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock))) { continue }
+		testing.expectf(t, win_box.rect == {{0, 0}, {WIN_W, WIN_H}}, "top tabs (%v): window keeps full rect, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+		testing.expectf(t, strip.rect.min.x == 0 && strip.rect.max.x == WIN_W && strip.rect.min.y == 0, "top tabs (%v): tabstrip spans window top, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+		testing.expectf(t, bar.rect.min.x == 0 && bar.rect.max.x == WIN_W, "top tabs (%v): toolbar spans full width, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+		testing.expectf(t, bm.rect.min.x == 0 && bm.rect.max.x == WIN_W, "top tabs (%v): bookmarks bar spans full width, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+		testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "top tabs (%v): statusbar spans window bottom, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+
+		// A lone docked view carries its permanent compact header bar above dt_panel inside view_stack_0.
+		vp := draw.Rect{{0, bm.rect.max.y}, {WIN_W, sb.rect.min.y}}
+		testing.expectf(t, non_empty(stack.rect) && inside(stack.rect, vp), "top tabs (%v): view_stack_0 %v inside viewport %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, stack.rect), "top tabs (%v): dt_panel %v inside view_stack_0 %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, non_empty(hdr.rect) && abs(hdr.rect.min.y - stack.rect.min.y) <= 0.5 && abs(dt.rect.min.y - hdr.rect.max.y) <= 0.5, "top tabs (%v): lone header %v sits directly above dt_panel %v in %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "top tabs (%v): page_area %v inside viewport %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, disjoint(stack.rect, pg.rect), "top tabs (%v): view_stack_0 %v and page_area %v do not overlap", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		switch dock {
+		case .Right:
+			testing.expectf(t, abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.x <= stack.rect.min.x + 0.5, "top tabs (Right): stack %v right of page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		case .Left:
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && stack.rect.max.x <= pg.rect.min.x + 0.5, "top tabs (Left): stack %v left of page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		case .Bottom:
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.y <= stack.rect.min.y + 0.5, "top tabs (Bottom): stack %v below page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		case .Top:
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && stack.rect.max.y <= pg.rect.min.y + 0.5, "top tabs (Top): stack %v above page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		case .Floating, .Window:
+		}
+	}
+
+	// 2. Left and right tab sidebars: sidebar stays at the outer window edge and DevTools stay inside the remaining viewport.
+	for side_pos in ([2]string{"left", "right"}) {
+		testing.expect_value(t, config.set_from_string(&app.prefs, "browser.tabs.position", side_pos, .User), config.Set_Error.None)
+		for dock in ([3]Dev_Dock{.Right, .Left, .Bottom}) {
+			devtools_set_dock(app, dock)
+			step(app, wnd, 4)
+			side := find_box(wnd.ui, "sidebar")
+			bm := find_box(wnd.ui, "bookmarks_bar")
+			sb := find_box(wnd.ui, "statusbar")
+			pg := find_box(wnd.ui, "page_area")
+			dt := find_box(wnd.ui, "dt_panel")
+			if !testing.expectf(t, side != nil && bm != nil && sb != nil && pg != nil && dt != nil, "sidebar=%s (%v): boxes exist", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock))) { continue }
+			testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "sidebar=%s (%v): statusbar spans full bottom, got %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+			if side_pos == "left" {
+				testing.expectf(t, side.rect.min.x == 0 && side.rect.max.x > 40, "left sidebar at outer left edge, got %v", fmt.value("<Rect>"))
+			} else {
+				testing.expectf(t, side.rect.max.x == WIN_W && side.rect.min.x < WIN_W - 40, "right sidebar at outer right edge, got %v", fmt.value("<Rect>"))
+			}
+			vp_x0 := side_pos == "left" ? side.rect.max.x : 0
+			vp_x1 := side_pos == "left" ? WIN_W : side.rect.min.x
+			vp := draw.Rect{{vp_x0, bm.rect.max.y}, {vp_x1, sb.rect.min.y}}
+			testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, vp), "sidebar=%s (%v): dt_panel %v inside viewport %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "sidebar=%s (%v): page_area %v inside viewport %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, disjoint(dt.rect, pg.rect) && disjoint(dt.rect, side.rect), "sidebar=%s (%v): dt %v disjoint from page %v and sidebar %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		}
+	}
+}
+
+// DevTools draws `dtc.accent_text` directly on solid `dtc.accent` (Styles checkboxes, Console repeat badges, filled
+// accent buttons). Reading soft `accent_button` text gave low-contrast tint ink on solid accent (2.51:1 in Ember
+// Light, ~1.4:1 in Ember Dark). Verify WCAG AA (>= 4.5:1) across every theme in ui.THEMES and spoiled palettes.
+@(test)
+devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T) {
+	app := test_app(t)
+	wnd: Browser_Window
+	collections.array_alloc_append(&app.windows, &wnd)
+	defer collections.array_alloc_destroy(&app.windows)
+	app.active = &wnd
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	app.ui_font = ui_font
+
+	theme: ui.Theme
+	defer ui.theme_destroy(&theme)
+	s := memory.allocator_new(context.allocator, ui.State)
+	defer memory.allocator_free_ptr(context.allocator, s)
+	ui.init(s, &app.fonts, &theme)
+	defer ui.destroy(s)
+	wnd.ui = s
+
+	for th in ui.THEMES {
+		for light in ([2]bool{false, true}) {
+			if (light && th.versions == .Dark_Only) || (!light && th.versions == .Light_Only) { continue }
+			for spoiled in ([2]bool{false, true}) {
+				pal := ui.theme_palette(th, light)
+				if spoiled { pal.accent_text = pal.accent }
+				ui.apply_palette(&theme, pal)
+				ui.begin_build(s, {
+					window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+					base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(24)}, font = ui_font, font_size = 12},
+				})
+				dt_begin(app)
+				ui.end_build()
+				c := ui.contrast(app.dtc.accent_text, app.dtc.accent)
+				testing.expectf(t, c >= 4.5, "%s (%s%s): accent_text contrast %.2f < 4.5", fmt.value(th.name), fmt.value(light ? "light" : "dark"), fmt.value(spoiled ? ", spoiled" : ""), fmt.value(c))
+			}
+		}
+	}
+
+	// The Styles checkbox check mark emits two crisp vector segments in `dtc.accent_text`.
+	dc: draw.Context
+	defer draw.destroy(&dc)
+	collections.array_alloc_append(&dc.clips, draw.Clip{rect = {{0, 0}, {100, 100}}})
+	collections.array_alloc_append(&dc.alphas, 1)
+	collections.array_alloc_append(&dc.xforms, draw.Transform{m = {a = 1, d = 1}, simple = true})
+	sty_draw_check(&dc, {{0, 0}, {12, 12}}, app.dtc.accent_text)
+	testing.expect_value(t, dc.insts.count, 2)
+	for inst in collections.array_alloc_slice(&dc.insts) {
+		testing.expect_value(t, inst.colors[0], app.dtc.accent_text)
+	}
+}
+
+@(private = "file") _odin2fm_lc_0_WIN := [2]int{1280, 800}

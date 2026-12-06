@@ -1,0 +1,2274 @@
+#module browser
+
+#import "base:runtime"
+#import "std:collections"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "trame:draw"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:html"
+#import "wb:page"
+#import "wb:style"
+config :: #import "trame:config"
+fmt :: #import "std:format"
+lay :: #import "wb:layout"
+lucide :: #import "trame:lucide"
+time :: #import "std:temporal"
+
+// ======== tab_drag_test.fm ========
+@(private = "file")
+row_zone :: proc(n: int, offset: f32 = 0) -> Drop_Zone {
+	return {rect = {{100, 0}, {500, 36}}, pitch = 100, n = n, offset = offset, valid = true}
+}
+
+@(test)
+drop_index_is_the_gap_nearest_the_pointer :: proc(t: ^testing.T) {
+	test_app(t)
+	z := row_zone(3)
+	at, inside := drop_index(z, {120, 10})   // in the first tab's left half: before it
+	testing.expect(t, inside)
+	testing.expect_value(t, at, 0)
+	at, _ = drop_index(z, {180, 10})   // in its right half: after it
+	testing.expect_value(t, at, 1)
+	at, _ = drop_index(z, {400, 10})   // beyond the last tab: at the end
+	testing.expect_value(t, at, 3)
+}
+
+@(test)
+drop_index_follows_the_scroll_and_the_axis :: proc(t: ^testing.T) {
+	test_app(t)
+	z := row_zone(10, 250)   // scrolled by two tabs and a half
+	at, _ := drop_index(z, {100, 5})
+	testing.expect_value(t, at, 3)   // 250 / 100 + 0.5 = 3
+	v := Drop_Zone{rect = {{0, 40}, {200, 440}}, vertical = true, pitch = 40, n = 4, valid = true}
+	at, _ = drop_index(v, {50, 100})   // (100 - 40) / 40 + 0.5 = 2
+	testing.expect_value(t, at, 2)
+}
+
+@(test)
+drop_outside_the_tabs_is_no_drop :: proc(t: ^testing.T) {
+	test_app(t)
+	z := row_zone(3)
+	_, inside := drop_index(z, {120, 80})   // under the row
+	testing.expect(t, !inside)
+	_, inside = drop_index(z, {50, 10})   // left of it
+	testing.expect(t, !inside)
+	z.valid = false   // a window that has not laid its tabs out (full screen, hidden bar)
+	_, inside = drop_index(z, {120, 10})
+	testing.expect(t, !inside)
+	z = row_zone(3)
+	z.pitch = 0
+	_, inside = drop_index(z, {120, 10})
+	testing.expect(t, !inside)
+}
+
+@(test)
+pick_drop_finds_the_window_under_the_pointer :: proc(t: ^testing.T) {
+	test_app(t)
+	origins := []draw.Vec2{{0, 0}, {1000, 0}, {1000, 500}}
+	zones := []Drop_Zone{row_zone(2), row_zone(2), row_zone(5)}
+	w, at, ok := pick_drop(origins, zones, -1, {1180, 10})   // window 1's row: its first tab's right half
+	testing.expect(t, ok)
+	testing.expect_value(t, w, 1)
+	testing.expect_value(t, at, 1)
+	w, _, ok = pick_drop(origins, zones, -1, {1300, 510})
+	testing.expect_value(t, w, 2)
+	// the window being carried is skipped, even when the pointer is over its own bar
+	_, _, ok = pick_drop(origins, zones, 1, {1180, 10})
+	testing.expect(t, !ok)
+	// nowhere
+	_, _, ok = pick_drop(origins, zones, 0, {5000, 5000})
+	testing.expect(t, !ok)
+	// a window above (first in the list) that covers the pointer away from its own tabs hides the tabs of the one below
+	covers := []draw.Rect{{{1000, 0}, {1600, 400}}, {{1000, 0}, {1600, 400}}, {}}
+	zones2 := []Drop_Zone{row_zone(2), row_zone(2), row_zone(5)}
+	origins2 := []draw.Vec2{{1000, -100}, {1000, 0}, {0, 0}}   // window 0's row is 100 px higher than window 1's
+	_, _, ok = pick_drop(origins2, zones2, -1, {1180, 10}, covers)
+	testing.expect(t, !ok, "covered: no drop on the window below")
+	w, _, ok = pick_drop(origins2, zones2, -1, {1180, 10})
+	testing.expect(t, ok && w == 1, "(without what they cover: the first one whose tabs are there)")
+}
+
+// A tab carried over a row of tabs: pinned ones first, then two groups (1: tabs 2-3, 2: tab 5) and tabs in none.
+@(test)
+drop_slot_in_a_row_follows_pins_and_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	ts: [7]Tab
+	ts[0].pinned, ts[1].pinned = true, true
+	ts[2].group, ts[3].group, ts[5].group = 1, 1, 2
+	tabs: [7]^Tab
+	for _, i in ts { tabs[i] = &ts[i] }
+	s := drop_slot_row(tabs[:], 100, 30, false)   // over the first pinned tab: after the pinned ones
+	testing.expect(t, s.index == 2 && s.group == 0 && !s.pinned && s.mark == 200, "a tab that is not pinned goes after the pinned ones, the mark there")
+	s = drop_slot_row(tabs[:], 100, 330, false)   // between the two tabs of group 1
+	testing.expect(t, s.index == 3 && s.group == 1 && s.mark == 300, "between two tabs of a group it joins it")
+	s = drop_slot_row(tabs[:], 100, 420, false)   // after group 1, before a tab in none
+	testing.expect(t, s.index == 4 && s.group == 0, "at a group's edge it stays out")
+	s = drop_slot_row(tabs[:], 100, 640, false)   // after group 2's only tab
+	testing.expect(t, s.index == 6 && s.group == 0, "after a group's last tab: out of it")
+	s = drop_slot_row(tabs[:], 100, 5000, false)
+	testing.expect(t, s.index == 7 && s.mark == 700, "beyond the last tab: at the end")
+	s = drop_slot_row(tabs[:], 100, 640, true)   // a pinned tab carried over the others
+	testing.expect(t, s.index == 2 && s.pinned && s.group == 0 && s.mark == 200, "a pinned tab goes at the end of the pinned ones")
+}
+
+// A tab carried over the sidebar's list: rows of tabs and a header before each group, a collapsed group's tabs left out.
+@(test)
+drop_slot_in_the_list_follows_headers_and_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	ts: [6]Tab
+	ts[0].pinned = true
+	ts[2].group, ts[3].group, ts[5].group = 7, 7, 8
+	tabs: [6]^Tab
+	for _, i in ts { tabs[i] = &ts[i] }
+	groups := []Tab_Group{{id = 7}, {id = 8, collapsed = true}}
+	items: collections.Array(Side_Item)
+	defer collections.array_alloc_destroy(&items)
+	total := side_list_layout(tabs[:], groups, 40, 30, &items)
+	// rows: tab 1 (0-40), header 7 (40-70), tab 2 (70-110), tab 3 (110-150), tab 4 (150-190), header 8 (190-220), collapsed
+	testing.expect_value(t, total, f32(220))
+	s := drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 10)
+	testing.expect(t, s.index == 1 && s.group == 0 && s.mark == 0 && !s.pinned, "the upper half of the first row: before it (after the pinned tab)")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 50)
+	testing.expect(t, s.index == 2 && s.group == 0 && s.mark == 40, "a header's upper half: before its group, out of it")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 65)
+	testing.expect(t, s.index == 2 && s.group == 7 && s.mark == 70, "its lower half: the start of the group, in it")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 140)
+	testing.expect(t, s.index == 4 && s.group == 7 && s.mark == 150, "the lower half of a group's last tab: at its end, in it")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 160)
+	testing.expect(t, s.index == 4 && s.group == 0 && s.mark == 150, "the upper half of the next tab, in no group: the same place, out of it")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 215)
+	testing.expect(t, s.index == 6 && s.group == 0 && s.mark == 220, "a collapsed group's header, lower half: after the group, out of it")
+	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 1000)
+	testing.expect(t, s.index == 6 && s.mark == 220, "below the last row: at the end")
+}
+
+@(test)
+a_tab_leaves_the_bar_only_far_enough :: proc(t: ^testing.T) {
+	test_app(t)
+	row := draw.Rect{{100, 0}, {500, 36}}
+	testing.expect(t, !detach_wanted(row, {300, 50}, false, 40))   // below the row, but not by 40
+	testing.expect(t, detach_wanted(row, {300, 80}, false, 40))
+	testing.expect(t, detach_wanted(row, {300, -50}, false, 40))   // above it (a window at the top of the screen)
+	testing.expect(t, !detach_wanted(row, {900, 10}, false, 40))   // along the row is the reorder's
+	side := draw.Rect{{0, 40}, {240, 600}}
+	testing.expect(t, !detach_wanted(side, {200, 900}, true, 40))   // along the sidebar is the reorder's
+	testing.expect(t, detach_wanted(side, {300, 100}, true, 40))
+	testing.expect(t, detach_wanted(side, {-60, 100}, true, 40))
+}
+
+
+// Where the system keeps positions from the app (Wayland), the tab leaves as a drag of the system; elsewhere its window
+// follows the pointer.
+@(test)
+the_path_of_a_tab_drag_follows_what_the_system_tells :: proc(t: ^testing.T) {
+	testing.expect_value(t, tab_drag_path(true), Tab_Drag_Path.Carry)
+	testing.expect_value(t, tab_drag_path(false), Tab_Drag_Path.System)
+}
+
+// A drag of the system that no window took (released over nothing, over another application, given up) detaches the
+// tab; one a window took leaves the move to that window.
+@(test)
+a_tab_drag_with_no_target_detaches :: proc(t: ^testing.T) {
+	testing.expect_value(t, tab_drop_end(nil), Tab_Drop_End.Detach)
+	testing.expect_value(t, tab_drop_end(platform.Drop_Effect.Move), Tab_Drop_End.Taken)
+	testing.expect_value(t, tab_drop_end(platform.Drop_Effect.Copy), Tab_Drop_End.Taken)
+	// the window is made at the end unless the drag can carry it
+	testing.expect_value(t, tab_window_when(false), Tab_Window_When.End)
+	testing.expect_value(t, tab_window_when(true), Tab_Window_When.Start)
+}
+
+@(test)
+a_tab_drag_carries_its_id_in_its_own_type :: proc(t: ^testing.T) {
+	d: platform.Drag_Data
+	defer collections.array_alloc_destroy(&d.custom)
+	_, ok := tab_drag_id_of(&d)
+	testing.expect(t, !ok, "no entry: no tab")
+	collections.array_alloc_append_slice(&d.custom, []platform.Drag_Entry{platform.Drag_Entry{"text/x-other", "12"}, platform.Drag_Entry{TAB_MIME, tab_drag_payload(4242)}})
+	id, ok2 := tab_drag_id_of(&d)
+	testing.expect(t, ok2 && id == 4242, "the tab's id from its type, other entries aside")
+	d.custom.data[1].data = "not a number"
+	_, ok = tab_drag_id_of(&d)
+	testing.expect(t, !ok)
+	_, ok = tab_drag_id_of(nil)
+	testing.expect(t, !ok)
+}
+
+// A drop's position is the window's own (no screen position on Wayland): on its tabs it is window_drop_slot's slot.
+@(test)
+a_drop_on_a_window_bar_takes_the_slot_from_its_own_position :: proc(t: ^testing.T) {
+	test_app(t)
+	ts: [3]Tab
+	ts[1].group, ts[2].group = 5, 5
+	w: Browser_Window
+	defer collections.array_alloc_destroy(&w.tabs)
+	for _, i in ts { collections.array_alloc_append(&w.tabs, &ts[i]) }
+	w.zone = row_zone(3)
+	carried: Tab
+	slot, on_bar := tab_drop_at(&w, {340, 10}, &carried)   // the gap between the two tabs of group 5
+	testing.expect(t, on_bar)
+	testing.expect_value(t, slot, window_drop_slot(&w, {340, 10}, &carried))
+	testing.expect(t, slot.index == 2 && slot.group == 5)
+	_, on_bar = tab_drop_at(&w, {340, 200}, &carried)   // on the page: a new window
+	testing.expect(t, !on_bar)
+}
+
+// Only the Drop_* events of the drag's time are the tab drag's (they were queued while drag_start blocked).
+@(test)
+queued_drop_events_belong_to_the_tab_drag_by_their_time :: proc(t: ^testing.T) {
+	a := time.Tick{nanoseconds = 100}
+	b := time.Tick{nanoseconds = 200}
+	testing.expect(t, !tab_drop_in_span({}, {nanoseconds = 150}), "no drag ran")
+	testing.expect(t, tab_drop_in_span({a, b}, {nanoseconds = 150}))
+	testing.expect(t, tab_drop_in_span({a, b}, b))
+	testing.expect(t, !tab_drop_in_span({a, b}, {nanoseconds = 50}), "before it")
+	testing.expect(t, !tab_drop_in_span({a, b}, {nanoseconds = 250}), "a later drag of another application")
+}
+
+// Wayland xdg-toplevel-drag-v1 carry mode selection, DPI-scaled grab point, and Drag_Carry setup.
+@(test)
+wayland_carry_mode_grab_and_descriptor :: proc(t: ^testing.T) {
+	app := test_app(t)
+	// Fallback when compositor does not advertise xdg-toplevel-drag-v1.
+	testing.expect_value(t, tab_carry_mode(false, 0), Tab_Carry_Mode.None)
+	testing.expect_value(t, tab_carry_mode(false, 1), Tab_Carry_Mode.None)
+	testing.expect_value(t, tab_carry_mode(false, 3), Tab_Carry_Mode.None)
+	// Supported: empty -> None, single-tab -> Self (no tab_detach), multi-tab -> Detach.
+	testing.expect_value(t, tab_carry_mode(true, 0), Tab_Carry_Mode.None)
+	testing.expect_value(t, tab_carry_mode(true, 1), Tab_Carry_Mode.Self)
+	testing.expect_value(t, tab_carry_mode(true, 2), Tab_Carry_Mode.Detach)
+
+	// Grab scales with DPI and clamps low/zero scales to 0.5.
+	testing.expect_value(t, tab_drag_grab(0.0), [2]int{30, 8})
+	testing.expect_value(t, tab_drag_grab(1.0), [2]int{60, 16})
+	testing.expect_value(t, tab_drag_grab(1.5), [2]int{90, 24})
+	testing.expect_value(t, tab_drag_grab(2.0), [2]int{120, 32})
+
+	// Descriptor rejects nil inputs and wires window, scaled grab, frame callback, and user pointer.
+	testing.expect_value(t, tab_drag_carry_for(nil, nil), platform.Drag_Carry{})
+	empty_w: Browser_Window
+	testing.expect_value(t, tab_drag_carry_for(app, &empty_w), platform.Drag_Carry{})
+
+	pw := platform.Window{dpi_scale = 2.0}
+	src := Browser_Window{id = 21, win = &pw}
+	carry := tab_drag_carry_for(app, &src)
+	testing.expect(t, carry.window == &pw, "single-tab self-carry attaches source window")
+	testing.expect_value(t, carry.grab, [2]int{120, 32})
+	testing.expect(t, carry.frame != nil, "carry.frame callback is wired")
+	testing.expect(t, carry.user == app, "carry.user points to App")
+}
+
+// carry.frame guards: unpaintable, closed, empty, or missing windows are skipped cleanly without UAF.
+@(test)
+wayland_carry_paintable_and_frame_guards :: proc(t: ^testing.T) {
+	app := test_app(t)
+	testing.expect(t, !tab_drag_carry_paintable(nil))
+
+	pw := platform.Window{size = {800, 600}}
+	us: ui.State
+	w := Browser_Window{id = 31, win = &pw, ui = &us}
+	defer collections.array_alloc_destroy(&w.tabs)
+	testing.expect(t, !tab_drag_carry_paintable(&w), "window with no tabs is not paintable")
+
+	tab_new_bare(app, &w, url = "https://example.com/")
+	testing.expect(t, tab_drag_carry_paintable(&w), "open window with ui, tabs, and non-zero size is paintable")
+
+	w.closing = true
+	testing.expect(t, !tab_drag_carry_paintable(&w), "closing window is skipped")
+	w.closing = false
+
+	w.minimized = true
+	testing.expect(t, !tab_drag_carry_paintable(&w), "minimized window is skipped")
+	w.minimized = false
+
+	pw.size = {}
+	testing.expect(t, !tab_drag_carry_paintable(&w), "zero-size window is skipped")
+	pw.size = {800, 600}
+
+	w.ui = nil
+	testing.expect(t, !tab_drag_carry_paintable(&w), "window without ui state is skipped")
+
+	// carry.frame handles nil user, inactive drag, missing window ids, and unpaintable windows safely.
+	tab_drag_carry_frame(nil)
+	tab_drag_carry_frame(app)
+	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
+	collections.array_alloc_append(&app.windows, &w)
+	defer {
+		app.active = nil
+		app.front = nil
+		collections.array_alloc_destroy(&app.windows)
+		app.windows = nil
+	}
+	app.active = &w
+	app.tab_drag = {active = true, tab = w.tabs.data[0].id, window = 9999, source = w.id}
+	tab_drag_carry_frame(app)
+	testing.expect(t, app.active == &w, "active window stays intact when carried window is missing or unpaintable")
+	tab_drag_end(app)
+	testing.expect(t, !app.tab_drag.active)
+}
+
+// Re-attaching a carried detached window onto the source window's tab bar via tab_drop_sync updates drop
+// feedback, moves the tab back, marks the empty carried window closing, and clears state cleanly.
+@(test)
+wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
+	app := test_app(t)
+	pw_src := platform.Window{size = {800, 600}}
+	pw_made := platform.Window{size = {800, 600}}
+	src := Browser_Window{id = 41, win = &pw_src, zone = row_zone(2)}
+	made := Browser_Window{id = 42, win = &pw_made, zone = row_zone(1)}
+	defer {
+		collections.array_alloc_destroy(&src.tabs)
+		collections.array_alloc_destroy(&made.tabs)
+	}
+	tab_new_bare(app, &src, url = "https://one.example/")
+	tab_new_bare(app, &src, url = "https://two.example/")
+	carried_tab := tab_new_bare(app, &made, url = "https://three.example/")
+
+	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
+	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{&src, &made})
+	app.active = &src
+	app.front = &src
+	defer {
+		app.active = nil
+		app.front = nil
+		collections.array_alloc_destroy(&app.windows)
+		app.windows = nil
+	}
+
+	app.tab_drag = {active = true, tab = carried_tab.id, window = made.id, source = src.id}
+
+	// Hover over src's tab strip: accepts Move and arms drop ghost.
+	eff := tab_drop_sync(app, &pw_src, {kind = .Drop_Enter, pos = {120, 10}})
+	testing.expect_value(t, eff, (proc(_v: platform.Drop_Effect) -> Maybe(platform.Drop_Effect) { return _v })(.Move))
+	testing.expect(t, src.dropping && src.drop.index == 0)
+
+	// Move off tab strip: refuses and clears drop ghost.
+	eff = tab_drop_sync(app, &pw_src, {kind = .Drop_Over, pos = {120, 200}})
+	testing.expect(t, eff == nil && !src.dropping)
+
+	// Re-enter then Drop_Leave: clears drop ghost.
+	_ = tab_drop_sync(app, &pw_src, {kind = .Drop_Over, pos = {280, 10}})
+	testing.expect(t, src.dropping && src.drop.index == 2)
+	eff = tab_drop_sync(app, &pw_src, {kind = .Drop_Leave, pos = {280, 10}})
+	testing.expect(t, eff == nil && !src.dropping)
+
+	// Drop on src's tab strip: re-attaches tab to src and marks carried window closing.
+	eff = tab_drop_sync(app, &pw_src, {kind = .Drop, pos = {180, 10}})
+	testing.expect_value(t, eff, (proc(_v: platform.Drop_Effect) -> Maybe(platform.Drop_Effect) { return _v })(.Move))
+	testing.expect(t, !src.dropping)
+	testing.expect_value(t, src.tabs.count, 3)
+	testing.expect(t, src.tabs.data[1] == carried_tab, "carried tab inserted at slot 1")
+	testing.expect_value(t, made.tabs.count, 0)
+	testing.expect(t, made.closing, "empty carried window closes after re-attach")
+	testing.expect(t, app.front == &src)
+
+	// tab_drag_end drops stray Tear_Off actions while keeping unrelated queued actions intact.
+	defer {
+		for a in collections.array_alloc_slice(&app.chrome_frames.actions) { memory.allocator_free_string(context.allocator, a.text) }
+		collections.array_alloc_destroy(&app.chrome_frames.actions)
+		app.chrome_frames.actions = nil
+	}
+	collections.array_alloc_append_slice(&app.chrome_frames.actions, []Shell_Action{Shell_Action{kind = .Tear_Off, tab = carried_tab.id}, Shell_Action{kind = .Reload, tab = carried_tab.id, text = strings.clone_or_empty(context.allocator, "keep")}})
+	tab_drag_end(app)
+	testing.expect(t, !app.tab_drag.active)
+	testing.expect_value(t, app.chrome_frames.actions.count, 1)
+	testing.expect_value(t, app.chrome_frames.actions.data[0].kind, Shell_Action_Kind.Reload)
+}
+
+// Post-drag teardown (tab_drag_system_finish) and cross-window queued drops for carried, single-tab, and fallback drags.
+@(test)
+wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
+	app := test_app(t)
+	pw_src := platform.Window{size = {800, 600}}
+	pw_made := platform.Window{size = {800, 600}}
+	pw_other := platform.Window{size = {800, 600}}
+	src := Browser_Window{id = 51, win = &pw_src, zone = row_zone(1)}
+	made := Browser_Window{id = 52, win = &pw_made, zone = row_zone(1)}
+	other := Browser_Window{id = 53, win = &pw_other, zone = row_zone(1)}
+	defer {
+		collections.array_alloc_destroy(&src.tabs)
+		collections.array_alloc_destroy(&made.tabs)
+		collections.array_alloc_destroy(&other.tabs)
+	}
+	t_src := tab_new_bare(app, &src, url = "https://src.example/")
+	t_made := tab_new_bare(app, &made, url = "https://made.example/")
+	tab_new_bare(app, &other, url = "https://other.example/")
+
+	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
+	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{&src, &made, &other})
+	app.active = &src
+	app.front = &src
+	defer {
+		app.active = nil
+		app.front = nil
+		collections.array_alloc_destroy(&app.windows)
+		app.windows = nil
+	}
+
+	// 1. Multi-tab carried window dropped on desktop / cancelled -> focuses carried window, no extra detach.
+	tab_drag_system_finish(app, t_made.id, made.id, nil, true)
+	testing.expect(t, app.front == &made, "cancelled/desktop drop focuses carried window")
+	testing.expect_value(t, app.windows.count, 3)
+
+	// 2. Multi-tab carried window when drag_start failed (ok = false) -> focuses carried window, no double detach.
+	app.front = &src
+	tab_drag_system_finish(app, t_made.id, made.id, nil, false)
+	testing.expect(t, app.front == &made)
+
+	// 3. Multi-tab carried window taken by another window (effect = .Move) -> does not steal focus back to made.
+	app.front = &other
+	tab_drag_system_finish(app, t_made.id, made.id, .Move, true)
+	testing.expect(t, app.front == &other, "taken drop leaves focus on target window")
+
+	// 4. Carried window closed mid-drag (unknown made_id) -> no UAF, focus unchanged.
+	app.front = &src
+	tab_drag_system_finish(app, t_made.id, 99999, nil, true)
+	testing.expect(t, app.front == &src)
+
+	// 5. Single-tab self-carry cancelled/dropped on desktop -> never calls tab_detach.
+	app.front = &src
+	tab_drag_system_finish(app, t_src.id, 0, nil, true)
+	testing.expect_value(t, app.windows.count, 3)
+	testing.expect_value(t, src.tabs.count, 1)
+
+	// 6. End-to-end fallback tab_drag_system via offscreen window + drag_script:
+	// drag_carry_supported is false on offscreen; scripted drop on src's tab bar reorders cleanly with 0 leaks.
+	off := platform.open_window_offscreen("tab_drag_script", {800, 600})
+	if testing.expect(t, off != nil, "offscreen window opens") {
+		defer platform.destroy_window(off)
+		testing.expect(t, !platform.drag_carry_supported(off), "offscreen uses fallback path")
+		w_off := Browser_Window{id = 54, win = off, zone = row_zone(2)}
+		defer collections.array_alloc_destroy(&w_off.tabs)
+		ta := tab_new_bare(app, &w_off, url = "https://a.example/")
+		tb := tab_new_bare(app, &w_off, url = "https://b.example/")
+		collections.array_alloc_append(&app.windows, &w_off)
+		app.active = &w_off
+		platform.drag_script(off, []platform.Drag_Step{{pos = {280, 10}}, {pos = {280, 10}}})
+		tab_drag_system(app, &w_off, ta)
+		testing.expect(t, !app.tab_drag.active, "tab_drag resets after scripted system drag")
+		testing.expect(t, w_off.tabs.data[0] == tb && w_off.tabs.data[1] == ta, "scripted drop on own bar reorders tab")
+		collections.array_alloc_pop_or_zero(&app.windows)
+		app.active = &src
+	}
+
+	// 7. Cross-window queued drop of a carried window onto another window's page area vs tab bar:
+	// On page area: carried window stays open and takes focus (no spurious tab_detach).
+	// On tab bar: carried tab re-attaches into target window and empty carried window closes.
+	off_other := platform.open_window_offscreen("tab_drag_other", {800, 600})
+	if testing.expect(t, off_other != nil, "offscreen target window opens") {
+		defer platform.destroy_window(off_other)
+		other.win = off_other
+		defer other.win = &pw_other
+		app.active = &other
+		app.front = &other
+		t0 := time.Tick{nanoseconds = 1000}
+		t1 := time.Tick{nanoseconds = 2000}
+		app.tab_drop_span = {t0, t1}
+
+		// Drop carried tab onto other's page area (outside tab bar).
+		d1: platform.Drag_Data
+		defer collections.array_alloc_destroy(&d1.custom)
+		collections.array_alloc_append(&d1.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
+		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {340, 200}, &d1))
+		testing.expect(t, platform.drop_inject(off_other, .Drop, {340, 200}))
+		evs1 := platform.poll_events(off_other, false)
+		if testing.expect(t, len(evs1) > 0) {
+			ev1 := evs1[len(evs1) - 1]
+			ev1.stamp = time.Tick{nanoseconds = 1500}
+			testing.expect(t, tab_drop_queued(app, ev1))
+			testing.expect(t, !made.closing && made.tabs.count == 1 && app.front == &made, "drop on other page keeps and focuses carried window")
+		}
+
+		// Drop carried tab onto other's tab bar.
+		d2: platform.Drag_Data
+		defer collections.array_alloc_destroy(&d2.custom)
+		collections.array_alloc_append(&d2.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
+		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {120, 10}, &d2))
+		testing.expect(t, platform.drop_inject(off_other, .Drop, {120, 10}))
+		evs2 := platform.poll_events(off_other, false)
+		if testing.expect(t, len(evs2) > 0) {
+			ev2 := evs2[len(evs2) - 1]
+			ev2.stamp = time.Tick{nanoseconds = 1500}
+			testing.expect(t, tab_drop_queued(app, ev2))
+			testing.expect(t, made.closing && made.tabs.count == 0, "empty carried window closes on cross-window tab bar drop")
+			testing.expect(t, other.tabs.count == 2 && other.tabs.data[0] == t_made && app.front == &other, "carried tab re-attached into other window")
+		}
+	}
+}
+
+// ======== tab_groups_test.fm ========
+@(private = "file")
+make_tabs :: proc(spec: []struct { pinned: bool, group: u64 }) -> []^Tab {
+	// (values only: the ordering procedures read ids, pins and groups, none of the browser's state)
+	backing := memory.allocator_make_slice(context.temp_allocator, Tab, len(spec))
+	tabs := memory.allocator_make_slice(context.temp_allocator, ^Tab, len(spec))
+	for s, i in spec {
+		t := &backing[i]
+		t.id, t.pinned, t.group = u64(i + 1), s.pinned, s.group
+		tabs[i] = t
+	}
+	return tabs
+}
+
+@(private = "file")
+tab_groups_test__ids_of :: proc(tabs: []^Tab) -> []u64 {
+	out := memory.allocator_make_slice(context.temp_allocator, u64, len(tabs))
+	for t, i in tabs { out[i] = t.id }
+	return out
+}
+
+@(private = "file")
+same :: proc(a, b: []u64) -> bool {
+	if len(a) != len(b) { return false }
+	for x, i in a { if x != b[i] { return false } }
+	return true
+}
+
+// The order rule: pinned tabs first, a group's tabs together where its first tab is, the rest as it was; the current tab
+// is followed; a pinned tab is in no group.
+@(test)
+tabs_keep_pins_first_and_groups_together :: proc(t: ^testing.T) {
+	test_app(t)
+	tabs := make_tabs({{false, 0}, {true, 0}, {false, 7}, {false, 0}, {false, 7}, {true, 3}})
+	testing.expect(t, !tabs_in_order(tabs))
+	cur := tabs_normalize(tabs, 4)   // (tab 5)
+	testing.expect(t, same(tab_groups_test__ids_of(tabs), {2, 6, 1, 3, 5, 4}))
+	testing.expect_value(t, cur, 4)
+	testing.expect_value(t, tabs[1].group, 0)   // pinned: no group
+	testing.expect(t, tabs_in_order(tabs))
+	testing.expect_value(t, tabs_normalize(tabs, 2), 2)   // in order: nothing moves
+	testing.expect(t, same(tab_groups_test__ids_of(tabs), {2, 6, 1, 3, 5, 4}))
+	testing.expect_value(t, pinned_count(tabs), 2)
+	f, l := group_span(tabs, 7)
+	testing.expect_value(t, f, 3)
+	testing.expect_value(t, l, 4)
+}
+
+// A group with no tab left goes (its name too: no leak under the test's tracking allocator); a tab of a group the window
+// does not have is in none.
+@(test)
+groups_without_tabs_go :: proc(t: ^testing.T) {
+	test_app(t)
+	groups: collections.Array(Tab_Group)
+	defer tab_groups_destroy(&groups)
+	collections.array_alloc_append_slice(&groups, []Tab_Group{Tab_Group{id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group{id = 2, name = clone_for_test("gone")}})
+	tabs := make_tabs({{false, 1}, {false, 9}})
+	tab_groups_prune(tabs, &groups)
+	testing.expect_value(t, groups.count, 1)
+	testing.expect_value(t, groups.data[0].id, 1)
+	testing.expect_value(t, tabs[1].group, 0)
+	testing.expect_value(t, group_next_color(collections.array_alloc_slice(&groups)), Group_Color.Red)   // (blue is taken: the next one)
+}
+
+@(private = "file")
+clone_for_test :: proc(s: string) -> string {
+	b := memory.allocator_make_slice(context.allocator, u8, len(s))
+	copy(b, s)
+	return string(b)
+}
+
+// The rows of the sidebar's list: a header before each group's tabs, a collapsed group's tabs left out, pinned tabs not in
+// the list; the rows found by place, and only those in a range.
+@(test)
+sidebar_list_rows_with_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	tabs := make_tabs({{true, 0}, {false, 0}, {false, 5}, {false, 5}, {false, 6}, {false, 0}})
+	groups := []Tab_Group{{id = 5, color = .Blue}, {id = 6, color = .Red, collapsed = true}}
+	items: collections.Array(Side_Item)
+	defer collections.array_alloc_destroy(&items)
+	h := side_list_layout(tabs, groups, 40, 30, &items)
+	// tab 1 | header 5 | tab 2 | tab 3 | header 6 (collapsed: tab 4 hidden) | tab 5
+	testing.expect_value(t, items.count, 6)
+	testing.expect_value(t, h, 40 + 30 + 40 + 40 + 30 + 40)
+	testing.expect_value(t, items.data[0], Side_Item{.Tab, 1, 0, 40, 0})
+	testing.expect_value(t, items.data[1], Side_Item{.Header, 0, 40, 30, 0})
+	testing.expect_value(t, items.data[4], Side_Item{.Header, 1, 150, 30, 0})
+	testing.expect_value(t, items.data[5], Side_Item{.Tab, 5, 180, 40, 0})
+	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 0), 0)
+	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 45), 1)
+	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 160), 4)
+	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 5000), 5)
+	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), -50), 0)
+	f, l := side_items_in(collections.array_alloc_slice(&items), 60, 155)
+	testing.expect_value(t, f, 1)
+	testing.expect_value(t, l, 5)
+	f, l = side_items_in(collections.array_alloc_slice(&items), 220, 300)   // past the end
+	testing.expect_value(t, f, 6)
+	testing.expect_value(t, l, 6)
+}
+
+// 1000 tabs in groups: the rows built are those in view whatever the scroll, found by a binary search.
+@(test)
+sidebar_builds_only_the_visible_rows_with_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	spec := memory.allocator_make_slice(context.temp_allocator, struct { pinned: bool, group: u64 }, 1000)
+	for &s, i in spec { s.group = u64(i / 10 % 2 == 0 ? i / 20 + 1 : 0) }
+	tabs := make_tabs(spec)
+	groups := memory.allocator_make_slice(context.temp_allocator, Tab_Group, 50)
+	for &g, i in groups { g.id = u64(i + 1) }
+	items: collections.Array(Side_Item)
+	defer collections.array_alloc_destroy(&items)
+	_ = side_list_layout(tabs, groups, 40, 30, &items)
+	testing.expect_value(t, items.count, 1050)
+	f, l := side_visible_items(collections.array_alloc_slice(&items), 20000, 20000, 400, 80)
+	testing.expect(t, l - f <= 400 / 30 + 8 && l - f >= 400 / 40)
+	testing.expect(t, items.data[f].y + items.data[f].h > 20000 - 80 && items.data[f].y <= 20000 - 80 + 40)
+}
+
+// A dragged tab's new place and group, from the middle of its row: over a tab of a group it joins it, over a tab outside
+// it leaves it, over a group's header it goes before the group, out of it.
+@(test)
+sidebar_drop_into_and_out_of_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	tabs := make_tabs({{false, 0}, {false, 5}, {false, 5}, {false, 0}})
+	groups := []Tab_Group{{id = 5}}
+	items: collections.Array(Side_Item)
+	defer collections.array_alloc_destroy(&items)
+	_ = side_list_layout(tabs, groups, 40, 30, &items)
+	// rows: tab0 0..40 | header 40..70 | tab1 70..110 | tab2 110..150 | tab3 150..190
+	to, g := side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 20)      // over itself: nothing changes
+	testing.expect_value(t, to, 0); testing.expect_value(t, g, 0)
+	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 90)       // down over the group's first tab: joins
+	testing.expect_value(t, to, 1); testing.expect_value(t, g, 5)
+	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 50)       // over the header from above: stays before it
+	testing.expect_value(t, to, 0); testing.expect_value(t, g, 0)
+	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 3, 50)       // over the header from below: before the group
+	testing.expect_value(t, to, 1); testing.expect_value(t, g, 0)
+	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 2, 170)      // the group's last tab down over the next one: leaves
+	testing.expect_value(t, to, 3); testing.expect_value(t, g, 0)
+	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 1, 50)       // a group's tab up over its own header: out, before it
+	testing.expect_value(t, to, 1); testing.expect_value(t, g, 0)
+}
+
+// The pinned tabs' grid: as many per line as the width holds, the slot under a dragged one's middle.
+@(test)
+sidebar_pins_grid :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, side_pin_cols(230, 40), 5)
+	testing.expect_value(t, side_pin_cols(30, 40), 1)
+	testing.expect_value(t, side_pin_slot(7, 5, 40), [2]f32{80, 40})
+	testing.expect_value(t, side_pin_slot_at({80, 40}, 5, 9, 40), 7)
+	testing.expect_value(t, side_pin_slot_at({61, 0}, 5, 9, 40), 2)    // its middle past the line between 1 and 2
+	testing.expect_value(t, side_pin_slot_at({900, 900}, 5, 9, 40), 8) // beyond: the last
+	testing.expect_value(t, side_pin_slot_at({-30, -30}, 5, 9, 40), 0)
+}
+
+// Pinned tabs and groups go through a session file and come back; an older reader's lines are kept as they were.
+@(test)
+session_keeps_pins_and_groups :: proc(t: ^testing.T) {
+	test_app(t)
+	tabs := []Session_Tab{
+		{url = "https://a.test/", pinned = true},
+		{url = "https://b.test/", group = 4},
+		{url = "https://c.test/", group = 4},
+		{url = "https://d.test/"},
+	}
+	groups := []Session_Group{{id = 4, name = "Work\tand\nplay", color = .Green, collapsed = true}}
+	text := session_serialize_windows([]Session_Window{{tabs = tabs, current = 2, groups = groups}}, 4096, 4096)
+	ws, ok := session_parse_windows(text, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(ws), 1)
+	w := ws[0]
+	testing.expect_value(t, len(w.tabs), 4)
+	testing.expect_value(t, w.current, 2)
+	testing.expect(t, w.tabs[0].pinned && !w.tabs[1].pinned)
+	testing.expect_value(t, w.tabs[1].group, 4)
+	testing.expect_value(t, w.tabs[2].group, 4)
+	testing.expect_value(t, w.tabs[3].group, 0)
+	testing.expect_value(t, len(w.groups), 1)
+	testing.expect_value(t, w.groups[0].name, "Work\tand\nplay")
+	testing.expect_value(t, w.groups[0].color, Group_Color.Green)
+	testing.expect(t, w.groups[0].collapsed)
+	// (a colour this version does not know is grey; a group line without its fields is skipped)
+	odd := "wren-session 2\ncurrent 0\ntgroup\t3\tmauve\t0\tX\ntgroup\t9\ntab https://e.test/\ngroup 3\n"
+	ws, ok = session_parse_windows(odd, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(ws[0].groups), 1)
+	testing.expect_value(t, ws[0].groups[0].color, Group_Color.Grey)
+	testing.expect_value(t, ws[0].tabs[0].group, 3)
+}
+
+// ======== tab_sidebar_test.fm ========
+@(test)
+tabs_position_names :: proc(t: ^testing.T) {
+	test_app(t)
+	for pos in Tabs_Position { testing.expect_value(t, tabs_position_of(TABS_POSITION_NAMES[pos]), pos) }
+	testing.expect_value(t, tabs_position_of(""), Tabs_Position.Top)
+	testing.expect_value(t, tabs_position_of("bottom"), Tabs_Position.Top)   // not a position: the row of tabs
+}
+
+// The held handle's width follows the pointer of the frame (no frame behind it), toward the page on either side, bounded.
+@(test)
+sidebar_handle_width_follows_the_pointer :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, sidebar_drag_width(240, 238, 338, 1, .Left), 340)
+	testing.expect_value(t, sidebar_drag_width(240, 238, 338, 2, .Left), 290)      // 100 px at 200 %: 50 CSS px
+	testing.expect_value(t, sidebar_drag_width(240, 1000, 900, 1, .Right), 340)    // on the right, it grows leftward
+	testing.expect_value(t, sidebar_drag_width(240, 238, -500, 1, .Left), SIDEBAR_MIN_CSS)
+	testing.expect_value(t, sidebar_drag_width(240, 238, 5000, 1, .Left), SIDEBAR_MAX_CSS)
+}
+
+// A tab's glyph icon (a file, the settings) fits the icon's square: the icon font's document is taller than its size.
+@(test)
+tab_glyph_icon_fits_its_square :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, icon_glyph_fit(16, {14, 15}), 16)          // fits: as asked
+	testing.expect_value(t, icon_glyph_fit(16, {14, 17}), 16 * 16.0 / 17)
+	testing.expect_value(t, icon_glyph_fit(24, {30, 20}), 24 * 24.0 / 30)
+	testing.expect_value(t, icon_glyph_fit(16, {}), 16)                // no ink known
+}
+
+// The preference takes the three positions and nothing else, at once; the widths are bounded.
+@(test)
+tabs_position_preferences :: proc(t: ^testing.T) {
+	test_app(t)
+	p := config.prefs_make()
+	defer config.prefs_destroy(&p)
+	register_all_prefs(&p)
+	s := tab_settings_from_prefs(&p)
+	testing.expect_value(t, s.position, Tabs_Position.Top)   // the default
+	testing.expect_value(t, s.side_w, 240)
+	testing.expect_value(t, s.side_collapsed_w, 48)
+	testing.expect(t, !s.side_collapsed)
+	for pos in Tabs_Position {
+		testing.expect_value(t, config.set_from_string(&p, "browser.tabs.position", TABS_POSITION_NAMES[pos], .User), config.Set_Error.None)
+		testing.expect_value(t, tab_settings_from_prefs(&p).position, pos)
+	}
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.position", "bottom", .User) != config.Set_Error.None)
+	testing.expect_value(t, tab_settings_from_prefs(&p).position, Tabs_Position.Right)   // a refused value changes nothing
+
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "50", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "5000", .User) != config.Set_Error.None)
+	testing.expect_value(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "300", .User), config.Set_Error.None)
+	testing.expect_value(t, config.set_from_string(&p, "browser.tabs.sidebar_collapsed", "true", .User), config.Set_Error.None)
+	s = tab_settings_from_prefs(&p)
+	testing.expect_value(t, s.side_w, 300)
+	testing.expect(t, s.side_collapsed)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_collapsed_width", "10", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_row_em", "0.5", .User) != config.Set_Error.None)
+}
+
+// The sidebar is as wide as asked, between its minimum and half of the window; icons only: its own narrow width.
+@(test)
+sidebar_extents :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, sidebar_extent(1280, 240, 1, false, 48), 240)
+	testing.expect_value(t, sidebar_extent(1280, 240, 1.5, false, 48), 360)    // times the display's scale
+	testing.expect_value(t, sidebar_extent(1280, 40, 1, false, 48), 120)       // never narrower than the minimum
+	testing.expect_value(t, sidebar_extent(1000, 600, 1, false, 48), 500)      // never more than half of the window
+	testing.expect_value(t, sidebar_extent(200, 240, 1, false, 48), 120)       // a window narrower than twice the minimum: the minimum
+	testing.expect_value(t, sidebar_extent(1280, 240, 1, true, 48), 48)
+	testing.expect_value(t, sidebar_extent(1280, 240, 2, true, 48), 96)
+	testing.expect_value(t, sidebar_extent(60, 240, 1, true, 48), 30)          // (the room of a tiny window comes first)
+}
+
+// Opening and closing the sidebar: its width, the icon of a row and the header's buttons go from one end to the other
+// without a jump (each step of `open` moves them by a step's share), the ends being the closed and the open layouts as
+// they were built before the animation; the titles show nothing while the rows are narrow.
+@(test)
+sidebar_opens_without_a_jump :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, sidebar_open_extent(48, 240, 0), 48)
+	testing.expect_value(t, sidebar_open_extent(48, 240, 1), 240)
+	testing.expect_value(t, sidebar_open_extent(48, 240, 0.5), 144)
+	testing.expect_value(t, sidebar_open_extent(48, 240, 2), 240)   // (an overshoot is held)
+	testing.expect_value(t, side_title_alpha(0), 0)
+	testing.expect_value(t, side_title_alpha(0.2), 0)
+	testing.expect_value(t, side_title_alpha(1), 1)
+	testing.expect_value(t, side_icon_x(40, 16, 10, 0), 12)   // centred in the narrow row
+	testing.expect_value(t, side_icon_x(40, 16, 10, 1), 10)   // at the padding of the open row
+	testing.expect_value(t, side_icon_x(40, 16, 10, 0.5), 11) // and straight between: never past either end
+	bw, bh, inset: f32 = 38, 35, 6
+	closed := side_header_layout(48, 48, bw, bh, inset, 0)
+	opened := side_header_layout(240, 48, bw, bh, inset, 1)
+	testing.expect_value(t, closed.h, inset * 3 + bh * 2)      // one above the other
+	testing.expect_value(t, closed.toggle, [2]f32{5, inset})
+	testing.expect_value(t, closed.add, [2]f32{5, inset * 2 + bh})
+	testing.expect_value(t, opened.h, bh + inset * 2)          // side by side
+	testing.expect_value(t, opened.toggle, [2]f32{inset * 2, inset})
+	testing.expect_value(t, opened.add, [2]f32{240 - inset * 2 - bw, inset})
+	steps :: 60
+	prev_e := sidebar_open_extent(48, 240, 0)
+	prev := closed
+	prev_a: f32
+	for k in 1 ..= steps {
+		o := f32(k) / steps
+		e := sidebar_open_extent(48, 240, o)
+		l := side_header_layout(e, 48, bw, bh, inset, o)
+		testing.expect(t, (l.toggle.x - prev.toggle.x) * (opened.toggle.x - closed.toggle.x) >= 0, "the toggle goes one way")
+		testing.expect(t, l.add.x >= prev.add.x, "the new tab button goes one way")
+		testing.expect(t, e >= prev_e && e - prev_e <= (240 - 48) / f32(steps) + 1)
+		testing.expect(t, abs(l.h - prev.h) <= bh / f32(steps) + 1)
+		testing.expect(t, abs(l.add.x - prev.add.x) <= 2 * 240 / f32(steps) + 1 && abs(l.add.y - prev.add.y) <= (inset + bh) / f32(steps) + 1)
+		testing.expect(t, abs(l.toggle.x - prev.toggle.x) <= 240 / f32(steps) + 1)
+		a := side_title_alpha(o)
+		testing.expect(t, a >= prev_a)
+		prev_e, prev, prev_a = e, l, a
+	}
+}
+
+// The page and the sidebar share the body without overlapping, whatever the position: the sidebar's width and the page's
+// make the window's width, and a page at the top has it all.
+@(test)
+page_and_sidebar_share_the_window :: proc(t: ^testing.T) {
+	test_app(t)
+	win := draw.Vec2{1280, 800}
+	toolbar_h: f32 = 88   // the title bar and the address row above the body
+	body := draw.Rect{{0, toolbar_h}, win}
+	for pos in Tabs_Position {
+		for extent in ([5]f32{0, 48, 240, 640, 5000}) {
+			bar, page := sidebar_split(body, pos, extent)
+			if pos == .Top {
+				testing.expect_value(t, page, body)
+				testing.expect_value(t, bar, draw.Rect{})
+				continue
+			}
+			e := clamp(extent, 0, win.x)
+			testing.expect_value(t, bar.max.x - bar.min.x, e)
+			testing.expect_value(t, (bar.max.x - bar.min.x) + (page.max.x - page.min.x), win.x)
+			testing.expect_value(t, bar.min.y, toolbar_h)
+			testing.expect_value(t, page.min.y, toolbar_h)
+			testing.expect_value(t, bar.max.y, win.y)
+			testing.expect_value(t, page.max.y, win.y)
+			// they touch and do not overlap: one ends where the other starts
+			if pos == .Left {
+				testing.expect_value(t, bar.min.x, 0)
+				testing.expect_value(t, bar.max.x, page.min.x)
+				testing.expect_value(t, page.max.x, win.x)
+			} else {
+				testing.expect_value(t, page.min.x, 0)
+				testing.expect_value(t, page.max.x, bar.min.x)
+				testing.expect_value(t, bar.max.x, win.x)
+			}
+		}
+	}
+}
+
+// Only the rows in view and a margin around it are built; a long glide builds what the view shows and a little around.
+@(test)
+sidebar_builds_only_the_visible_rows :: proc(t: ^testing.T) {
+	test_app(t)
+	// 1000 tabs of 40 px in a 400 px view
+	f, l := side_visible_rows(0, 0, 400, 40, 1000, 80)
+	testing.expect_value(t, f, 0)
+	testing.expect_value(t, l, 12)    // 0..400 and two rows below
+	f, l = side_visible_rows(4000, 4000, 400, 40, 1000, 80)
+	testing.expect_value(t, f, 98)    // 4000 - 80
+	testing.expect_value(t, l, 112)   // 4400 + 80
+	f, l = side_visible_rows(4000, 4200, 400, 40, 1000, 80)   // heading down by a few rows: they are built already
+	testing.expect_value(t, f, 98)
+	testing.expect_value(t, l, 117)
+	f, l = side_visible_rows(0, 30000, 400, 40, 1000, 80)     // a jump far away: not what is on the way
+	testing.expect_value(t, l, 12 + 20)                       // (target held to two views from the offset)
+	f, l = side_visible_rows(39700, 39700, 400, 40, 1000, 80) // the end
+	testing.expect_value(t, l, 1000)
+	testing.expect(t, f > 0 && f < l)
+	f, l = side_visible_rows(0, 0, 400, 40, 3, 80)            // few tabs: all of them
+	testing.expect_value(t, f, 0)
+	testing.expect_value(t, l, 3)
+	f, l = side_visible_rows(0, 0, 400, 40, 0, 80)
+	testing.expect_value(t, l, 0)
+	testing.expect_value(t, f, 0)
+}
+
+// The row of tabs builds the tabs in view and a margin, whatever the number of tabs.
+@(test)
+strip_builds_only_the_visible_tabs :: proc(t: ^testing.T) {
+	test_app(t)
+	f, l := strip_visible_tabs(0, 1000, 70, 1000, 2)
+	testing.expect_value(t, f, 0)
+	testing.expect_value(t, l, 17)          // 1000 / 70 = 14.3: 15 tabs, and 2
+	f, l = strip_visible_tabs(35000, 1000, 70, 1000, 2)
+	testing.expect_value(t, f, 498)
+	testing.expect_value(t, l, 517)
+	f, l = strip_visible_tabs(69000, 1000, 70, 1000, 2)   // the end
+	testing.expect_value(t, l, 1000)
+	f, l = strip_visible_tabs(0, 1000, 200, 3, 2)         // few tabs: all
+	testing.expect_value(t, f, 0)
+	testing.expect_value(t, l, 3)
+	f, l = strip_visible_tabs(0, 1000, 70, 0, 2)
+	testing.expect_value(t, l, 0)
+}
+
+// The geometry of the row of tabs, along Y: the row a dragged tab goes to, and the scroll that keeps the current tab in view.
+@(test)
+sidebar_rows_reorder_along_y :: proc(t: ^testing.T) {
+	test_app(t)
+	rh: f32 = 40
+	// a row dragged by its top edge (content coordinates) belongs to the slot its middle is over
+	testing.expect_value(t, drag_slot(0, rh, 8), 0)
+	testing.expect_value(t, drag_slot(19, rh, 8), 0)
+	testing.expect_value(t, drag_slot(20, rh, 8), 1)
+	testing.expect_value(t, drag_slot(140, rh, 8), 4)
+	testing.expect_value(t, drag_slot(-300, rh, 8), 0)     // held above the list: the first
+	testing.expect_value(t, drag_slot(9000, rh, 8), 7)     // below it: the last
+	// 30 tabs in a 400 px view scroll up to 800 px; the current tab is brought into view
+	testing.expect_value(t, strip_offset(0, 30, rh, 400, 29, true), 800)
+	testing.expect_value(t, strip_offset(800, 30, rh, 400, 0, true), 0)
+	testing.expect_value(t, strip_offset(100, 30, rh, 400, 5, true), 100)    // in view already
+	testing.expect_value(t, strip_offset(0, 5, rh, 400, 4, true), 0)         // everything fits
+	// the order is the strip's: moving a row moves the tab, and the current tab goes along
+	l := [5]int{0, 1, 2, 3, 4}
+	cur := list_move(l[:], 0, drag_slot(3 * rh, rh, 5), 0)
+	testing.expect_value(t, l, [5]int{1, 2, 3, 0, 4})
+	testing.expect_value(t, cur, 3)
+}
+
+// Widths of a title bar at 100 % (titlebar_wants' order of size): the field's is its minimum, the drag strip's its wish.
+@(private = "file")
+TB_WANT :: [Titlebar_Part]f32{
+	.Lead = 32, .Back = 29, .Forward = 29, .Reload = 29, .Gap_Before = 6, .Field = 140, .Chips = 0, .Gap_After = 6,
+	.Tools = 35, .Menu = 32, .Drag = 42, .Buttons = 138,
+}
+@(private = "file")
+TB_DRAG_MIN :: 7
+
+// The toolbar in the title bar: its parts touch, in order, from the window's left edge to its right one; the field never
+// goes under its minimum while something can still make room, and what makes room goes in its order.
+@(test)
+titlebar_parts_share_the_window :: proc(t: ^testing.T) {
+	test_app(t)
+	want := TB_WANT
+	for w := f32(250); w <= 2000; w += 3 {
+		l := titlebar_layout(w, want, TB_DRAG_MIN)
+		x: f32
+		for p in Titlebar_Part {
+			testing.expect_value(t, l.x[p], x)                   // no gap, no overlap
+			testing.expect(t, l.w[p] >= 0)
+			if p != .Field && p != .Drag { testing.expect_value(t, l.w[p], p in l.shown ? want[p] : 0) }
+			x += l.w[p]
+		}
+		testing.expect(t, abs(x - w) < 0.01)                     // the window's width, exactly
+		testing.expect(t, l.w[.Drag] >= TB_DRAG_MIN && l.w[.Drag] <= want[.Drag])
+		for p in ([8]Titlebar_Part{.Lead, .Back, .Field, .Gap_Before, .Gap_After, .Menu, .Drag, .Buttons}) { testing.expect(t, p in l.shown) }
+		if .Reload in l.shown { testing.expect(t, l.w[.Field] >= want[.Field]) }   // under its minimum only once all made room
+		if .Forward not_in l.shown { testing.expect(t, .Tools not_in l.shown) }   // the shield first, then forward, then reload
+		if .Reload not_in l.shown { testing.expect(t, .Forward not_in l.shown) }
+		if .Tools not_in l.shown { testing.expect(t, l.w[.Field] <= want[.Field] + 0.01) }   // nothing hidden for a wider field
+		if l.w[.Drag] < want[.Drag] { testing.expect(t, l.w[.Field] <= want[.Field] + 0.01) }
+	}
+	// wide: everything, the field takes the rest
+	l := titlebar_layout(1280, want, TB_DRAG_MIN)
+	testing.expect_value(t, l.shown, ~bit_set[Titlebar_Part]{})
+	testing.expect_value(t, l.w[.Drag], 42)
+	testing.expect_value(t, l.w[.Field], 1280 - 378)
+	// 500 px: the drag strip narrows, the field keeps its minimum
+	l = titlebar_layout(500, want, TB_DRAG_MIN)
+	testing.expect_value(t, l.shown, ~bit_set[Titlebar_Part]{})
+	testing.expect_value(t, l.w[.Field], 140)
+	testing.expect_value(t, l.w[.Drag], 24)
+	// narrower: the shield goes (the drag strip gets back what it freed beyond the field), then forward, then reload
+	l = titlebar_layout(480, want, TB_DRAG_MIN)
+	testing.expect_value(t, l.shown, ~bit_set[Titlebar_Part]{} - {.Tools})
+	testing.expect_value(t, l.w[.Field], 140)
+	testing.expect_value(t, l.w[.Drag], 39)
+	l = titlebar_layout(440, want, TB_DRAG_MIN)
+	testing.expect_value(t, l.shown, ~bit_set[Titlebar_Part]{} - {.Tools, .Forward})
+	testing.expect_value(t, l.w[.Drag], 28)
+	l = titlebar_layout(380, want, TB_DRAG_MIN)
+	testing.expect_value(t, l.shown, ~bit_set[Titlebar_Part]{} - {.Tools, .Forward, .Reload})
+	testing.expect_value(t, l.w[.Field], 130)
+	// no shield (the blocker is off): nothing to hide for it, forward goes first
+	want[.Tools] = 0
+	l = titlebar_layout(440, want, TB_DRAG_MIN)
+	testing.expect(t, .Forward not_in l.shown)
+	testing.expect(t, .Reload in l.shown)
+}
+
+// The row built by titlebar_row_build: its empty parts drag the window, what is clickable in it is the browser's, the
+// window buttons are the system's (Snap Layouts), and the top band still resizes.
+@(test)
+titlebar_row_regions :: proc(t: ^testing.T) {
+	test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	fonts: font.State
+	font.init(&fonts)
+	defer font.destroy(&fonts)
+	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	s := memory.allocator_new(context.allocator, ui.State)
+	defer memory.allocator_free_ptr(context.allocator, s)
+	ui.init(s, &fonts, &theme)
+	defer ui.destroy(s)
+	s.caption_font_tried = true   // (the glyphs of the window buttons as shapes: no system font is loaded)
+
+	H :: 32
+	l := titlebar_layout(_odin2fm_lc_0_WIN.x, TB_WANT, TB_DRAG_MIN)
+	part :: proc(p: Titlebar_Part, user: rawptr) {
+		#partial switch p {
+		case .Lead:
+			ui.spacer(ui.px(10))
+			ui.next({width = ui.px(16), height = ui.px(16)})
+			_ = ui.build_box({.Clickable}, "###icon")
+			ui.spacer(ui.px(6))
+		case .Back, .Forward, .Reload, .Field, .Tools, .Menu:
+			ui.next({width = ui.pct(1), height = ui.pct(1)})
+			_ = ui.build_box({.Clickable}, "###hole")
+		case .Buttons:
+			_, _ = ui.window_buttons()
+		}
+	}
+	for _ in 0 ..< 3 {
+		ui.begin_build(s, {
+			window_size = _odin2fm_lc_0_WIN, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+		})
+		_ = titlebar_row_build(l, H, part, nil)
+		ui.end_build()
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	c := ui.chrome_regions(s)
+	if !testing.expect_value(t, c.caption.count, 1) { return }
+	testing.expect_value(t, c.caption.data[0].min, [2]f32{0, 0})
+	testing.expect_value(t, c.caption.data[0].max, [2]f32{_odin2fm_lc_0_WIN.x, H})
+	testing.expect_value(t, c.holes.count, 7)   // the icon, back, forward, reload, the field, the shield, the menu
+	testing.expect_value(t, c.buttons[.Close].max.x, _odin2fm_lc_0_WIN.x)
+	testing.expect_value(t, c.buttons[.Minimize].min.x, l.x[.Buttons])
+	// each hole is its part, where the layout put it
+	found := 0
+	for h in collections.array_alloc_slice(&c.holes) {
+		for p in ([6]Titlebar_Part{.Back, .Forward, .Reload, .Field, .Tools, .Menu}) {
+			if abs(h.min.x - l.x[p]) < 1 && abs(h.max.x - (l.x[p] + l.w[p])) < 1 { found += 1 }
+		}
+	}
+	testing.expect_value(t, found, 6)
+
+	hit :: proc(c: ^platform.Chrome_Regions, x, y: f32, sides: platform.Sides = {}) -> platform.Hit {
+		return platform.hit_test_chrome(c, {x, y}, _odin2fm_lc_0_WIN, 8, 16, sides)
+	}
+	mid :: proc(l: Titlebar_Layout, p: Titlebar_Part) -> f32 { return math.floor(l.x[p] + l.w[p] * 0.5) }
+	testing.expect_value(t, hit(c, 4, 16), platform.Hit.Caption)                         // before the icon
+	testing.expect_value(t, hit(c, 18, 16), platform.Hit.Client)                         // the icon (the system menu)
+	testing.expect_value(t, hit(c, l.x[.Lead] + l.w[.Lead] - 2, 16), platform.Hit.Caption)   // after it
+	testing.expect_value(t, hit(c, mid(l, .Gap_Before), 16), platform.Hit.Caption)       // beside the field
+	testing.expect_value(t, hit(c, mid(l, .Gap_After), 16), platform.Hit.Caption)
+	testing.expect_value(t, hit(c, mid(l, .Drag), 16), platform.Hit.Caption)             // before the window buttons
+	for p in ([6]Titlebar_Part{.Back, .Forward, .Reload, .Field, .Tools, .Menu}) {
+		testing.expect_value(t, hit(c, mid(l, p), 16), platform.Hit.Client)
+	}
+	bx := l.x[.Buttons]
+	testing.expect_value(t, hit(c, bx + 23, 16), platform.Hit.Minimize)
+	testing.expect_value(t, hit(c, bx + 69, 16), platform.Hit.Maximize)                  // HTMAXBUTTON: Snap Layouts
+	testing.expect_value(t, hit(c, bx + 115, 16), platform.Hit.Close)
+	testing.expect_value(t, hit(c, mid(l, .Field), H + 10), platform.Hit.Client)         // below the row: the page's
+	testing.expect_value(t, hit(c, mid(l, .Drag), 3, {.Top}), platform.Hit.Top)          // the top band resizes
+	testing.expect_value(t, hit(c, mid(l, .Field), 3, {.Top}), platform.Hit.Top)
+}
+
+// The top chrome bar draws the same hairline along its bottom edge as the vertical tab sidebar draws along its inner
+// edge (full window width, meeting the sidebar edge cleanly with zero overlap), in top-tabs and sidebar modes, light
+// and dark themes, with and without bookmarks bar, and without doubling in classic style or fullscreen.
+@(test)
+chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
+	page_render_test_lock()
+	defer page_render_test_unlock()
+
+	app := app_make()
+	defer {
+		app_free(app)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	refused := app_prefs_init(app, {
+		"appearance.mode=light",
+		"browser.tabs.position=left",
+		"browser.ui.chrome_style=modern",
+		"browser.bookmarks.bar=false",
+	})
+	testing.expectf(t, refused == "", "prefs applied: %s", fmt.value(refused))
+	app_settings_read(app)
+	app.favs.disk.offline = true
+	app_loop_init(app)
+	frame_gate_init()
+	app_fonts_init(app)
+	win := platform.open_window_offscreen("chrome-border", _odin2fm_lc_1_WIN, 1)
+	wnd := window_adopt_primary(app, win)
+	ok: bool
+	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok, "embedded UI font") { return }
+	app.lucide, ok = font.load_embedded(&app.fonts, lucide.DATA)
+	if !testing.expect(t, ok, "embedded icon font") { return }
+	app_ui_init(app)
+	app_interface_init(app)
+	wnd.ui.caption_font_tried = true
+	tab := tab_new_bare(app, wnd, "https://example.test/", "Example")
+	tab.kind = .Web
+
+	find_box :: proc(s: ^ui.State, name: string) -> ^ui.Box {
+		for _me0 in s.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
+			if b.last_build == s.build_index && b.name == name { return b }
+		}
+		return nil
+	}
+	step :: proc(app: ^App, wnd: ^Browser_Window) -> draw.Color {
+		size := draw.Vec2{f32(wnd.win.size.x), f32(wnd.win.size.y)}
+		want: draw.Color
+		for _ in 0 ..< 3 {
+			style := chrome_frame_style(app)
+			window_chrome_frame(app)
+			ui.begin_build(wnd.ui, {
+				window_size = size, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				base = style, disable_zoom = true, window = wnd.win,
+			})
+			want = chrome_hairline_color()
+			build_ui(app)
+			ui.end_build()
+			memory.allocator_free_all(context.temp_allocator)
+		}
+		return want
+	}
+
+	// 1. Modern light & dark: left/right sidebar + top tabs, integrated and system title bars, with and without bookmarks bar.
+	for mode in ([2]string{"light", "dark"}) {
+		testing.expect_value(t, config.set_from_string(&app.prefs, "appearance.mode", mode, .User), config.Set_Error.None)
+		for pos in ([3]string{"left", "right", "top"}) {
+			testing.expect_value(t, config.set_from_string(&app.prefs, "browser.tabs.position", pos, .User), config.Set_Error.None)
+			for sys_title in ([2]string{"false", "true"}) {
+				testing.expect_value(t, config.set_from_string(&app.prefs, "window.system_title", sys_title, .User), config.Set_Error.None)
+				for bm_on in ([2]string{"false", "true"}) {
+					testing.expect_value(t, config.set_from_string(&app.prefs, "browser.bookmarks.bar", bm_on, .User), config.Set_Error.None)
+					want := step(app, wnd)
+					// When tabs are in a sidebar with an integrated title bar, sidebar_titlebar owns the top bar (###tabstrip);
+					// otherwise toolbar_row owns it (###toolbar).
+					integrated_side := pos != "top" && sys_title == "false"
+					top_bar := find_box(wnd.ui, integrated_side ? "tabstrip" : "toolbar")
+					if !testing.expectf(t, top_bar != nil, "%s/%s/sys=%s/bm=%s: top bar built", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on)) { continue }
+					testing.expectf(t, .Draw_Side_Bottom in top_bar.flags, "%s/%s/sys=%s/bm=%s: top bar draws bottom hairline", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on))
+					testing.expectf(t, top_bar.border == want, "%s/%s/sys=%s/bm=%s: top bar border %v matches chrome_hairline_color %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(top_bar.border[0]), fmt.value(top_bar.border[1]), fmt.value(top_bar.border[2]), fmt.value(top_bar.border[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
+					testing.expectf(t, top_bar.rect.min.x == 0 && top_bar.rect.max.x == f32(_odin2fm_lc_1_WIN.x), "%s/%s/sys=%s: top bar spans window width, got %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value("<Rect>"))
+					if pos != "top" {
+						side := find_box(wnd.ui, "sidebar")
+						edge := find_box(wnd.ui, "side_edge")
+						if testing.expectf(t, side != nil && edge != nil, "%s/%s/sys=%s: sidebar and edge exist", fmt.value(mode), fmt.value(pos), fmt.value(sys_title)) {
+							// Vertical sidebar edge starts at toolbar.max.y, meeting the bottom hairline with zero overlap.
+							testing.expectf(t, edge.rect.min.y == top_bar.rect.max.y, "%s/%s/sys=%s: edge min.y %v == top_bar max.y %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(edge.rect.min.y), fmt.value(top_bar.rect.max.y))
+						}
+					}
+					if bm_on == "true" {
+						bm := find_box(wnd.ui, "bookmarks_bar")
+						if testing.expectf(t, bm != nil, "%s/%s/sys=%s: bookmarks bar built", fmt.value(mode), fmt.value(pos), fmt.value(sys_title)) {
+							testing.expectf(t, .Draw_Side_Bottom in bm.flags && bm.border == want, "%s/%s/sys=%s: bookmarks bar draws matching bottom hairline", fmt.value(mode), fmt.value(pos), fmt.value(sys_title))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Classic style draws its own bottom rule in toolbar_draw / titlebar_toolbar_draw: no .Draw_Side_Bottom doubling.
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.ui.chrome_style", "classic", .User), config.Set_Error.None)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "window.system_title", "false", .User), config.Set_Error.None)
+	for pos in ([2]string{"left", "top"}) {
+		testing.expect_value(t, config.set_from_string(&app.prefs, "browser.tabs.position", pos, .User), config.Set_Error.None)
+		_ = step(app, wnd)
+		top_bar := find_box(wnd.ui, pos != "top" ? "tabstrip" : "toolbar")
+		if testing.expectf(t, top_bar != nil, "classic/%s: top bar built", fmt.value(pos)) {
+			testing.expectf(t, .Draw_Side_Bottom not_in top_bar.flags, "classic/%s: no duplicate .Draw_Side_Bottom", fmt.value(pos))
+		}
+	}
+}
+
+@(private = "file") _odin2fm_lc_1_WIN := [2]int{1280, 800}
+
+@(private = "file") _odin2fm_lc_0_WIN := [2]f32{1000, 600}
+
+// ======== tab_strip_test.fm ========
+// Tabs share the strip between their minimum and maximum width.
+@(test)
+tab_widths_share_the_strip :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, tab_width(1000, 2, 60, 240), 240)    // few tabs: the maximum
+	testing.expect_value(t, tab_width(1000, 10, 60, 240), 100)   // an equal share
+	testing.expect_value(t, tab_width(1000, 30, 60, 240), 60)    // many: the minimum (the strip scrolls)
+	testing.expect_value(t, tab_width(1000, 0, 60, 240), 240)
+	testing.expect_value(t, tab_width(100, 3, 300, 240), 240)   // a minimum above the maximum: the maximum
+}
+
+// A dragged tab belongs to the slot its middle is over.
+@(test)
+dragged_tab_slots :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, drag_slot(0, 100, 5), 0)
+	testing.expect_value(t, drag_slot(49, 100, 5), 0)
+	testing.expect_value(t, drag_slot(50, 100, 5), 1)
+	testing.expect_value(t, drag_slot(-80, 100, 5), 0)
+	testing.expect_value(t, drag_slot(900, 100, 5), 4)
+	testing.expect_value(t, drag_slot(10, 0, 5), 0)
+}
+
+// The browser keys of keyboards (WM_APPCOMMAND).
+@(test)
+browser_keys :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, browser_command_of_appcommand(1), Browser_Command.Back)
+	testing.expect_value(t, browser_command_of_appcommand(2), Browser_Command.Forward)
+	testing.expect_value(t, browser_command_of_appcommand(3), Browser_Command.Refresh)
+	testing.expect_value(t, browser_command_of_appcommand(4), Browser_Command.Stop)
+	testing.expect_value(t, browser_command_of_appcommand(7), Browser_Command.Home)
+	testing.expect_value(t, browser_command_of_appcommand(8), Browser_Command.None)   // volume mute: not the browser's
+}
+
+// Reordering keeps track of the current tab.
+@(test)
+tab_order_moves :: proc(t: ^testing.T) {
+	test_app(t)
+	l := [5]int{0, 1, 2, 3, 4}
+	cur := list_move(l[:], 1, 3, 1)   // the current tab dragged right
+	testing.expect_value(t, l, [5]int{0, 2, 3, 1, 4})
+	testing.expect_value(t, cur, 3)
+	cur = list_move(l[:], 4, 0, 1)    // another tab moves in front of the current one
+	testing.expect_value(t, l, [5]int{4, 0, 2, 3, 1})
+	testing.expect_value(t, cur, 2)
+	cur = list_move(l[:], 0, 4, 3)    // a tab from before the current one goes after it
+	testing.expect_value(t, l, [5]int{0, 2, 3, 1, 4})
+	testing.expect_value(t, cur, 2)
+	cur = list_move(l[:], 2, 2, 2)    // nowhere
+	testing.expect_value(t, l, [5]int{0, 2, 3, 1, 4})
+	testing.expect_value(t, cur, 2)
+	cur = list_move(l[:], 7, 0, 2)    // out of range: nothing
+	testing.expect_value(t, l, [5]int{0, 2, 3, 1, 4})
+	testing.expect_value(t, cur, 2)
+}
+
+// ======== tab_tree_test.fm ========
+@(private = "file")
+tree_tabs :: proc(n: int) -> []^Tab {
+	// (values only: the tree procedures read ids and levels, none of the browser's state)
+	backing := memory.allocator_make_slice(context.temp_allocator, Tab, n)
+	out := memory.allocator_make_slice(context.temp_allocator, ^Tab, n)
+	for i in 0 ..< n {
+		out[i] = &backing[i]
+		out[i].id = u64(i + 1)
+	}
+	return out
+}
+
+@(private = "file")
+tab_tree_test__ids_of :: proc(tabs: []^Tab) -> []u64 {
+	out := memory.allocator_make_slice(context.temp_allocator, u64, len(tabs))
+	for t, i in tabs { out[i] = t.id }
+	return out
+}
+
+// A tab opened from another goes after that one's last descendant, one level deeper; its own child deeper still.
+@(test)
+tree_adopt_places_children_after_the_subtree :: proc(t: ^testing.T) {
+	tabs := tree_tabs(5)   // 1 2 3 4 5
+	at, cur := tree_adopt(tabs, 4, tabs[0], 0)   // 5 under 1
+	testing.expect_value(t, at, 1)
+	testing.expect_value(t, cur, 0)
+	at, cur = tree_adopt(tabs, 4, tabs[0], cur)   // 4 under 1: after 5
+	testing.expect_value(t, at, 2)
+	at, _ = tree_adopt(tabs, 4, tabs[1], cur)   // 3 under 5
+	testing.expect_value(t, at, 2)
+	got := tab_tree_test__ids_of(tabs)
+	want := []u64{1, 5, 3, 4, 2}
+	for id, i in want { testing.expectf(t, got[i] == id, "order %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(want))))) }
+	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
+	tree_depths(tabs, depths)
+	want_depths := []int{0, 1, 2, 1, 0}
+	for d, i in want_depths { testing.expectf(t, depths[i] == d, "depths %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(depths)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(want_depths))))) }
+	testing.expect_value(t, subtree_end(tabs, 0), 4)
+	testing.expect(t, tree_has_children(tabs, 0) && tree_has_children(tabs, 1) && !tree_has_children(tabs, 2))
+}
+
+// Closing a parent, or moving it by hand, gives its children its own parent: they move up a level in place.
+@(test)
+tree_forget_and_detach_lift_the_children :: proc(t: ^testing.T) {
+	tabs := tree_tabs(4)   // 1 > 2 > 3, 4 under 1
+	tabs[1].parent, tabs[2].parent, tabs[3].parent = 1, 2, 1
+	tree_forget(tabs, tabs[1])
+	testing.expect_value(t, tabs[2].parent, u64(1))
+	tree_detach(tabs, tabs[0])
+	testing.expect_value(t, tabs[0].parent, u64(0))
+	testing.expect_value(t, tabs[2].parent, u64(0))
+	testing.expect_value(t, tabs[3].parent, u64(0))
+}
+
+// What the order no longer allows is undone: a parent that is not an ancestor of the tab before, in another group,
+// or a pinned one.
+@(test)
+tree_repair_keeps_only_what_the_order_says :: proc(t: ^testing.T) {
+	tabs := tree_tabs(6)
+	tabs[1].parent = 1            // fine: under 1
+	tabs[2].parent = 1            // fine: a sibling of 2
+	tabs[3].parent = 2            // 2 is not before it on the path (3 came between, at the same level as 2): a root
+	tabs[4].parent = 4            // fine: under 4
+	tabs[4].group = 9             // ... but in another group than 4: a root
+	tabs[5].parent = 1            // 1 is no longer on the path: a root
+	tabs[0].pinned = true         // a pinned tab is in no tree, nor are its would-be children
+	tree_repair(tabs)
+	want := []u64{0, 0, 0, 0, 0, 0}
+	for p, i in want { testing.expectf(t, tabs[i].parent == p, "tab %d: parent %d, want %d", fmt.value(i + 1), fmt.value(tabs[i].parent), fmt.value(p)) }
+
+	tabs2 := tree_tabs(4)
+	tabs2[1].parent, tabs2[2].parent, tabs2[3].parent = 1, 2, 1
+	tree_repair(tabs2)
+	want2 := []u64{0, 1, 2, 1}
+	for p, i in want2 { testing.expectf(t, tabs2[i].parent == p, "tab %d: parent %d, want %d", fmt.value(i + 1), fmt.value(tabs2[i].parent), fmt.value(p)) }
+}
+
+// The sidebar's rows: indented by depth; a folded tab hides its descendants, except where the current tab is.
+@(test)
+tree_rows_fold_except_toward_the_current_tab :: proc(t: ^testing.T) {
+	tabs := tree_tabs(5)   // 1 > 2 > 3, 1 > 4, 5
+	tabs[1].parent, tabs[2].parent, tabs[3].parent = 1, 2, 1
+	items := collections.array_alloc_make(context.temp_allocator, Side_Item, 0)
+	_ = side_list_layout(tabs, nil, 40, 30, &items, 0, true)
+	testing.expect_value(t, items.count, 5)
+	testing.expect_value(t, items.data[2].depth, 2)
+	tabs[0].fold = true
+	_ = side_list_layout(tabs, nil, 40, 30, &items, 0, true)
+	testing.expect_value(t, items.count, 2)   // 1 and 5
+	testing.expect_value(t, items.data[1].index, 4)
+	_ = side_list_layout(tabs, nil, 40, 30, &items, 2, true)   // the current tab is 3, under the folded 1: 1 shows its tree
+	testing.expect_value(t, items.count, 5)
+	_ = side_list_layout(tabs, nil, 40, 30, &items, 0, false)   // the tree off: flat
+	testing.expect_value(t, items.count, 5)
+	testing.expect_value(t, items.data[2].depth, 0)
+}
+
+// The session keeps the tree: a parent by its place among the tabs written.
+@(test)
+tree_survives_the_session :: proc(t: ^testing.T) {
+	tabs := []Session_Tab{{url = "https://a.example/"}, {url = "https://b.example/", parent = 1, fold = true}, {url = "https://c.example/", parent = 2}}
+	text := session_serialize_windows({{tabs = tabs, current = 0}}, 4096, 4096)
+	back, _, ok := session_parse_tabs(text, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(back), 3)
+	testing.expect_value(t, back[0].parent, 0)
+	testing.expect_value(t, back[1].parent, 1)
+	testing.expect_value(t, back[1].fold, true)
+	testing.expect_value(t, back[2].parent, 2)
+}
+
+// The guide lines: a child followed by a sibling continues its parent's line (├), the last one ends it (└); a deeper
+// row is crossed by the lines of the levels that go on below it; a group's header ends every line.
+@(test)
+tree_guides_follow_the_siblings :: proc(t: ^testing.T) {
+	//  0 Parent / 1 Child one / 2 Grandchild / 1 Child two / -1 header / 1 (a child after a header: nothing goes on)
+	depths := []int{0, 1, 2, 1, -1, 1}
+	g := memory.allocator_make_slice(context.temp_allocator, Tree_Guide, len(depths))
+	tree_guides(depths, g)
+	testing.expect_value(t, g[1], Tree_Guide{rails = 0, last = false})
+	testing.expect_value(t, g[2], Tree_Guide{rails = 1, last = true})   // level 0 goes on to Child two
+	testing.expect_value(t, g[3], Tree_Guide{rails = 0, last = true})
+	testing.expect_value(t, g[4], Tree_Guide{})
+	testing.expect_value(t, g[5], Tree_Guide{rails = 0, last = true})
+}
+
+// Dragged sideways: the depth asked for, clamped to one more than the tab before's, gives the parent.
+@(test)
+tree_parent_at_depth_follows_the_tab_before :: proc(t: ^testing.T) {
+	tabs := tree_tabs(4)   // 1 > 2 > 3, and 4 (a root) after them
+	tabs[1].parent, tabs[2].parent = 1, 2
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 0), u64(0))
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 1), u64(1))   // a child of 1, after 3
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 2), u64(2))
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 3), u64(3))
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 9), u64(3))   // (no deeper than under the tab before)
+	testing.expect_value(t, tree_parent_at_depth(tabs, 0, 2), u64(0))   // nothing before: a root
+	tabs[3].group = 7
+	testing.expect_value(t, tree_parent_at_depth(tabs, 3, 1), u64(0))   // another group than the tab before's
+}
+
+// Analytical SDF tree-tab elbow geometry: single stroked rounded rect for last children (zero trunk overlap),
+// strictly disjoint trunk and branch clip rects for non-last children, exact integer pixel edges at all DPIs
+// (including odd stroke widths), and contiguous snapping across consecutive rows during fractional scrolling.
+@(test)
+tree_elbow_geometry_has_no_overlap_at_any_dpi :: proc(t: ^testing.T) {
+	is_int :: proc(v: f32) -> bool { return v == math.round(v) }
+	for dpi in ([3]f32{1.0, 1.5, 2.0}) {
+		thick := max(math.round(1.5 * dpi), 1)
+		rh := math.round(36 * dpi)
+		rad := math.round(6 * dpi)
+		x := math.round(17 * dpi)
+		end := math.round(28 * dpi)
+
+		// Last child (╰): single clipped stroked rect, no separate trunk.
+		last := tree_elbow_geom(100, 100 + rh, x, end, thick, rad, true)
+		testing.expectf(t, last.has_branch, "dpi=%.1f last: has branch", fmt.value(dpi))
+		testing.expect_value(t, last.trunk, draw.Rect{})
+		testing.expectf(t, is_int(last.clip.min.x) && is_int(last.clip.min.y) && is_int(last.clip.max.x) && is_int(last.clip.max.y), "dpi=%.1f last: integer clip %v", fmt.value(dpi), fmt.value("<Rect>"))
+		testing.expect_value(t, last.frame.min.x, last.clip.min.x)
+		testing.expect_value(t, last.frame.max.y, last.clip.max.y)
+		testing.expectf(t, last.frame.max.x - last.frame.min.x >= 2 * last.radius + thick, "dpi=%.1f last: frame width holds full corner", fmt.value(dpi))
+		testing.expectf(t, last.frame.max.y - last.frame.min.y >= 2 * last.radius + thick, "dpi=%.1f last: frame height holds full corner", fmt.value(dpi))
+		testing.expectf(t, last.clip.max.y - last.clip.min.y >= thick, "dpi=%.1f last: horizontal arm fits inside clip", fmt.value(dpi))
+
+		// Non-last child (├): vertical trunk and clipped branch share zero pixels (meet on exact integer x + thick).
+		mid := tree_elbow_geom(100, 100 + rh, x, end, thick, rad, false)
+		testing.expectf(t, mid.has_branch, "dpi=%.1f non-last: has branch", fmt.value(dpi))
+		testing.expect_value(t, mid.trunk.min.x, x)
+		testing.expect_value(t, mid.trunk.max.x, x + thick)
+		testing.expect_value(t, mid.trunk.min.y, f32(100))
+		testing.expect_value(t, mid.trunk.max.y, 100 + rh)
+		testing.expect_value(t, mid.clip.min.x, mid.trunk.max.x)   // strictly disjoint on exact pixel column
+		testing.expect_value(t, mid.frame.min.x, mid.trunk.min.x)
+		testing.expect_value(t, mid.frame.max.y, mid.clip.max.y)
+		testing.expectf(t, is_int(mid.clip.min.x) && is_int(mid.clip.min.y) && is_int(mid.clip.max.x) && is_int(mid.clip.max.y), "dpi=%.1f non-last: integer clip %v", fmt.value(dpi), fmt.value("<Rect>"))
+	}
+
+	// Fractional smooth-scroll offsets: consecutive rows snap to exact contiguous pixel boundaries.
+	r0 := tree_elbow_geom(100.4, 136.4, 17, 28, 2, 6, false)
+	r1 := tree_elbow_geom(136.4, 172.4, 17, 28, 2, 6, true)
+	testing.expect_value(t, r0.trunk.max.y, r1.clip.min.y)
+
+	// Degenerate narrow indent (no room past trunk): trunk only, no broken branch.
+	narrow := tree_elbow_geom(0, 36, 17, 18, 2, 6, true)
+	testing.expect(t, !narrow.has_branch)
+	testing.expect_value(t, narrow.trunk.min.x, f32(17))
+	testing.expect_value(t, narrow.trunk.max.x, f32(19))
+}
+
+// ======== tab_view_cache_test.fm ========
+@(private = "file")
+test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewport: lay.Vec2, scale: f32 = 1) {
+	ls := lay.settings_default()
+	lay.run(l, lay.Input{
+		doc = doc, styled = st, settings = &ls,
+		text = lay.Text_Api{
+			font = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
+			width = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },
+			metrics = proc(_: rawptr, _: lay.Font, sz: f32) -> lay.Font_Metrics { return {ascent = sz * 0.8, descent = sz * 0.2, x_height = sz * 0.5} },
+		},
+		viewport = viewport, scale = scale, band_h = 256,
+	})
+}
+
+@(test)
+tab_view_cache_hits_and_invalidates :: proc(t: ^testing.T) {
+	app := test_app(t)
+	tab := tab_new_bare(app, active_window(app), "https://example.test/")
+	collections.array_alloc_append(&active_window(app).tabs, tab)
+	defer layout_destroy(&tab.layout)
+
+	doc := dom.document_create(nil)
+	defer dom.document_destroy(doc)
+	html.parse_into(doc, doc.root, transmute([]byte)string(`<body style="margin:0;height:1800px">
+		<div id=btn style="width:120px;height:40px">click</div>
+		<div id=sc style="overflow:auto;width:200px;height:100px"><div style="height:400px">inner</div></div>
+		<div id=extra></div>
+	</body>`), 64 * 1024)
+
+	ss := style.settings_default()
+	defer style.settings_destroy(&ss)
+	eng := style.engine_make(ss)
+	defer style.engine_destroy(eng)
+	st := style.compute_styles(eng, doc, {})
+	defer style.styled_destroy(st)
+
+	vp := lay.Vec2{600, 400}
+	test_layout_run(&tab.layout, doc, st, vp, 1)
+
+	// First call populates the cache; repeated unchanged queries hit in O(1) with the exact same View.
+	v1 := tab_view(tab, vp, 0, cull = false)
+	testing.expect(t, v1 != nil && tab.view_cache.valid, "tab_view populates cache")
+	key0 := tab.view_cache.key
+	offs_ptr := raw_data(v1.offsets)
+
+	v2, hit := lay.view_cache_get(&tab.view_cache, &tab.layout, vp, 0, cull = false)
+	testing.expect(t, hit && v2 == v1 && raw_data(v2.offsets) == offs_ptr, "unchanged frame hits cached view")
+
+	// Hit-testing and box queries reuse the cached view without rebuilding it.
+	btn := dom.find_by_id(doc, "btn")
+	h := tab_hit_test(tab, {20, 20}, vp, 0)
+	testing.expect(t, h.item != lay.NONE, "tab_hit_test hits button")
+	br, bok := tab_box_of(tab, btn, vp, 0)
+	testing.expect(t, bok && br.border.max.x - br.border.min.x > 100, "tab_box_of returns button box")
+	testing.expect(t, tab.view_cache.key == key0 && raw_data(tab.view_cache.view.offsets) == offs_ptr, "hit_test and box_of reuse cached view")
+
+	// Vertical scroll change rebuilds in place (same backing slice pointer) and updates offset.
+	v_scroll := tab_view(tab, vp, 75, cull = false)
+	testing.expect(t, v_scroll == v1 && raw_data(v_scroll.offsets) == offs_ptr, "scroll updates in place without reallocating")
+	testing.expect_value(t, v_scroll.offsets[0].y, f32(-75))
+
+	// Scroll container change updates scroll_digest and invalidates the cached view.
+	sc := dom.find_by_id(doc, "sc")
+	_, sc_ok := lay.set_scroll(&tab.layout, sc, {0, 35})
+	testing.expect(t, sc_ok, "container scrolled")
+	_, hit_sc := lay.view_cache_get(&tab.view_cache, &tab.layout, vp, 75, cull = false)
+	testing.expect(t, !hit_sc, "container scroll invalidates cached view")
+
+	// Viewport resize invalidates the cached view.
+	_, hit_vp := lay.view_cache_get(&tab.view_cache, &tab.layout, {800, 600}, 75, cull = false)
+	testing.expect(t, !hit_vp, "viewport resize invalidates cached view")
+
+	// Layout pass change invalidates the cached view.
+	extra := dom.find_by_id(doc, "extra")
+	html.parse_into(doc, extra, transmute([]byte)string(`<div style="height:50px">more</div>`), 64 * 1024)
+	st2 := style.compute_styles(eng, doc, {})
+	defer style.styled_destroy(st2)
+	test_layout_run(&tab.layout, doc, st2, {800, 600}, 1)
+	_, hit_lay := lay.view_cache_get(&tab.view_cache, &tab.layout, {800, 600}, 75, cull = false)
+	testing.expect(t, !hit_lay, "new layout pass invalidates cached view")
+
+	// layout_reset destroys the tab's cached view cleanly.
+	layout_reset(&tab.layout)
+	testing.expect(t, !tab.view_cache.valid && tab.view_cache.view.offs_buf.capacity == 0, "layout_reset frees cached view buffers")
+	testing.expect(t, tab_view(tab, vp, 0) == nil, "tab_view returns nil on invalid layout")
+}
+
+@(test)
+tab_view_cache_cleans_up_on_bfcache_take_and_restore :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.page_settings = page.settings_default()
+	defer page.settings_destroy(&app.page_settings)
+	app.process = base.scope_make("test-bf", nil)
+	app.hcfg = {bf_enabled = true, bf_max_entries = 4, bf_max_bytes = 64 << 20, bf_timeout_ms = 60_000}
+
+	tab := tab_new(app)
+	collections.array_alloc_append(&active_window(app).tabs, tab)
+	defer {
+		collections.array_alloc_clear(&active_window(app).tabs)
+		tab_free(app, tab)
+		bfcache_shutdown(app)
+		base.scope_close(app.process)
+		page.frames_shutdown()
+	}
+	nav_fresh(tab, .Web)
+
+	p := page.page_create(&app.loop, &app.loader, &app.page_settings, tab.nav, "https://example.test/a")
+	tab.page = p
+	page.navigable_attach(tab.top, p)
+	html.parse_into(p.doc, p.doc.root, transmute([]byte)string(`<body style="margin:0;height:1200px"><div id=a style="height:200px">page A</div></body>`), 64 * 1024)
+	st := page.styles(p, 600, 400, 1)
+	test_layout_run(&tab.layout, p.doc, st, {600, 400}, 1)
+	page.first_paint_done(p)
+
+	entry := page.session_push(&tab.session, "https://example.test/a", page.page_id(p))
+	v_before := tab_view(tab, {600, 400}, 0, cull = true)
+	testing.expect(t, v_before != nil && tab.view_cache.valid && tab.view_cache.view.offs_buf.capacity > 0, "cached view allocated before bfcache_take")
+
+	// Freeze and take into bfcache: tab.view_cache must be destroyed with zero leaks.
+	leave_page(app, tab, keep = true, save = true)
+	taken := bfcache_take(app, tab)
+	testing.expect(t, taken, "bfcache_take stored page")
+	testing.expect(t, !tab.view_cache.valid && tab.view_cache.view.offs_buf.capacity == 0, "bfcache_take destroys tab view_cache")
+
+	// Restore from bfcache: tab_view rebuilds cleanly for the restored layout.
+	restored := bfcache_restore(app, tab, entry)
+	testing.expect(t, restored, "bfcache_restore succeeded")
+	testing.expect(t, !tab.view_cache.valid, "bfcache_restore starts with clean view_cache")
+	v_after := tab_view(tab, {600, 400}, 0, cull = false)
+	testing.expect(t, v_after != nil && tab.view_cache.valid, "tab_view works after bfcache_restore")
+
+	// Also verify bfcache_take_held destroys tab.view_cache without leaking.
+	tab.hold.page = tab.page
+	tab.hold.nav = tab.nav
+	tab.hold.layout = tab.layout
+	tab.hold.bf_entry = entry.id
+	tab.page = nil
+	tab.nav = nil
+	tab.layout = {}
+	nav_fresh(tab, .Web)
+	taken_held := bfcache_take_held(app, tab)
+	testing.expect(t, taken_held, "bfcache_take_held stored held page")
+	testing.expect(t, !tab.view_cache.valid && tab.view_cache.view.offs_buf.capacity == 0, "bfcache_take_held destroys tab view_cache")
+}
+
+// ======== test_globals_test.fm ========
+// Tests that use the shell's globals (page_render: its fonts and settings) run one at a time: the test runner runs
+// tests on several threads.
+@(private = "file")
+page_render_test_mutex: sync.Mutex
+
+page_render_test_lock :: proc() { sync.mutex_lock(&page_render_test_mutex) }
+page_render_test_unlock :: proc() { sync.mutex_unlock(&page_render_test_mutex) }
+
+// ======== text_caret_test.fm ========
+// Layout with the real text stack (DirectWrite through page_text_api): fallback, bidi, and caret positions through
+// the clusters of the shaped fragments.
+
+@(private = "file")
+Caret_Fx :: struct {
+	fonts: font.State,
+	doc:   ^dom.Document,
+	eng:   ^style.Engine,
+	st:    ^style.Styled,
+	l:     Layout,
+	m:     Measure,
+	ss:    style.Settings,
+}
+
+@(private = "file")
+cf_open :: proc(f: ^Caret_Fx, src: string) -> bool {
+	font.init(&f.fonts)
+	ui, ok := font.load_system(&f.fonts, "Segoe UI")
+	if !ok { ui, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA) }
+	if !ok { font.destroy(&f.fonts); return false }
+	page_fonts_init(&the_app.page_render.fonts, &f.fonts, ui)
+	the_app.page_render.settings = lay.settings_default()
+	f.doc = dom.document_create(nil)
+	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
+	f.ss = style.settings_default()
+	f.eng = style.engine_make(f.ss)
+	style.sync_document_sheets(f.eng, f.doc, "about:test")
+	f.st = style.compute_styles(f.eng, f.doc, {})
+	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+		text = page_text_api(&the_app.page_render.fonts, &f.m, &f.ss), viewport = {600, 400}, scale = 1, band_h = 256})
+	return true
+}
+
+@(private = "file")
+cf_close :: proc(f: ^Caret_Fx) {
+	lay.destroy(&f.l)
+	style.styled_destroy(f.st)
+	style.engine_destroy(f.eng)
+	style.settings_destroy(&f.ss)
+	dom.document_destroy(f.doc)
+	page_fonts_destroy(&the_app.page_render.fonts)
+	font.destroy(&f.fonts)
+}
+
+@(private = "file")
+text_items :: proc(f: ^Caret_Fx, needle: string) -> ^lay.Display_Item {
+	for &it in collections.array_alloc_slice(&f.l.items) { if it.kind == .Text && strings.contains(it.text, needle) { return &it } }
+	return nil
+}
+
+@(test)
+caret_through_clusters :: proc(t: ^testing.T) {
+	test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Caret_Fx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cf_open(f, `<body style="margin:0;font:20px 'Segoe UI'"><p>office \u2190 back</p><p>abc <span>&#x5E9;&#x5DC;&#x5D5;&#x5DD;</span> def</p></body>`) {
+		testing.expect(t, false, "no font")
+		return
+	}
+	defer cf_close(f)
+	// left to right: carets grow with the index, hit testing finds them again
+	it := text_items(f, "office")
+	testing.expect(t, it != nil)
+	if it != nil {
+		prev := text_item_caret_x(&f.l, it, 0)
+		for i in 1 ..= len(it.text) {
+			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
+			x := text_item_caret_x(&f.l, it, i)
+			testing.expectf(t, x > prev, "caret %d not after %d", fmt.value(i), fmt.value(i - 1))
+			testing.expect_value(t, text_item_hit(&f.l, it, x), i)
+			prev = x
+		}
+		testing.expect(t, abs(text_item_caret_x(&f.l, it, len(it.text)) - it.rect.max.x) < 0.5)
+	}
+	// right to left: the caret before the first letter is at the right of the fragment, then goes left
+	heb := text_items(f, "\u05E9")
+	testing.expect(t, heb != nil)
+	if heb != nil {
+		testing.expect(t, heb.level & 1 == 1)
+		x0 := text_item_caret_x(&f.l, heb, 0)
+		x1 := text_item_caret_x(&f.l, heb, 2)
+		testing.expect(t, x0 > x1)
+		testing.expect(t, abs(x0 - heb.rect.max.x) < 0.5)
+		testing.expect_value(t, text_item_offset(&f.l, heb), 0)
+	}
+}
+
+// The selection's point -> (node, offset) goes through the shaped clusters (Text_Api.hit_index): in a right-to-left
+// fragment the offsets grow leftwards, inside a ligature the characters share it, and every caret position maps back
+// to its own offset. The layout's caret x (lay.item_caret_x) is the one of text_caret.odin.
+@(test)
+selection_positions_through_clusters :: proc(t: ^testing.T) {
+	test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Caret_Fx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !cf_open(f, `<body style="margin:0;font:20px 'Segoe UI'"><p id="a">office</p><p id="b">&#x633;&#x644;&#x627;&#x645; &#x639;&#x644;&#x64A;&#x643;&#x645;</p></body>`) {
+		testing.expect(t, false, "no font")
+		return
+	}
+	defer cf_close(f)
+	api := page_text_api(&the_app.page_render.fonts, &f.m, &f.ss)
+	for needle in ([]string{"office", "\u0633"}) {
+		it := text_items(f, needle)
+		testing.expect(t, it != nil)
+		if it == nil { continue }
+		node := it.node
+		if n := dom.get(f.doc, node); n != nil && n.kind != .Text { node = n.first_child }
+		y := (it.rect.min.y + it.rect.max.y) * 0.5
+		for i in 0 ..= len(it.text) {
+			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
+			x := lay.item_caret_x(&f.l, it, i, api)
+			testing.expectf(t, abs(it.rect.min.x + x - text_item_caret_x(&f.l, it, i)) < 0.01, "%q: layout and shell carets agree at %d", fmt.value(needle), fmt.value(i))
+			pos, ok := lay.position_at(&f.l, f.doc, f.st, {it.rect.min.x + x, y}, {600, 400}, 0, api)
+			testing.expect(t, ok && pos.node == node)
+			want := text_item_offset(&f.l, it) + i
+			// inside the ffi ligature the carets are shared out evenly: each still maps to its own offset
+			testing.expectf(t, pos.offset == want, "%q: the caret of offset %d hit-tests to %d", fmt.value(needle), fmt.value(want), fmt.value(pos.offset))
+		}
+		if it.level & 1 == 1 {
+			testing.expect(t, lay.item_caret_x(&f.l, it, 0, api) > lay.item_caret_x(&f.l, it, len(it.text), api), "right to left: the start is on the right")
+		}
+	}
+}
+
+// ======== touch_shell_test.fm ========
+// A write of a preference of the interface configures nothing of the network, cache, downloads, or touch subsystems (prefs_apply.odin).
+@(test)
+pref_writes_reach_their_subsystem_only :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_prefs_init(app)
+	app_loop_init(app)
+	app.page_settings = page.settings_from_prefs(&app.prefs)
+	defer page.settings_destroy(&app.page_settings)
+	defer fetch.profile_destroy(&app.profile)
+	prefs_bind_runtime(app)
+
+	zero: [Pref_Group]int
+	testing.expect_value(t, app.prefs_apply_counts, zero)
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.tabs.sidebar_width", "260", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, zero)
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "appearance.theme", "Ember", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, zero)
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "network.timeout.connect_ms", "9000", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, #partial [Pref_Group]int{.Net = 1})
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "network.cache.memory.max_bytes", "67108864", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, #partial [Pref_Group]int{.Net = 1, .Http_Cache = 1})
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.download.directory", "tmp-dl", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, #partial [Pref_Group]int{.Net = 1, .Http_Cache = 1, .Downloads = 1})
+	testing.expect_value(t, app.dls.cfg.dir, "tmp-dl")
+
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.touch.expose", "on", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, [Pref_Group]int{.Net = 1, .Http_Cache = 1, .Downloads = 1, .Touch = 1})
+	testing.expect_value(t, app.tsh.cfg.expose, "on")
+
+	testing.expect_value(t, app.page_settings.webcodecs.enabled, true)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "webcodecs.enabled", "false", .User), config.Set_Error.None)
+	testing.expect_value(t, app.page_settings.webcodecs.enabled, false)
+	testing.expect_value(t, app.prefs_apply_counts, [Pref_Group]int{.Net = 1, .Http_Cache = 1, .Downloads = 1, .Touch = 1})
+}
+
+// While a chrome frame runs under a page (shell_nested), engine preference changes defer instead of mutating live settings.
+@(test)
+pref_writes_defer_while_shell_nested :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_prefs_init(app)
+	app_loop_init(app)
+	defer page.settings_destroy(&app.page_settings)
+	defer fetch.profile_destroy(&app.profile)
+	defer shell_frames_destroy(app)
+	prefs_bind_runtime(app)
+
+	testing.expect_value(t, app.profile.jar.settings.enabled, true)
+	app.chrome_frames.nested = true
+	testing.expect_value(t, config.set_from_string(&app.prefs, "network.timeout.connect_ms", "8000", .User), config.Set_Error.None)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "cookies.enabled", "false", .User), config.Set_Error.None)
+	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.touch.expose", "off", .User), config.Set_Error.None)
+	testing.expect_value(t, app.prefs_apply_counts, [Pref_Group]int{})
+	testing.expect_value(t, app.profile.jar.settings.enabled, true)
+	testing.expect(t, .Net in app.prefs_deferred && .Fetch in app.prefs_deferred && .Cookies in app.prefs_deferred && .Touch in app.prefs_deferred, "deferred groups must be recorded")
+	testing.expect_value(t, app.chrome_frames.actions.count, 1)
+	testing.expect_value(t, app.chrome_frames.actions.data[0].kind, Shell_Action_Kind.Prefs)
+
+	app.chrome_frames.nested = false
+	prefs_flush_deferred(app)
+	testing.expect_value(t, app.prefs_deferred, Pref_Deferred_Set{})
+	testing.expect_value(t, app.profile.jar.settings.enabled, false)
+	testing.expect_value(t, app.prefs_apply_counts, #partial [Pref_Group]int{.Net = 1, .Touch = 1})
+}
+
+@(test)
+finger_gestures_to_scrolling_and_zoom :: proc(t: ^testing.T) {
+	test_app(t)
+	// the content follows the finger: a finger going up scrolls down
+	testing.expect_value(t, touch_scroll_delta({3, -40}, true, true), [2]f32{-3, 40})
+	testing.expect_value(t, touch_scroll_delta({3, -40}, false, true), [2]f32{0, 40})
+	// the axes a gesture may use, from its first scroll and touch-action
+	NONE := style.Touch_Blocked{.Pan_Left, .Pan_Right, .Pan_Up, .Pan_Down, .Pinch_Zoom, .Double_Tap}
+	x, y := touch_pan_axes({-3, 40}, {})
+	testing.expect(t, x && y, "auto: both")
+	x, y = touch_pan_axes({-3, 40}, {.Pan_Left, .Pan_Right})   // pan-y
+	testing.expect(t, !x && y)
+	x, y = touch_pan_axes({0, 40}, NONE)
+	testing.expect(t, !x && !y, "none")
+	// pan-left: a gesture that starts by scrolling left goes on along x, one that starts by scrolling right does not
+	PAN_LEFT := style.Touch_Blocked{.Pan_Right, .Pan_Up, .Pan_Down, .Pinch_Zoom, .Double_Tap}
+	x, y = touch_pan_axes({-5, 0}, PAN_LEFT)
+	testing.expect(t, x && !y, "pan-left, starting left")
+	x, y = touch_pan_axes({5, 0}, PAN_LEFT)
+	testing.expect(t, !x && !y, "pan-left, starting right")
+	// pan-down pan-right: up and left refused
+	DR := style.Touch_Blocked{.Pan_Left, .Pan_Up, .Pinch_Zoom, .Double_Tap}
+	x, y = touch_pan_axes({4, 6}, DR)
+	testing.expect(t, x && y)
+	x, y = touch_pan_axes({4, -6}, DR)
+	testing.expect(t, x && !y)
+	// a pinch zooms one step each time the fingers spread by the step
+	acc: f32 = 1
+	testing.expect_value(t, touch_pinch_steps(&acc, 1.1, 1.15), 0)
+	testing.expect_value(t, touch_pinch_steps(&acc, 1.1, 1.15), 1)
+	testing.expect_value(t, touch_pinch_steps(&acc, 1 / 1.4, 1.15), -2)
+	// the media features of the devices
+	c := pointer_caps_of({mouse = true})
+	testing.expect(t, c.fine && c.hover && !c.any_coarse && !c.none)
+	c = pointer_caps_of({mouse = true, touch_points = 10})
+	testing.expect(t, c.fine && c.hover && c.any_coarse && c.any_fine)
+	c = pointer_caps_of({touch_points = 5})
+	testing.expect(t, !c.fine && !c.hover && c.any_coarse && !c.any_hover)
+	c = pointer_caps_of({})
+	testing.expect(t, c.none)
+	// a finger's mouse emulation is dropped, a pen's is kept
+	testing.expect(t, touch_drop_emulated(platform.Event{kind = .Mouse_Press, emulated = true, pointer = {kind = .Touch}}))
+	testing.expect(t, !touch_drop_emulated(platform.Event{kind = .Mouse_Press, emulated = true, pointer = {kind = .Pen}}))
+	testing.expect(t, !touch_drop_emulated(platform.Event{kind = .Mouse_Press}))
+}
+
+// ======== trace_test.fm ========
+// Every phase of a frame is a region WPA can show (tools/wren_regions.xml): the Start and the Stop of its zone.
+
+
+@(private = "file") REGIONS :: #load("../../tools/wren_regions.xml", string)
+
+@(test)
+every_phase_is_a_region_of_wpa :: proc(t: ^testing.T) {
+	for p in Phase {
+		if p == .None { continue }
+		for opcode in ([]int{1, 2}) {
+			event := fmt.printf_alloc(context.temp_allocator, `Name="%v" Opcode="%d"`, fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), fmt.value(opcode))
+			testing.expectf(t, strings.contains(REGIONS, event), "tools/wren_regions.xml has %s", fmt.value(event))
+		}
+	}
+}
+
+// ======== urlbar_test.fm ========
+@(private = "file")
+globals_lock: sync.Mutex
+
+@(private = "file")
+DAY :: i64(86_400_000)
+
+@(private = "file")
+NOW :: i64(1_800_000_000_000)
+
+// How long a test waits for the history to be saved and for the index job, and the sleep between looks.
+@(private = "file")
+SAVE_DEADLINE_S :: 10
+@(private = "file")
+INDEX_JOB_DEADLINE_S :: 20
+@(private = "file")
+SAVE_LOOK_MS :: 5   // the most the loop waits between two looks: a completion posted to it ends the wait
+@(private = "file")
+INDEX_JOB_LOOK_MS :: 2
+
+@(private = "file")
+visit_list :: proc(spec: []struct { url, title: string, n: int, age_days: i64 }) -> collections.Array(Visit) {
+	out := collections.array_alloc_make(context.allocator, Visit, 0)
+	id: u64 = 0
+	for s in spec {
+		for k in 0 ..< s.n {
+			id += 1
+			collections.array_alloc_append(&out, Visit{id = id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = strings.clone_or_empty(context.allocator, s.url), title = strings.clone_or_empty(context.allocator, s.title)})
+		}
+	}
+	// in time order, as the history keeps them
+	for i := 1; i < out.count; i += 1 {
+		for j := i; j > 0 && out.data[j - 1].at_ms > out.data[j].at_ms; j -= 1 { out.data[j - 1], out.data[j] = out.data[j], out.data[j - 1] }
+	}
+	for &v, i in collections.array_alloc_slice(&out) { v.id = u64(i + 1) }
+	return out
+}
+
+@(private = "file")
+urls_of :: proc(x: ^Url_Index, m: []Url_Match) -> []string {
+	out := memory.allocator_make_slice(context.temp_allocator, string, len(m))
+	for r, i in m { out[i] = x.entries.data[r.entry].url }
+	return out
+}
+
+// Prefix of the address first, by frecency; then words of the title or the address; one entry per address.
+@(test)
+urlbar_ranking :: proc(t: ^testing.T) {
+	test_app(t)
+	visits := visit_list({
+		{"https://github.com/", "GitHub", 10, 1},
+		{"https://gitlab.com/", "GitLab", 2, 1},
+		{"https://docs.example.com/book/git", "The Git book", 1, 2},
+		{"https://example.org/github-mirror", "Mirror", 40, 200},   // many, but long ago
+		{"https://www.github.com/odin-lang/Odin", "Odin", 3, 3},
+		{"https://news.example/", "News", 5, 1},
+	})
+	defer visits_destroy(&visits)
+	x: Url_Index
+	defer url_index_destroy(&x)
+	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	testing.expect_value(t, x.entries.count, 6)   // one per address
+	e := &x.entries.data[collections.map_alloc_get_or_zero(&x.by_url, "https://github.com/")]
+	testing.expect_value(t, e.visits, 10)
+	testing.expect_value(t, e.frecency, f32(1000))
+	m := url_index_query(&x, "git", 10)
+	got := urls_of(&x, m)
+	testing.expect_value(t, len(got), 5)
+	if len(got) == 5 {
+		testing.expect_value(t, got[0], "https://github.com/")
+		testing.expect_value(t, got[1], "https://www.github.com/odin-lang/Odin")   // prefix (www. ignored), 3 recent visits
+		testing.expect_value(t, got[2], "https://gitlab.com/")
+		testing.expect(t, m[0].prefix && m[2].prefix && !m[3].prefix && !m[4].prefix, "prefix matches first")
+		testing.expect_value(t, got[3], "https://example.org/github-mirror")   // words: 40 * 10 > 1 * 100
+		testing.expect_value(t, got[4], "https://docs.example.com/book/git")
+	}
+	// words of the title, in any order; nothing for no match; an empty query is no query
+	w := urls_of(&x, url_index_query(&x, "book the", 10))
+	testing.expect(t, len(w) == 1 && w[0] == "https://docs.example.com/book/git", "title words")
+	testing.expect_value(t, len(url_index_query(&x, "zzz", 10)), 0)
+	testing.expect_value(t, len(url_index_query(&x, "  ", 10)), 0)
+	// the scheme typed: only that scheme's addresses as prefix
+	s := url_index_query(&x, "https://gith", 10)
+	testing.expect(t, len(s) >= 2 && s[0].prefix, "a typed scheme matches as a prefix")
+	testing.expect_value(t, len(url_index_query(&x, "http://gith", 10)), 0)
+	// at most n
+	testing.expect_value(t, len(url_index_query(&x, "e", 2)), 2)
+}
+
+// Typing on narrows the previous matches: the results are those of a fresh query.
+@(test)
+urlbar_narrowing_is_exact :: proc(t: ^testing.T) {
+	test_app(t)
+	visits := visit_list({{"https://github.com/", "GitHub", 3, 1}, {"https://gitlab.com/", "GitLab", 2, 1}, {"https://digit.example/", "Digits", 1, 1}, {"https://www.gizmo.example/", "Gizmo", 1, 1}})
+	defer visits_destroy(&visits)
+	a, b: Url_Index
+	defer url_index_destroy(&a)
+	defer url_index_destroy(&b)
+	url_index_build(&a, collections.array_alloc_slice(&visits), 1, NOW)
+	url_index_build(&b, collections.array_alloc_slice(&visits), 1, NOW)
+	for q in ([]string{"g", "gi", "git", "gith", "github.", "www.", "www.giz"}) {
+		_ = url_index_query(&a, q, 10)   // typed letter by letter
+		fresh := urls_of(&b, url_index_query(&b, q, 10))
+		b.prev_valid = false
+		typed := urls_of(&a, url_index_query(&a, q, 10))
+		testing.expectf(t, len(fresh) == len(typed), "%q: %v vs %v", fmt.value(q), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(typed)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(fresh)))))
+		for i in 0 ..< min(len(fresh), len(typed)) { testing.expect_value(t, typed[i], fresh[i]) }
+	}
+}
+
+// The completion: up to the host and its "/", or past it up to the next "/"; the address's own letters and scheme.
+@(test)
+urlbar_autofill :: proc(t: ^testing.T) {
+	test_app(t)
+	visits := visit_list({
+		{"https://github.com/", "GitHub", 10, 1},
+		{"https://github.com/odin-lang/Odin", "Odin", 4, 1},
+		{"https://www.wikipedia.org/", "Wikipedia", 2, 1},
+		{"http://localhost:8765/demo", "Demo", 1, 1},
+	})
+	defer visits_destroy(&visits)
+	x: Url_Index
+	defer url_index_destroy(&x)
+	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	fill :: proc(x: ^Url_Index, typed: string) -> (string, string, bool) {
+		text, address, _, ok := url_autofill(x, typed, url_index_query(x, typed, 8))
+		return text, address, ok
+	}
+	text, address, ok := fill(&x, "git")
+	testing.expect(t, ok && text == "github.com/" && address == "https://github.com/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "Git")
+	testing.expect(t, ok && text == "Github.com/", "what was typed keeps its letters")
+	text, address, ok = fill(&x, "github.com/od")
+	testing.expect(t, ok && text == "github.com/odin-lang/" && address == "https://github.com/odin-lang/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "github.com/odin-lang/O")
+	testing.expect(t, ok && text == "github.com/odin-lang/Odin" && address == "https://github.com/odin-lang/Odin", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "wiki")
+	testing.expect(t, ok && text == "wikipedia.org/" && address == "https://www.wikipedia.org/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "www.wiki")
+	testing.expect(t, ok && text == "www.wikipedia.org/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "https://git")
+	testing.expect(t, ok && text == "https://github.com/" && address == "https://github.com/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	text, address, ok = fill(&x, "localh")
+	testing.expect(t, ok && text == "localhost:8765/" && address == "http://localhost:8765/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	// nothing to complete: words, a full address, no prefix match
+	_, _, ok = fill(&x, "git hub")
+	testing.expect(t, !ok, "words")
+	_, _, ok = fill(&x, "github.com/")
+	testing.expect(t, !ok, "already complete")
+	_, _, ok = fill(&x, "odin")
+	testing.expect(t, !ok, "a word of the path is no prefix")
+}
+
+// In step with the history without reading it all again: appended visits and titles; a rebuild when visits went;
+// a forgotten address leaves at once.
+@(test)
+urlbar_index_sync :: proc(t: ^testing.T) {
+	test_app(t)
+	visits := visit_list({{"https://a.example/", "A", 2, 1}, {"https://b.example/", "", 1, 1}})
+	defer visits_destroy(&visits)
+	x: Url_Index
+	defer url_index_destroy(&x)
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	testing.expect_value(t, x.rebuilds, 1)
+	collections.array_alloc_append(&visits, Visit{id = 100, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://c.example/"), title = strings.clone_or_empty(context.allocator, "C")})
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 2, NOW)
+	testing.expect_value(t, x.rebuilds, 1)
+	testing.expect_value(t, x.entries.count, 3)
+	// a title arrives for b's last visit
+	for &v in collections.array_alloc_slice(&visits) { if v.url == "https://b.example/" { memory.allocator_free_string(context.allocator, v.title); v.title = strings.clone_or_empty(context.allocator, "Bee") } }
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 3, NOW)
+	testing.expect_value(t, x.entries.data[collections.map_alloc_get_or_zero(&x.by_url, "https://b.example/")].title, "Bee")
+	// visits deleted elsewhere (about:history, the oldest trimmed): their weight goes, an address left without any too
+	a := collections.map_alloc_get_or_zero(&x.by_url, "https://a.example/")
+	ids := []u64{1}
+	history_delete(&visits, ids)
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 4, NOW)
+	testing.expect_value(t, x.entries.data[a].visits, 1)
+	testing.expect_value(t, x.entries.data[a].frecency, f32(100))
+	ids = []u64{100}
+	history_delete(&visits, ids)
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 5, NOW)
+	testing.expect_value(t, len(url_index_query(&x, "c.example", 5)), 0)
+	testing.expect_value(t, x.rebuilds, 1)   // no full build for any of it
+	// forgotten through the address bar: out of the results at once
+	ids = []u64{2}
+	history_delete(&visits, ids)
+	url_index_forget(&x, "https://a.example/")
+	testing.expect_value(t, len(url_index_query(&x, "a.example", 5)), 0)
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 6, NOW)
+	testing.expect_value(t, x.rebuilds, 1)
+	testing.expect_value(t, x.vis.count, visits.count)
+	// visited again later: back
+	collections.array_alloc_append(&visits, Visit{id = 200, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://a.example/"), title = strings.clone_or_empty(context.allocator, "A")})
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 7, NOW)
+	testing.expect_value(t, len(url_index_query(&x, "a.example", 5)), 1)
+	// the day after, when the field gets the keyboard: the weights are computed again
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 7, NOW + DAY * 2, age = true)
+	testing.expect_value(t, x.rebuilds, 2)
+}
+
+// The list: the typed row first (or the completion), the history after it, a search when the text looked like an
+// address; data: and javascript: never; the cross removes every visit of the address, in the profile too, and the list
+// stays with the next row chosen.
+@(test)
+urlbar_rows_and_removal :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)   // (its pool and its loop, after what the test defers below)
+	app_loop_init(app)
+	app_pools_init(app, 1)
+	sync.mutex_lock(&globals_lock)   // (the history, its settings and the bar are globals)
+	defer sync.mutex_unlock(&globals_lock)
+	saved_ghist, saved_hcfg, saved_ub := app.ghist, app.hcfg, app.ub
+	defer { app.ghist, app.hcfg, app.ub = saved_ghist, saved_hcfg, saved_ub }
+	app.hcfg = {global = true, max_visits = 1000, max_url_bytes = 8192, save_delay_ms = 1}
+	app.ub = {}
+	app.ub.cfg = {enabled = true, history = true, tabs = true, search = true, autofill = true, max_rows = 8, max_tab_rows = 3, min_chars = 1}
+	uv := urlbar_view(app)
+	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_urlbar_test"}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	path := (strings.concatenate(context.temp_allocator, []string{dir, "/history.txt"}) or_else "")
+	now := (time.now())._nsec / 1e6
+	app.ghist = {path = strings.clone_or_empty(context.allocator, path)}
+	add :: proc(app: ^App, url, title: string, at: i64) {
+		app.ghist.next_id += 1
+		collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = at, url = strings.clone_or_empty(context.allocator, url), title = strings.clone_or_empty(context.allocator, title)})
+	}
+	add(app, "https://github.com/", "GitHub", now - 3000)
+	add(app, "https://github.com/", "GitHub", now - 2000)
+	add(app, "https://gitlab.com/", "GitLab", now - 1500)
+	add(app, "https://example.com/gitea", "Gitea notes", now - 1000)
+	add(app, "data:text/html,git", "", now - 900)   // (never recorded; never shown either)
+	app.ghist.serial = 1
+	defer {
+		visits_destroy(&app.ghist.visits)
+		memory.allocator_free_string(context.allocator, app.ghist.path)
+		url_index_destroy(&app.ub.idx)
+		collections.array_alloc_destroy(&uv.rows); memory.allocator_free_string(context.allocator, uv.typed); memory.allocator_free_string(context.allocator, uv.fill_text); memory.allocator_free_string(context.allocator, uv.fill_address)
+		collections.array_alloc_destroy(&active_window(app).address.buf)
+	}
+
+	// "git" typed: completed to github.com/, the completion's row first, gitlab and gitea after it, a search last
+	uv.typed = strings.clone_or_empty(context.allocator, "git")
+	urlbar_refresh(app, .New)
+	testing.expect(t, uv.open, "open")
+	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")
+	testing.expect(t, active_window(app).address.mark == 3 && active_window(app).address.cursor == len("github.com/"), "the completed part is selected")
+	kinds := collections.array_alloc_make(context.temp_allocator, Urlbar_Row_Kind, 0)
+	for r in collections.array_alloc_slice(&uv.rows) { collections.array_alloc_append(&kinds, r.kind) }
+	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(kinds.count))))
+	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(app.ub.idx.entries.data[r.entry].url, "data:"), "no data:") } }
+
+	// words: the typed row first ("Search")
+	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "gitea notes")
+	urlbar_refresh(app, .New)
+	testing.expect(t, uv.rows.count == 2 && uv.rows.data[0].kind == .Search && uv.rows.data[1].kind == .History, "a search, then the page")
+	// an address: Go first, a search last
+	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "gitlab.co")
+	urlbar_refresh(app, .None)
+	testing.expect(t, uv.rows.count == 3 && uv.rows.data[0].kind == .Go && uv.rows.data[1].kind == .History && uv.rows.data[2].kind == .Search, "go, the page, search")
+
+	// the field got the keyboard with an address in it: the pages visited most and most lately, none chosen
+	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "https://example.org/")
+	app.ub.cfg.top_sites = true
+	uv.zero, uv.idle = true, true
+	urlbar_refresh(app, .None)
+	testing.expect(t, uv.open && uv.rows.count == 3, "the pages of the history, no typed row")
+	for r in collections.array_alloc_slice(&uv.rows) { testing.expect(t, r.kind == .History, "history rows only") }
+	testing.expect_value(t, app.ub.idx.entries.data[uv.rows.data[0].entry].url, "https://github.com/")   // (visited twice)
+	urlbar_choose(app, 1)
+	testing.expect(t, uv.sel == 0 && uv.idle, "nothing chosen until a key does")
+	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")
+	uv.zero, uv.idle = false, false
+	app.ub.cfg.top_sites = false
+
+	// the cross on gitlab's row (chosen with Down): removed from the history, the next row chosen, the text kept
+	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "git")
+	urlbar_refresh(app, .None)   // (no completion: Backspace removed it)
+	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")   // (the field is the app's: left as it was)
+	at := -1
+	for r, i in collections.array_alloc_slice(&uv.rows) { if r.kind == .History && app.ub.idx.entries.data[r.entry].url == "https://gitlab.com/" { at = i } }
+	testing.expect(t, at > 0, "gitlab is listed")
+	urlbar_choose(app, at)
+	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "https://gitlab.com/")
+	n := uv.rows.count
+	urlbar_remove_row(app, at)
+	testing.expect(t, uv.open, "the list stays open")
+	testing.expect_value(t, uv.rows.count, n - 1)
+	testing.expect_value(t, uv.typed, "git")
+	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { testing.expect(t, app.ub.idx.entries.data[r.entry].url != "https://gitlab.com/", "gone from the list") } }
+	for v in collections.array_alloc_slice(&app.ghist.visits) { testing.expect(t, v.url != "https://gitlab.com/", "gone from the history") }
+	testing.expect_value(t, uv.sel, min(at, uv.rows.count - 1))
+	// written at once: wait for the background write
+	deadline := os.tick_now()
+	for app.ghist.saving && time.duration_seconds(os.tick_since(deadline)) < SAVE_DEADLINE_S { host.loop_wait(&app.loop, SAVE_LOOK_MS) }
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	testing.expect(t, err == .None, "the history file was written")
+	testing.expect(t, strings.contains(string(data), "https://github.com/") && !strings.contains(string(data), "gitlab"), "the profile's history has no gitlab")
+	os.remove(path)
+}
+
+// A large history is indexed on a thread from a copy: no history rows meanwhile, then the rows; what changed in the
+// history during the build is caught up; the bar closing during a build waits for it and frees everything.
+@(test)
+urlbar_thread_build :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)   // (its pool and its loop, after what the test defers below)
+	app_loop_init(app)
+	app_pools_init(app, 1)
+	sync.mutex_lock(&globals_lock)   // (the history, its settings and the bar are globals)
+	defer sync.mutex_unlock(&globals_lock)
+	saved_ghist, saved_hcfg, saved_ub := app.ghist, app.hcfg, app.ub
+	defer { app.ghist, app.hcfg, app.ub = saved_ghist, saved_hcfg, saved_ub }
+	app.hcfg = {global = true, max_visits = 100_000, max_url_bytes = 8192}
+	app.ub = {app = app}
+	app.ub.cfg = {enabled = true, history = true, max_rows = 8, min_chars = 1}
+	uv := urlbar_view(app)
+	app.ghist = {}
+	now := (time.now())._nsec / 1e6
+	for i in 0 ..< URLBAR_THREAD_VISITS + 100 {
+		app.ghist.next_id += 1
+		collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.printf_alloc(context.allocator, "https://site%d.example/", fmt.value(i % 1000)), title = fmt.printf_alloc(context.allocator, "Site %d", fmt.value(i % 1000))})
+	}
+	app.ghist.serial = 1
+	defer {
+		visits_destroy(&app.ghist.visits)
+		collections.array_alloc_destroy(&uv.rows); memory.allocator_free_string(context.allocator, uv.typed); memory.allocator_free_string(context.allocator, uv.fill_text); memory.allocator_free_string(context.allocator, uv.fill_address)
+		collections.array_alloc_destroy(&active_window(app).address.buf)
+	}
+	uv.typed = strings.clone_or_empty(context.allocator, "site12")
+	urlbar_refresh(app, .None)
+	testing.expect(t, app.ub.job.state != .Idle, "a build on the pool")
+	for r in collections.array_alloc_slice(&uv.rows) { testing.expect(t, r.kind != .History, "no history rows before the index is built") }
+	// meanwhile: a visit deleted, one appended
+	ids := []u64{app.ghist.visits.data[0].id}
+	history_delete(&app.ghist.visits, ids)
+	app.ghist.next_id += 1
+	collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now, url = strings.clone_or_empty(context.allocator, "https://site12-new.example/"), title = strings.clone_or_empty(context.allocator, "New")})
+	app.ghist.serial = 2
+	start := os.tick_now()
+	for app.ub.job.state != .Idle && time.duration_seconds(os.tick_since(start)) < INDEX_JOB_DEADLINE_S { host.loop_wait(&app.loop, INDEX_JOB_LOOK_MS) }
+	testing.expect(t, app.ub.job.state == .Idle, "the build came back")
+	urlbar_refresh(app, .None)
+	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { collections.array_alloc_append(&urls, app.ub.idx.entries.data[r.entry].url) } }
+	testing.expectf(t, urls.count >= 2, "history rows: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(urls.count))))
+	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1)   // appended during the build: there
+	testing.expect_value(t, app.ub.idx.vis.count, len(app.ghist.visits))
+
+	// a build running when the bar goes: waited for, freed (the tracking allocator reports a leak otherwise)
+	app.ub.idx.now_ms = 0   // a day old: the next focus builds again
+	testing.expect(t, !urlbar_index_ready(app, age = true), "a new build started")
+	urlbar_destroy(app)
+	testing.expect(t, app.ub.job.state == .Idle && app.ub.idx.serial == 0, "destroyed")
+}
+
+// 50 000 visits of 12 000 addresses: a query per letter typed stays under 2 ms (an optimized build; the test build is
+// not: it checks a looser bound). The index's contents are always checked; the times are a performance test (base.perf_skip:
+// test_all -Perf), printed when they run.
+@(test)
+urlbar_speed :: proc(t: ^testing.T) {
+	test_app(t)
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // the browser's (not the test runner's tracking allocator)
+	visits := collections.array_alloc_make(context.allocator, Visit, 0)
+	defer visits_destroy(&visits)
+	hosts := []string{"github.com", "developer.mozilla.org", "news.ycombinator.com", "en.wikipedia.org", "docs.odin-lang.org", "stackoverflow.com", "www.example.com", "learn.microsoft.com"}
+	for i in 0 ..< 50_000 {
+		u := i % 12_000
+		url := fmt.printf_alloc(context.allocator, "https://%s/section-%d/page-%d?q=%d", fmt.value(hosts[u % len(hosts)]), fmt.value(u / 97), fmt.value(u), fmt.value(u * 7))
+		title := fmt.printf_alloc(context.allocator, "Page %d of %s: article about topic %d", fmt.value(u), fmt.value(hosts[u % len(hosts)]), fmt.value(u % 300))
+		collections.array_alloc_append(&visits, Visit{id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, url = url, title = title})
+	}
+	x: Url_Index
+	defer url_index_destroy(&x)
+	start := os.tick_now()
+	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	build_ms := time.duration_milliseconds(os.tick_since(start))
+	testing.expect_value(t, x.entries.count, 12_000)
+	worst, total: f64
+	typed := "developer.mozilla.org/en"
+	n := 0
+	samples := collections.array_alloc_make(context.allocator, f64, 0)
+	defer collections.array_alloc_destroy(&samples)
+	for round in 0 ..< 3 {
+		x.prev_valid = false
+		for i in 1 ..= len(typed) {
+			s := os.tick_now()
+			m := url_index_query(&x, typed[:i], 12)
+			_, _, _, _ = url_autofill(&x, typed[:i], m)
+			ms := time.duration_milliseconds(os.tick_since(s))
+			if round > 0 { worst = max(worst, ms); total += ms; n += 1; collections.array_alloc_append(&samples, ms) }
+			memory.allocator_free_all(context.temp_allocator)
+		}
+	}
+	words := os.tick_now()
+	x.prev_valid = false
+	_ = url_index_query(&x, "article topic 42", 12)
+	words_ms := time.duration_milliseconds(os.tick_since(words))
+	// browsing at the history's limit: each visit trims the oldest one; the sync walks, builds nothing
+	memory.allocator_free_string(context.allocator, visits.data[0].url); memory.allocator_free_string(context.allocator, visits.data[0].title)
+	collections.array_alloc_ordered_remove(&visits, 0)
+	collections.array_alloc_append(&visits, Visit{id = 60_000, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://github.com/new"), title = strings.clone_or_empty(context.allocator, "New")})
+	s := os.tick_now()
+	url_index_sync(&x, collections.array_alloc_slice(&visits), 2, NOW)
+	sync_ms := time.duration_milliseconds(os.tick_since(s))
+	testing.expect_value(t, x.rebuilds, 1)
+	if base.perf_skip("urlbar_speed: the time of a query per letter and of the build") { return }
+	slice.sort(collections.array_alloc_slice(&samples))
+	p90 := samples.data[samples.count * 9 / 10]
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "urlbar_speed: %d entries, build %.2f ms, per letter mean %.3f ms 90th percentile %.3f ms worst %.3f ms, three words at once %.3f ms, sync after a trim %.3f ms\n", fmt.value(x.entries.count), fmt.value(build_ms), fmt.value(total / f64(n)), fmt.value(p90), fmt.value(worst), fmt.value(words_ms), fmt.value(sync_ms)))
+	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower): the build only
+	// checks memory there
+	#if false {
+	} else #if false {
+		testing.expect(t, worst < 2, "under 2 ms per letter")
+	} else {
+		testing.expectf(t, total / f64(n) < 5, "mean under 5 ms per letter in a debug build: %.3f", fmt.value(total / f64(n)))
+		testing.expectf(t, worst < 20, "worst under 20 ms per letter in a debug build: %.3f", fmt.value(worst))
+	}
+}

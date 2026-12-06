@@ -2,7 +2,7 @@ name: Linux package
 
 # The Linux release file (wrentool package), built and started on a machine with nothing of Wren's on it. The release workflow calls
 # this; run it by hand (Actions, or gh workflow run linux-package.yml) to check a commit before tagging it. The engine's image (wren_js.wasm)
-# is portable and only the Windows toolchain builds it: the first job makes it for the second.
+# is portable: the first job makes it for the second.
 on:
   workflow_dispatch:
   workflow_call:
@@ -10,6 +10,10 @@ on:
       version:
         type: string
         required: false
+
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   js-image:
@@ -29,7 +33,12 @@ jobs:
       - name: The JavaScript engine's image
         run: |
           if (-not (Test-Path build/js/wren_js.wasm)) {
-            odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs.exe
+            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.obj
+            if ($LASTEXITCODE) { exit 1 }
+            lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
+            if ($LASTEXITCODE) { exit 1 }
+            Remove-Item -Force -ErrorAction SilentlyContinue build/buildjs.obj
+            build/buildjs.exe
             if ($LASTEXITCODE) { exit 1 }
           }
       - uses: actions/upload-artifact@v4
@@ -41,75 +50,52 @@ jobs:
 
   package:
     needs: js-image
-    # the executable runs on a glibc at least as new as this container's, 2.36 (Debian 12; clang 18 from LLVM's packages: see below)
     runs-on: ubuntu-24.04
-    container: debian:bookworm
     timeout-minutes: 45
     steps:
-      # Debian 12 (bookworm): its packages from deb.debian.org, not from the runner's Ubuntu mirrors (their DNS failed for hours),
-      # and its glibc 2.36: the oldest the Linux build then needs. Its clang 14 stops on the Wasmtime release ("LLVM ERROR:
-      # Invalid encoding"): clang, lld and wasm-ld 18 from LLVM's own packages for bookworm (apt.llvm.org). First: checkout
-      # needs git for the submodules.
-      - name: Debian's packages, LLVM 18
-        run: |
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl jq xz-utils zstd unzip nasm pkg-config libasound2-dev libopus-dev libfontconfig1-dev xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxkbcommon0 libwayland-client0 xauth procps >/dev/null
-          curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          echo "deb http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" > /etc/apt/sources.list.d/llvm.list
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends clang-18 lld-18 >/dev/null
-          for t in clang clang++ ld.lld lld wasm-ld llvm-ar; do ln -sf "/usr/bin/$t-18" "/usr/local/bin/$t"; done
-          ln -sf /usr/bin/clang-18 /usr/local/bin/cc; ln -sf /usr/bin/clang++-18 /usr/local/bin/c++   # (what cargo's build scripts call)
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
       - uses: actions/download-artifact@v4
         with:
           name: wren-js-image
           path: build/js
 
-      - name: Odin dev-2026-11a
-        env:
-          ODIN_TAG: dev-2026-11a
-          ODIN_SHA256: 65c9f6e97d6f8a30930e151f270ce5aeaa98fe8b2ba49fe067394e2af04f7618
-        run: |
-          # (tried again on an error of the network or of GitHub, a 504 at times: the digest below says whether what came is the archive)
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/odin.tar.gz" "https://github.com/odin-lang/Odin/releases/download/$ODIN_TAG/odin-linux-amd64-$ODIN_TAG.tar.gz"
-          echo "$ODIN_SHA256  $RUNNER_TEMP/odin.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/odin" && tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
-          dirname "$(find "$RUNNER_TEMP/odin" -maxdepth 2 -name odin -type f | head -1)" >> "$GITHUB_PATH"
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: Mic92/niks3-action@v1
+        with:
+          server-url: https://cache.froment.software
 
-      - name: Rust 1.99.1
+      - name: Native libraries and release build
         run: |
-          # (rustup itself: the container has none; its homes named, in a container $HOME is not the user's)
-          export RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo"
-          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"; echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
-          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain 1.99.1
-          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
-
-      - name: Native libraries
-        run: |
-          mkdir -p build
-          odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
-          build/wrentool fetch wasmtime
-          CC=clang build/wrentool build lexbor
-
-      - name: Build (release)
-        run: ./build.sh release
+          nix develop --command sh -c '
+            set -e
+            mkdir -p build
+            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+            cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
+            rm -f build/wrentool.o
+            ./build/wrentool fetch wasmtime
+            CC=clang ./build/wrentool build lexbor
+            ./build.sh release
+          '
 
       # (it puts the pinned wren-vault beside wren, fetched from its release and checked against vault.version: src/md/features/vault-helper-delivery.md)
       - name: Package
-        run: build/wrentool package ${{ inputs.version && format('-Version {0}', inputs.version) || '' }}   # (by hand: the sources' version)
+        run: nix develop --command ./build/wrentool package ${{ inputs.version && format('-Version {0}', inputs.version) || '' }}
 
       - name: The packaged executable end to end (wrentool smoke)
         run: |
-          mkdir -p "$RUNNER_TEMP/unpacked"
-          tar -xzf build/dist/wren-*-linux-x64.tar.gz -C "$RUNNER_TEMP/unpacked"
-          ldd "$RUNNER_TEMP"/unpacked/*/wren | grep -v 'linux-vdso\|ld-linux'
-          # the Vault's helper starts on this glibc too (it links libdbus: the package says so in README.txt)
-          apt-get install -y -qq --no-install-recommends libdbus-1-3 >/dev/null
-          ldd "$RUNNER_TEMP"/unpacked/*/wren-vault | grep -v 'linux-vdso\|ld-linux'
-          test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-LICENSE.txt && test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-SOURCE.txt
-          xvfb-run -a build/wrentool smoke "$RUNNER_TEMP"/unpacked/*/wren
+          nix develop --command sh -c '
+            set -e
+            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
+            mkdir -p "$RUNNER_TEMP/unpacked"
+            tar -xzf build/dist/wren-*-linux-x64.tar.gz -C "$RUNNER_TEMP/unpacked"
+            ldd "$RUNNER_TEMP"/unpacked/*/wren | grep -v "linux-vdso\|ld-linux"
+            ldd "$RUNNER_TEMP"/unpacked/*/wren-vault | grep -v "linux-vdso\|ld-linux"
+            test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-LICENSE.txt && test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-SOURCE.txt
+            xvfb-run -a ./build/wrentool smoke "$RUNNER_TEMP"/unpacked/*/wren
+          '
 
       - uses: actions/upload-artifact@v4
         with:

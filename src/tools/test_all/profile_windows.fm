@@ -1,0 +1,291 @@
+#+build windows
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:text/strconv"
+#import "std:strings"
+#import "std:sync"
+thread :: #import "std:threads"
+time :: #import "std:temporal"
+win :: #import "std:sys/windows"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:memory"
+
+// -Profile: where the time and the processors of a run go: every process it started, seen by name, with its exact wall time and CPU time, and the use of the processors second by second (the run's, and the rest of
+// the machine's: other runs on the machine skew a measure, this says by how much). No sampling of the CPU times and no scanning of the process list: each step's job object tells a completion port of each process
+// it gets, the handle opened then gives the exact times after it has ended. Writes build/prof/<time>.processes.tsv (pid, step, name, start, wall, cpu, command line of each process) and .timeline.tsv (one line per second).
+//   test_all -ProfileReport build/prof/x     the table again
+//   test_all -ProfileCompare a b             two runs
+
+@(private = "file") MSG_NEW_PROCESS :: 6
+@(private = "file") TICKS_PER_SECOND :: 10_000_000.0
+@(private = "file") SAMPLE_MS :: 1000
+@(private = "file") PROCESS_COMMAND_LINE_INFORMATION :: 60
+@(private = "file") COMMAND_LINE_BYTES :: 65536
+@(private = "file") TOP_PROGRAMS :: 25
+@(private = "file") TIMELINE_SLICES :: 12
+PROFILE_DIR :: "build/prof"
+
+kernel32_times :: #foreign "system:Kernel32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign kernel32_times {
+	GetSystemTimes :: proc(idle, kernel, user: ^i64) -> win.BOOL ---
+	CreateIoCompletionPort :: proc(file_handle, existing_port: win.HANDLE, completion_key: uintptr, concurrent_threads: u32) -> win.HANDLE ---
+	GetQueuedCompletionStatus :: proc(port: win.HANDLE, bytes: ^u32, key: ^uint, overlapped: ^^win.OVERLAPPED, timeout_ms: u32) -> win.BOOL ---
+}
+
+ntdll_profile :: #foreign "system:ntdll.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign ntdll_profile {
+	NtQueryInformationProcess :: proc(process: win.HANDLE, info_class: u32, info: rawptr, info_length: u32, return_length: ^u32) -> i32 ---
+}
+
+@(private = "file")
+Seen_Process :: struct {
+	pid:     u32,
+	handle:  win.HANDLE,
+	name:    string,
+	command: string,
+}
+
+Profile :: struct {
+	port:    win.HANDLE,
+	stop:    bool,   // (atomic)
+	thread:  ^thread.Thread,
+	began:   i64,
+	base:    string,
+	seen:    collections.Array(Seen_Process),
+	timeline: strings.Allocator_Builder,
+}
+
+@(private = "file")
+file_time_now :: proc() -> i64 {
+	ft: win.FILETIME
+	win.GetSystemTimeAsFileTime(&ft)
+	return i64(ft.dwHighDateTime) << 32 | i64(ft.dwLowDateTime)
+}
+
+@(private = "file")
+times_of :: proc(h: win.HANDLE) -> (create, exit, cpu: i64) {
+	k, u: i64
+	win.GetProcessTimes(h, (^win.FILETIME)(&create), (^win.FILETIME)(&exit), (^win.FILETIME)(&k), (^win.FILETIME)(&u))
+	return create, exit, k + u
+}
+
+@(private = "file")
+command_line_of :: proc(h: win.HANDLE) -> string {
+	buf := memory.allocator_make_slice(context.temp_allocator, u8, int(COMMAND_LINE_BYTES))
+	got: u32
+	if NtQueryInformationProcess(h, PROCESS_COMMAND_LINE_INFORMATION, raw_data(buf), COMMAND_LINE_BYTES, &got) != 0 { return "" }
+	length := int((^u16)(raw_data(buf))^)
+	offset := size_of(rawptr) * 2
+	if offset + length > len(buf) { return "" }
+	wide := slice.reinterpret(u16, buf[offset:offset + length])
+	text, _ := win.utf16_to_utf8(wide, context.allocator)
+	return text
+}
+
+@(private = "file")
+name_of :: proc(h: win.HANDLE) -> string {
+	text := tooling.process_image_path(h)
+	if text == "" { return "?" }
+	slash := strings.last_index_any(text, "\\/")
+	base := text[slash + 1:]
+	return strings.clone_or_empty(context.allocator, strings.trim_suffix(base, ".exe"))
+}
+
+@(private = "file")
+profile_thread :: proc(p: ^Profile) {
+	last_idle, last_kernel, last_user: i64
+	GetSystemTimes(&last_idle, &last_kernel, &last_user)
+	last_time := file_time_now()
+	last_cpu := i64(0)
+	for !sync.atomic_load(&p.stop) {
+		bytes: u32
+		key: uint
+		overlapped: ^win.OVERLAPPED
+		if GetQueuedCompletionStatus(p.port, &bytes, &key, &overlapped, SAMPLE_MS) && bytes == MSG_NEW_PROCESS {
+			pid := u32(uintptr(overlapped))
+			h := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+			if h != nil { collections.array_alloc_append(&p.seen, Seen_Process{pid, h, name_of(h), command_line_of(h)}) }
+		}
+		memory.allocator_free_all(context.temp_allocator)
+		now := file_time_now()
+		if f64(now - last_time) < TICKS_PER_SECOND { continue }
+		cpu := i64(0)
+		running := 0
+		for s in collections.array_alloc_slice(&p.seen) {
+			_, exit, c := times_of(s.handle)
+			cpu += c
+			if exit == 0 { running += 1 }
+		}
+		idle, kernel, user: i64
+		GetSystemTimes(&idle, &kernel, &user)
+		dt := f64(now - last_time) / TICKS_PER_SECOND
+		tree := f64(cpu - last_cpu) / TICKS_PER_SECOND / dt
+		machine := f64((kernel - last_kernel) + (user - last_user) - (idle - last_idle)) / TICKS_PER_SECOND / dt
+		fmt.printf_builder(&p.timeline, "%.3f\t%.3f\t%.3f\t%d\n", fmt.value(f64(now - p.began) / TICKS_PER_SECOND), fmt.value(tree), fmt.value(machine), fmt.value(running))
+		last_cpu, last_time, last_idle, last_kernel, last_user = cpu, now, idle, kernel, user
+	}
+}
+
+profile_begin :: proc() -> ^Profile {
+	p := memory.allocator_new(context.allocator, Profile)
+	p.port = CreateIoCompletionPort(win.INVALID_HANDLE_VALUE, nil, 0, 1)
+	p.began = file_time_now()
+	t := time.now()
+	y, mo, d := time.time_date(t)
+	h, mi, s := time.time_clock(t)
+	p.base = fmt.printf_alloc(context.allocator, "%s/%04d%02d%02d-%02d%02d%02d", fmt.value(PROFILE_DIR), fmt.value(y), fmt.value(mo), fmt.value(d), fmt.value(h), fmt.value(mi), fmt.value(s))
+	_ = os.make_directory_all_err(PROFILE_DIR)
+	strings.allocator_builder_append_string(&p.timeline, "t\ttree_cores\tmachine_cores\tprocesses\n")
+	p.thread = thread.create_and_start_with_poly_data(p, profile_thread, context)
+	return p
+}
+
+profile_port :: proc(p: ^Profile) -> rawptr { return rawptr(p.port) }
+
+// What a step's command becomes when the run is profiled: its job tells the port.
+profile_spawn :: proc(p: ^Profile, r: ^Step_Run, argv: []string, c: Command) -> tooling.Spawn {
+	return {command = argv, env = c.env, dir = c.dir, log = r.log, port = rawptr(p.port)}
+}
+
+profile_end :: proc(p: ^Profile) {
+	sync.atomic_store(&p.stop, true)
+	thread.join(p.thread)
+	b := strings.allocator_builder_make(context.allocator)
+	strings.allocator_builder_append_string(&b, "pid\tname\tstart\twall\tcpu\tcmd\n")
+	now := file_time_now()
+	for s in collections.array_alloc_slice(&p.seen) {
+		create, exit, cpu := times_of(s.handle)
+		end := exit == 0 ? now : exit
+		command, _ := strings.replace_all(context.allocator, s.command, "\t", " ")
+		fmt.printf_builder(&b, "%d\t%s\t%.3f\t%.3f\t%.3f\t%s\n", fmt.value(s.pid), fmt.value(s.name), fmt.value(f64(create - p.began) / TICKS_PER_SECOND), fmt.value(f64(end - create) / TICKS_PER_SECOND), fmt.value(f64(cpu) / TICKS_PER_SECOND), fmt.value(command))
+		win.CloseHandle(s.handle)
+	}
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s.processes.tsv", fmt.value(p.base)), transmute([]u8)(strings.allocator_builder_to_string(&b)))
+	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s.timeline.tsv", fmt.value(p.base)), transmute([]u8)(strings.allocator_builder_to_string(&p.timeline)))
+	profile_report(p.base)
+}
+
+@(private = "file")
+Row :: struct { name: string, start, wall, cpu: f64 }
+@(private = "file")
+Second :: struct { t, tree, machine: f64 }
+
+@(private = "file")
+number :: proc(s: string) -> f64 { v, _ := strconv.parse_f64(s); return v }
+
+@(private = "file")
+read_rows :: proc(base: string) -> (rows: collections.Array(Row), seconds: collections.Array(Second)) {
+	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s.processes.tsv", fmt.value(base)))
+	text := string(data)
+	first := true
+	for line in strings.split_lines_iterator(&text) {
+		if first { first = false; continue }
+		f := strings.split_alloc(context.allocator, line, "\t")
+		if len(f) >= 5 { collections.array_alloc_append(&rows, Row{f[1], number(f[2]), number(f[3]), number(f[4])}) }
+	}
+	data2, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s.timeline.tsv", fmt.value(base)))
+	text2 := string(data2)
+	first = true
+	for line in strings.split_lines_iterator(&text2) {
+		if first { first = false; continue }
+		f := strings.split_alloc(context.allocator, line, "\t")
+		if len(f) >= 3 { collections.array_alloc_append(&seconds, Second{number(f[0]), number(f[1]), number(f[2])}) }
+	}
+	return
+}
+
+// The seconds at least one of these runs (several at once count once: what a run would gain if they took no time at all, at most).
+@(private = "file")
+union_seconds :: proc(rows: []Row) -> f64 {
+	sorted := slice.clone_or_nil(context.temp_allocator, rows)
+	slice.sort_by(sorted, proc(a, b: Row) -> bool { return a.start < b.start })
+	sum, end := 0.0, -1.0
+	for r in sorted {
+		e := r.start + r.wall
+		if r.start > end { sum += r.wall; end = e } else if e > end { sum += e - end; end = e }
+	}
+	return sum
+}
+
+@(private = "file")
+Program :: struct { name: string, count: int, wall, union_s, cpu: f64 }
+
+@(private = "file")
+programs_of :: proc(rows: []Row) -> []Program {
+	by := collections.map_alloc_make(context.temp_allocator, string, collections.Array(Row), 64)
+	for r in rows {
+		list := collections.map_alloc_get_or_zero(&by, r.name)
+		collections.array_alloc_append(&list, r)
+		collections.map_alloc_set(&by, r.name, list)
+	}
+	out := collections.array_alloc_make(context.temp_allocator, Program, 0)
+	for _me0 in by.entries { if _me0.state != .Occupied do continue; name := _me0.key; list := _me0.value;
+		p := Program{name = name, count = list.count, union_s = union_seconds(collections.array_alloc_slice(&list))}
+		for r in collections.array_alloc_slice(&list) { p.wall += r.wall; p.cpu += r.cpu }
+		collections.array_alloc_append(&out, p)
+	}
+	slice.sort_by(collections.array_alloc_slice(&out), proc(a, b: Program) -> bool { return a.cpu > b.cpu })
+	return collections.array_alloc_slice(&out)
+}
+
+profile_report :: proc(base: string) {
+	rows, seconds := read_rows(base)
+	wall, cpu, tree, machine := 0.0, 0.0, 0.0, 0.0
+	if seconds.count > 0 { wall = seconds.data[seconds.count - 1].t }
+	for r in collections.array_alloc_slice(&rows) { cpu += r.cpu }
+	for s in collections.array_alloc_slice(&seconds) { tree += s.tree; machine += s.machine }
+	count := f64(max(seconds.count, 1))
+	cores := os.get_processor_core_count()
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %.0f s wall, %.0f s CPU in %d processes; %.1f processors of %d used on average by the run, %.1f by the rest of the machine\n", fmt.value(base), fmt.value(wall), fmt.value(cpu), fmt.value(rows.count), fmt.value(tree / count), fmt.value(cores), fmt.value(max(0, (machine - tree) / count))))
+	// how the run used the machine: the seconds in each band of its use
+	BANDS := []f64{1, 2, 4, 8, 12, 16, 1000}
+	_ = os.write_standard_output("seconds by processors used:")
+	prev := 0.0
+	for b in BANDS {
+		n := 0
+		for s in collections.array_alloc_slice(&seconds) { if s.tree >= prev && s.tree < b { n += 1 } }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, " %.0f..%.0f: %d s,", fmt.value(prev), fmt.value(b), fmt.value(n)))
+		prev = b
+	}
+	_ = os.write_standard_output("\n")
+	piece := max(1, int(wall) / TIMELINE_SLICES)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "processors used, every %d s:", fmt.value(piece)))
+	for t := 0; t < int(wall); t += piece {
+		sum, n := 0.0, 0
+		for s in collections.array_alloc_slice(&seconds) { if s.t >= f64(t) && s.t < f64(t + piece) { sum += s.tree; n += 1 } }
+		if n > 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, " %.1f", fmt.value(sum / f64(n)))) }
+	}
+	_ = os.write_standard_output("\n")
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%7s %9s %9s %9s  %s\n", fmt.value("count"), fmt.value("wall s"), fmt.value("union s"), fmt.value("CPU s"), fmt.value("program")))
+	for p, i in programs_of(collections.array_alloc_slice(&rows)) {
+		if i >= TOP_PROGRAMS { break }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%7s %9s %9s %9s  %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(p.count))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(p.wall))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(p.union_s))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(p.cpu))), fmt.value(p.name)))
+	}
+}
+
+profile_compare :: proc(a, b: string) {
+	profile_report(a)
+	_ = os.write_standard_output("\n")
+	profile_report(b)
+	_ = os.write_standard_output("\n")
+	rows_a, _ := read_rows(a)
+	rows_b, _ := read_rows(b)
+	Diff :: struct { name: string, x, y: f64 }
+	by := collections.map_alloc_make(context.temp_allocator, string, Diff, 64)
+	for p in programs_of(collections.array_alloc_slice(&rows_a)) { d := collections.map_alloc_get_or_zero(&by, p.name); d.name = p.name; d.x = p.cpu; collections.map_alloc_set(&by, p.name, d) }
+	for p in programs_of(collections.array_alloc_slice(&rows_b)) { d := collections.map_alloc_get_or_zero(&by, p.name); d.name = p.name; d.y = p.cpu; collections.map_alloc_set(&by, p.name, d) }
+	list := collections.array_alloc_make(context.temp_allocator, Diff, 0)
+	for _me0 in by.entries { if _me0.state != .Occupied do continue; d := _me0.value; collections.array_alloc_append(&list, d) }
+	slice.sort_by(collections.array_alloc_slice(&list), proc(p, q: Diff) -> bool { return abs(p.y - p.x) > abs(q.y - q.x) })
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%9s %9s %9s   %s\n", fmt.value("CPU s"), fmt.value("CPU s"), fmt.value("diff"), fmt.value("program")))
+	for d, i in collections.array_alloc_slice(&list) {
+		if i >= TOP_PROGRAMS { break }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%9s %9s %9s   %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(d.x))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(d.y))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(d.y - d.x))), fmt.value(d.name)))
+	}
+}

@@ -1,0 +1,71 @@
+#+build linux
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:collections"
+#import "wb:tools/tooling"
+
+// What is portable already (docs/portability.md): formula check for Linux of every package that is, then the unit tests of those that have tests, with the flags of the Windows steps (the memory
+// check; RLIMIT_STACK instead of /STACK). Needs build/wasmtime/LICENSE (wrentool fetch wasmtime), build/lexbor-linux (wrentool build lexbor) and build/native-linux (wrentool build native -Features text).
+// Packages move from "not yet" to these lists as they are ported; tests that measure time stay out.
+
+linux_table :: proc(cfg: ^Config) -> []Step {
+	t: collections.Array(Step)
+	// (js/image is out until the JS engine's wasm can be built on Linux.)
+	CHECK := []string{"base", "host", "css", "http", "xml", "adblock", "canvas2d", "license", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool", "style", "layout", "webfont", "wasm", "js", "idb", "httpcache", "images",
+		"webauthn", "desktop", "update", "remote", "testenv", "net", "fetch", "media", "page", "profile", "embed", "blocker", "remote/api", "remote/client", "tools/wpt/reftest", "tools/wpt", "tools/test_all", "tools/fuzz", "tools/endurance", "browser", "e2e", "tools/e2e",
+		"jscapi"}
+	UNITS := []string{"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest"}
+	ONE_AT_A_TIME := []string{"wasm", "remote", "remote/api", "remote/client"}   // (one channel per process, as on Windows)
+	POISONED := []string{"base", "style", "layout"}
+	js_stub := linux_prepare_stubs()
+	// what Windows compiles, type-checked here: an error only Windows sees fails here, not twenty minutes into the CI
+	if !os.path_exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", transmute([]u8)("")) }   // (package browser #loads the console launcher a Windows build makes)
+	for p in ([]string{"browser", "desktop", "e2e", "tools/e2e"}) {
+		collections.array_alloc_append(&t, Step{name = fmt.printf_alloc(context.allocator, "check (Windows): src/%s", fmt.value(p)), actions = slice_of(Command{
+			argv = join({"formula", "check", fmt.printf_alloc(context.allocator, "src/%s", fmt.value(p)), "--target", "windows"}, COMMON_COLLECTIONS),
+			pkg = fmt.printf_alloc(context.allocator, "src/%s", fmt.value(p))})})
+	}
+	lint_steps(&t)   // steps.fm: the lints of the sources
+	for p in CHECK {
+		collections.array_alloc_append(&t, Step{name = fmt.printf_alloc(context.allocator, "check: src/%s", fmt.value(p)), actions = slice_of(Command{argv = join({"formula", "check", fmt.printf_alloc(context.allocator, "src/%s", fmt.value(p)), "--target", "linux"}, COMMON_COLLECTIONS), pkg = fmt.printf_alloc(context.allocator, "src/%s", fmt.value(p))})})
+	}
+	linux_unit :: proc(t: ^collections.Array(Step), p: string, defines: []string, label: string = "unit tests", suffix: string = "_test") {
+		name, _ := strings.replace_all(context.allocator, p, "/", "_")
+		pkg := fmt.printf_alloc(context.allocator, "src/%s", fmt.value(p))
+		out := fmt.printf_alloc(context.allocator, "build/linux/%s%s", fmt.value(name), fmt.value(suffix))
+		all_defs := collections.array_alloc_make(context.allocator, string, len(defines) + 2)
+		collections.array_alloc_append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
+		collections.array_alloc_append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
+		for d in defines { collections.array_alloc_append(&all_defs, d) }
+		plan := tooling.formula_build_plan({
+			pkg         = pkg,
+			out         = out,
+			test        = true,
+			link_native = true,
+			link_lexbor = true,
+			defines     = collections.array_alloc_slice(&all_defs),
+		}, context.allocator)
+		actions := collections.array_alloc_make(context.allocator, Action, 3)
+		collections.array_alloc_append(&actions, Command{argv = plan.compile_cmd, pkg = pkg})
+		if len(plan.link_cmd) > 0 { collections.array_alloc_append(&actions, Command{argv = plan.link_cmd}) }
+		collections.array_alloc_append(&actions, Command{argv = strs(out), rule = .Says_Successful})
+		collections.array_alloc_append(t, Step{name = fmt.printf_alloc(context.allocator, "%s: %s", fmt.value(label), fmt.value(p)), actions = collections.array_alloc_slice(&actions)})
+	}
+	for p in UNITS {
+		if js_stub && (p == "page" || p == "blocker" || p == "embed") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "test skip  src/%s (needs the JS engine's wasm)\n", fmt.value(p))); continue }
+		linux_unit(&t, p, nil)
+	}
+	for p in ONE_AT_A_TIME { linux_unit(&t, p, {"ODIN_TEST_THREADS=1"}) }
+	// freed memory poisoned (src/base/poison_linux.fm: free and realloc of the whole program)
+	for p in POISONED {
+		linux_unit(&t, p, {"WREN_POISON_MEMORY=true"}, "unit tests on poisoned memory", "_poison_test")
+	}
+	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)
+	linux_unit(&t, "browser", {"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"})
+	// (the native libraries are made by hand on Linux, as the header says: no step to wait for)
+	fuzz_step(&t, cfg, {})
+	return collections.array_alloc_slice(&t)
+}

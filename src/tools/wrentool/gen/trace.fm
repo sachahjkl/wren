@@ -1,0 +1,49 @@
+#module gen
+
+// wrentool trace start | stop [-Out file.etl] | cancel: a recording of WPR (Windows Performance Recorder) with Wren's profile,
+// tools/wren.wprp (CPU samples with stacks, context switches, ready threads, the GPU's scheduler, Wren's provider: package
+// trace, on in the profile build). Recording needs an elevated prompt: this asks for nothing, it says so when WPR refuses.
+// WPR is the Windows Performance Toolkit's when it is installed (newer), else the system's. docs/performance.md, Profilers.
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "wb:tools/tooling"
+
+TRACE_PROFILE :: "tools/wren.wprp!Wren"
+TRACE_REGIONS :: "tools\\wren_regions.xml"
+TRACE_OUT :: "build/trace/wren.etl"
+WPT_FOLDER :: "Windows Kits/10/Windows Performance Toolkit"
+
+run_trace :: proc(args: []string) -> int {
+	if len(args) == 0 { _ = os.write_standard_error("wrentool trace start | stop [-Out file.etl] | cancel\n"); return EXIT_USAGE }
+	f, ok := tooling.parse_flags(args[1:], "-Out=")
+	if !ok { return EXIT_USAGE }
+	wpr := wpr_program()
+	command: []string
+	out := tooling.flag(f, "-Out", TRACE_OUT)
+	switch args[0] {
+	case "start":  command = {wpr, "-start", TRACE_PROFILE, "-filemode"}
+	case "stop":
+		_ = os.make_directory_all_err(filepath.parent(out))
+		command = {wpr, "-stop", out, "Wren"}
+	case "cancel": command = {wpr, "-cancel"}
+	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool trace: no %s (start, stop, cancel)\n", fmt.value(args[0]))); return EXIT_USAGE
+	}
+	if code := tooling.run({command = command}, COMMAND_LIMIT); code != 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s failed (exit code %d). Recording needs an elevated prompt; another recording may be running (wrentool trace cancel).\n", fmt.value(wpr), fmt.value(code)))
+		return 1
+	}
+	if args[0] == "stop" {
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s written. Open it in WPA (wpa.exe %s), then Trace > Load Symbols (_NT_SYMBOL_PATH: docs/performance.md) and\n", fmt.value(out), fmt.value(out)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Trace > Trace Properties > Regions of Interest: %s (Wren's phases as regions)\n", fmt.value(TRACE_REGIONS)))
+	}
+	return 0
+}
+
+@(private = "file")
+wpr_program :: proc() -> string {
+	programs, _ := os.lookup_env(context.temp_allocator, "ProgramFiles(x86)")
+	wpt := fmt.printf_alloc(context.temp_allocator, "%s/%s/wpr.exe", fmt.value(programs), fmt.value(WPT_FOLDER))
+	return os.path_exists(wpt) ? wpt : "wpr.exe"
+}

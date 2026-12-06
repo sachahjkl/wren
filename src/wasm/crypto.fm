@@ -1,0 +1,45 @@
+#module wasm
+
+// Hashes, MACs and random bytes from core:crypto (the same code on every system: SHA-256 uses the processor's SHA
+// instructions when it has them), and the per-user protection of the cache key from the system (crypto_<os>.odin).
+
+#import "std:crypto"
+hash :: #import "std:crypto"
+sha2 :: #import "std:crypto"
+#import "wb:base"
+#import "std:memory"
+
+Digest :: [32]u8
+
+// SHA-256 of the concatenation of `parts` (HMAC-SHA256 with `key` when given).
+@(private)
+sha256 :: proc(parts: ..[]byte, key: []byte = nil) -> (out: Digest, ok: bool) {
+	if key == nil {
+		ctx: sha2.Sha256_State
+		ctx = sha2.sha256_init()
+		for p in parts { sha2.sha256_update(&ctx, p) }
+		_digest_0 := sha2.sha256_final(&ctx); _ = memory.bytes_copy(out[:], _digest_0[:])
+	} else {
+		ctx := crypto.hmac_sha256_init(key)
+		for p in parts { crypto.hmac_sha256_update(&ctx, p) }
+		_mac := crypto.hmac_sha256_final(&ctx)
+		_ = memory.bytes_copy(out[:], _mac[:])
+	}
+	return out, true
+}
+
+@(private)
+random_fill :: proc(out: []byte) -> bool {
+	if base.test_world.on { base.test_world_random(out); return true }
+	crypto.rand_bytes(out)
+	return true
+}
+
+// Constant time: the comparison of a MAC must not tell how many leading bytes matched.
+@(private)
+digest_equal :: proc(a, b: []byte) -> bool {
+	if len(a) != len(b) { return false }
+	d: u8
+	for i in 0 ..< len(a) { d |= a[i] ~ b[i] }
+	return d == 0
+}

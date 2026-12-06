@@ -15,8 +15,8 @@ Odin: `import "wren:storage"`.
 
 | member | value | |
 |---|---:|---|
-| `Local` | 0 |  |%!(EXTRA false)
-| `Session` | 1 |  |%!(EXTRA false)
+| `Local` | 0 |  |
+| `Session` | 1 |  |
 
 ### enum `StorageEventField` : i32
 
@@ -24,10 +24,10 @@ A field of a StorageEvent.
 
 | member | value | |
 |---|---:|---|
-| `Key` | 0 |  |%!(EXTRA false)
-| `Old_Value` | 1 |  |%!(EXTRA false)
-| `New_Value` | 2 |  |%!(EXTRA false)
-| `Url` | 3 |  |%!(EXTRA false)
+| `Key` | 0 |  |
+| `Old_Value` | 1 |  |
+| `New_Value` | 2 |  |
+| `Url` | 3 |  |
 
 ## Functions
 

@@ -12,9 +12,10 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
-  # The tests of Windows on three runners side by side (test_all -Group, Step.group in src\tools\test_all\steps.odin). One runner is bound
+  # The tests of Windows on three runners side by side (test_all -Group, Step.group in src\tools\test_all\steps.fm). One runner is bound
   # by its four processors: -Jobs 3 and 4 were slower than 2 (the steps compile and test, they do not wait), so more runners are the only
   # way to more parallelism (docs/test-review.md, 3.1). Each job pays only for the setup and caches its group needs (setup/action.yml).
   build-and-test:
@@ -46,19 +47,23 @@ jobs:
         run: |
           build/wrentool changelog -Check
           if ($LASTEXITCODE) { exit 1 }
-          odin test src/tools/wrentool/changelog -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/changelog_test.exe
+          formula build --emit-obj --test --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool/changelog -o build/changelog_test.obj
+          if ($LASTEXITCODE) { exit 1 }
+          lld-link build/changelog_test.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/changelog_test.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Force -ErrorAction SilentlyContinue build/changelog_test.obj
+          ./build/changelog_test.exe
           if ($LASTEXITCODE) { exit 1 }
 
-      # The build takes under a minute here (dependencies from the caches). A build that runs for 20 minutes is a defect (a local
-      # render.Surface in window_open once kept the -o:speed -debug codegen of one module going past the job's limit): it fails. The check
-      # group builds only the check build, inside test_all.
+      # The build takes under a minute here (dependencies from the caches). A build that runs for 20 minutes is a defect.
+      # The check group builds only the check build, inside test_all.
       - name: Build (optimized, development channel)
         if: matrix.group != 'check'
         timeout-minutes: 20
         # (the runner is an administrator: elevated, the toolkit's programs install nothing, and the tests install. The
         # release workflow never sets it. The package below is a development one, made from this build.)
         env:
-          WREN_ODIN_EXTRA: -define:GT_ELEVATED_UNRESTRICTED=true
+          WREN_FORMULA_EXTRA: --define GT_ELEVATED_UNRESTRICTED=true
         run: |
           $sw = [Diagnostics.Stopwatch]::StartNew()
           build/wrentool build
@@ -90,9 +95,11 @@ jobs:
         timeout-minutes: 45
         env:
           WREN_CI_CACHE: ${{ github.event_name == 'pull_request' && '-Cache' || '' }}
-          WREN_ODIN_EXTRA: -define:GT_ELEVATED_UNRESTRICTED=true   # (the builds test_all makes: see the build step)
+          WREN_FORMULA_EXTRA: --define GT_ELEVATED_UNRESTRICTED=true   # (the builds test_all makes: see the build step)
         run: |
-          odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
+          del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Group ${{ matrix.group }} -Except "^test262" -RunTimeoutSec 2400 %WREN_CI_CACHE%
 
       - name: Save test server cache
@@ -115,7 +122,7 @@ jobs:
           path: |
             build/wpt/wpt
             build/wpt/CHECKOUT
-          key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.odin', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
+          key: suites-wpt-v2-${{ hashFiles('src/tools/wpt/orchestrate.fm', 'wpt/MANIFEST.txt', 'wpt/suites.txt') }}
 
       - name: Durations of this run
         if: always()
@@ -204,7 +211,9 @@ jobs:
         shell: cmd
         timeout-minutes: 35
         run: |
-          odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
+          del /q build\test_all.obj
           build\test_all.exe -CI -Only "AddressSanitizer" -RunTimeoutSec 1800
 
       - uses: actions/upload-artifact@v4
@@ -241,7 +250,9 @@ jobs:
         shell: cmd
         timeout-minutes: 30
         run: |
-          odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all.exe || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
+          del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Only "^test262" -RunTimeoutSec 1560
 
       - name: Save test262 suite cache
@@ -253,7 +264,7 @@ jobs:
             build/test262/run/test262-*.tar.gz
             build/test262/run/test262
             build/test262/run/quickjs-ng-*.tar.gz
-          key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.odin') }}
+          key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.fm') }}
 
       - name: Save test262 JavaScript engine image cache
         if: always() && steps.setup.outputs.js-test262-hit != 'true'
@@ -264,7 +275,7 @@ jobs:
             build/js-test262/wren_js.wasm
             build/js-test262/wren_js_raw.wasm
             build/js-test262/STAMP
-          key: js-test262-v2-${{ hashFiles('odin.version') }}-${{ steps.setup.outputs.js-test262-stamp }}
+          key: js-test262-v3-${{ steps.setup.outputs.js-test262-stamp }}
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -279,25 +290,11 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # The packages that are portable already (docs/portability.md): odin check for Linux and their unit tests, without a window. Debian 12
-  # (bookworm): its packages from deb.debian.org, not from the runner's Ubuntu mirrors (their DNS failed for hours), and its glibc 2.36:
-  # the oldest the Linux build then needs. Its clang 14 stops on the Wasmtime release ("LLVM ERROR: Invalid encoding"): clang, lld and
-  # wasm-ld 18 from LLVM's own packages for bookworm (apt.llvm.org). Before the checkout: it needs git for the submodules. (The same
-  # packages in the job below: a composite action is read from the checkout, which needs them first.)
+  # Formula check for Linux and unit tests inside the flake's devShell (`nix develop`).
   linux:
     runs-on: ubuntu-24.04
-    container: debian:bookworm
     timeout-minutes: 45
     steps:
-      - name: Debian's packages, LLVM 18
-        run: |
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl jq xz-utils zstd unzip nasm pkg-config libasound2-dev libopus-dev libfontconfig1-dev fonts-dejavu-core fonts-noto-color-emoji xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxkbcommon0 libwayland-client0 xauth procps >/dev/null
-          curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          echo "deb http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" > /etc/apt/sources.list.d/llvm.list
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends clang-18 lld-18 >/dev/null
-          for t in clang clang++ ld.lld lld wasm-ld llvm-ar; do ln -sf "/usr/bin/$t-18" "/usr/local/bin/$t"; done
-          ln -sf /usr/bin/clang-18 /usr/local/bin/cc; ln -sf /usr/bin/clang++-18 /usr/local/bin/c++   # (what cargo's build scripts call)
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -311,12 +308,18 @@ jobs:
           key: test-times-linux-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: test-times-linux-
 
-      - name: odin check and unit tests (src/tools/test_all)
+      - name: formula check and unit tests (src/tools/test_all)
         timeout-minutes: 25
         run: |
-          mkdir -p build
-          odin build src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -out:build/test_all
-          build/test_all -CI -RunTimeoutSec 1320
+          nix develop --command sh -c '
+            set -e
+            mkdir -p build
+            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
+            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o
+            cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all
+            rm -f build/test_all.o
+            ./build/test_all -CI -RunTimeoutSec 1320
+          '
 
       - name: Durations of this run
         if: always()
@@ -328,7 +331,7 @@ jobs:
 
       - name: Crash reports end to end (wrentool crash-e2e)
         timeout-minutes: 10
-        run: build/wrentool crash-e2e
+        run: nix develop --command ./build/wrentool crash-e2e
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -342,7 +345,7 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # The check build on Linux (free and realloc of the whole program poison and keep what is freed, src/base/poison_linux.odin) and the pages
+  # The check build on Linux (free and realloc of the whole program poison and keep what is freed, src/base/poison_linux.fm) and the pages
   # of this repository visited on it, no network: sharded across 4 runners so the sweep wall clock stays under ~6 minutes instead of 23 minutes.
   linux-sweep:
     name: linux-sweep (${{ matrix.shard }}/4)
@@ -351,18 +354,8 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
-    container: debian:bookworm
     timeout-minutes: 30
     steps:
-      - name: Debian's packages, LLVM 18
-        run: |
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl jq xz-utils zstd unzip nasm pkg-config libasound2-dev libopus-dev libfontconfig1-dev fonts-dejavu-core fonts-noto-color-emoji xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxkbcommon0 libwayland-client0 xauth procps >/dev/null
-          curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          echo "deb http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" > /etc/apt/sources.list.d/llvm.list
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends clang-18 lld-18 >/dev/null
-          for t in clang clang++ ld.lld lld wasm-ld llvm-ar; do ln -sf "/usr/bin/$t-18" "/usr/local/bin/$t"; done
-          ln -sf /usr/bin/clang-18 /usr/local/bin/cc; ln -sf /usr/bin/clang++-18 /usr/local/bin/c++   # (what cargo's build scripts call)
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -371,11 +364,16 @@ jobs:
 
       - name: The check build (./build.sh check)
         timeout-minutes: 20
-        run: ./build.sh check
+        run: nix develop --command ./build.sh check
 
       - name: Local pages with freed memory poisoned (wrentool sweep shard ${{ matrix.shard }}/4)
         timeout-minutes: 20
-        run: xvfb-run -a build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -Shard ${{ matrix.shard }} -Shards 4 -CloseMs 60000 -PingMs 60000
+        run: |
+          nix develop --command sh -c '
+            set -e
+            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
+            xvfb-run -a ./build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -Shard ${{ matrix.shard }} -Shards 4 -CloseMs 60000 -PingMs 60000
+          '
 
       - uses: actions/upload-artifact@v4
         if: always()

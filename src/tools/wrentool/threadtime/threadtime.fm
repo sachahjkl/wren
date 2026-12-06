@@ -1,0 +1,376 @@
+// `wrentool threadtime <spans.tsv>...`: whose work the window thread did during a load, from the files WREN_SPANS leaves
+// (base/spans.odin): time by origin and class, up to the first contentful paint, the largest, and the moment the thread settled.
+// Each instant of the thread goes to the innermost owner (a Task's, inside it a Work's); a frame's phases outside any task
+// are the browser's input and paint, and its wait is no work at all. With several files, the median of each row and its range.
+#module threadtime
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:text/strconv"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:hash"
+#import "std:memory"
+
+FLAGS :: "-Top= -Tasks"
+// What a table shows by default: the rows that weigh most.
+TOP_ROWS :: 25
+// A thread has settled when, after the load event, a window this long passes with less than this share of it busy.
+SETTLE_WINDOW_MS :: 500.0
+SETTLE_BUSY_SHARE :: 0.1
+// The percentiles of a run of several.
+MEDIAN :: 0.5
+// What a span table says of who works, as the browser writes them (base.Work_Class, the names of the wait phases).
+CLASS_BACKGROUND :: "Background"
+CLASS_ARRIVAL :: "Arrival"
+CLASS_INPUT :: "Input"
+BROWSER_ORIGIN :: "(browser)"
+SOURCES :: "/src/"   // (a label is a path of the machine that built it: the part after this)
+MARK_NAVIGATE :: "navigate"
+MARK_CONTENTFUL :: "first-contentful-paint"
+MARK_LARGEST :: "largest-contentful-paint"   // (each larger one: the last counts)
+MARK_LOAD :: "load"
+// The phases of a frame (browser/prof.odin PHASE_NAMES) that are no work: the wait for its slot, and the sleep between frames.
+PHASE_WAIT :: "wait"
+PHASE_IDLE :: "idle"
+PHASE_FRAME :: "frame"   // (one a frame: what counts them)
+// The columns of a row: start, duration, thread, kind, label, then class, page, origin, third party for what has an owner.
+COLUMNS_MIN :: 5
+COLUMNS_OWNED :: 9
+
+Owner :: struct {
+	class:       string,
+	origin:      string,   // resolved from its number (BROWSER_ORIGIN: none)
+	third_party: bool,
+}
+
+@(private = "file")
+hash_owner :: proc(o: Owner) -> u64 {
+	h := hash.fnv1a_64_string(o.class)
+	h = (h * 0x9e3779b97f4a7c15) ~ hash.fnv1a_64_string(o.origin)
+	if o.third_party { h ~= 1 }
+	return h
+}
+
+@(private = "file")
+equal_owner :: proc(a, b: Owner) -> bool {
+	return a.class == b.class && a.origin == b.origin && a.third_party == b.third_party
+}
+
+Span :: struct {
+	start, end: f64,
+	kind:       string,
+	label:      string,
+	owner:      Owner,
+}
+
+// A stretch of the thread with one owner.
+Segment :: struct {
+	start, end: f64,
+	owner:      Owner,
+	task:       string,   // who posted the task it is in
+	phase:      string,   // the frame's innermost phase, when it is the frame's own work
+}
+
+// One load, from one file.
+Load :: struct {
+	navigate, contentful, largest, load_event: f64,   // ms in the trace; -1: not seen
+	settled:  f64,                           // -1: not in the trace
+	segments: []Segment,
+	waits:    []Segment,   // the frames' waits for their slots
+	frames:   []f64,       // when each frame began
+}
+
+Key :: struct {
+	owner: Owner,
+	task:  string,
+}
+
+@(private = "file")
+hash_task_key :: proc(k: Key) -> u64 {
+	return (hash_owner(k.owner) * 0x9e3779b97f4a7c15) ~ hash.fnv1a_64_string(k.task)
+}
+
+@(private = "file")
+equal_task_key :: proc(a, b: Key) -> bool {
+	return equal_owner(a.owner, b.owner) && a.task == b.task
+}
+
+// Up to the first contentful paint, the largest and up to settled, ms.
+Sums :: struct {
+	contentful, largest, settled: f64,
+}
+
+Report :: struct {
+	busy:     Sums,
+	by_owner: collections.Map(Owner, Sums),
+	by_task:  collections.Map(Key, Sums),
+	by_phase: collections.Map(string, Sums),   // the frames' own work by phase, and their waits
+	frames:   Sums,              // frames begun
+}
+
+run :: proc(args: []string) -> int {
+	f, ok := tooling.parse_flags(args, FLAGS)
+	if !ok { return 2 }
+	if len(f.rest) == 0 { _ = os.write_standard_error("wrentool threadtime <spans.tsv>... [-Top n] [-Tasks]\n"); return 2 }
+	reports := collections.array_alloc_make(context.allocator, Report, 0)
+	loads := collections.array_alloc_make(context.allocator, Load, 0)
+	for path in f.rest {
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(path))); return 1 }
+		l := load_read(string(data))
+		if l.contentful < 0 && l.load_event < 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: no load in it\n", fmt.value(path))); continue }
+		collections.array_alloc_append(&loads, l)
+		collections.array_alloc_append(&reports, report_of(l))
+	}
+	print_report(collections.array_alloc_slice(&loads), collections.array_alloc_slice(&reports), tooling.flag_int(f, "-Top", TOP_ROWS), tooling.flag_has(f, "-Tasks"))
+	return 0
+}
+
+// The window thread's spans of a file, its marks and what its numbers mean, as stretches of one owner.
+load_read :: proc(text: string) -> Load {
+	Row :: struct {
+		start, ms: f64,
+		thread:    string,
+		cols:      []string,
+	}
+	rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
+	thread := ""
+	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+		cols := strings.split_alloc(context.temp_allocator, line, "\t")
+		if len(cols) < COLUMNS_MIN { continue }
+		start, _ := strconv.parse_f64(cols[0])
+		ms, _ := strconv.parse_f64(cols[1])
+		collections.array_alloc_append(&rows, Row{start, ms, cols[2], cols})
+		if cols[3] == "Mark" && (cols[4] == MARK_LOAD || thread == "") { thread = cols[2] }   // (the window thread says the load)
+	}
+	origins := collections.map_alloc_make(context.temp_allocator, string, string, 0)
+	for r in collections.array_alloc_slice(&rows) {
+		if r.thread == thread && r.cols[3] == "Origin" && len(r.cols) >= COLUMNS_OWNED { collections.map_alloc_set(&origins, r.cols[7], r.cols[4]) }
+	}
+	l := Load{navigate = -1, contentful = -1, largest = -1, load_event = -1, settled = -1}
+	spans := collections.array_alloc_make(context.temp_allocator, Span, 0)
+	frames := collections.array_alloc_make(context.allocator, f64, 0)
+	for r in collections.array_alloc_slice(&rows) {
+		if r.thread != thread && r.cols[3] != "Mark" { continue }
+		switch r.cols[3] {
+		case "Mark":
+			switch r.cols[4] {
+			case MARK_NAVIGATE: l.navigate, l.contentful, l.largest, l.load_event = r.start, -1, -1, -1   // (the blank page before it had its own)
+			case MARK_CONTENTFUL: if l.contentful < 0 { l.contentful = r.start }
+			case MARK_LARGEST: l.largest = r.start
+			case MARK_LOAD: if l.load_event < 0 { l.load_event = r.start }
+			}
+		case "Phase":
+			collections.array_alloc_append(&spans, Span{start = r.start, end = r.start + r.ms, kind = "Phase", label = r.cols[4]})
+			if r.cols[4] == PHASE_FRAME { collections.array_alloc_append(&frames, r.start) }
+		case "Task", "Work":
+			if len(r.cols) < COLUMNS_OWNED { continue }
+			origin, known := collections.map_alloc_get(&origins, r.cols[7])
+			at := strings.last_index_string(r.cols[4], SOURCES)
+			collections.array_alloc_append(&spans, Span{start = r.start, end = r.start + r.ms, kind = r.cols[3], label = at >= 0 ? r.cols[4][at + len(SOURCES):] : r.cols[4],
+				owner = Owner{r.cols[5], known ? origin : BROWSER_ORIGIN, r.cols[8] == "true"}})
+		}
+	}
+	l.segments, l.waits = segments_of(collections.array_alloc_slice(&spans))
+	l.frames = collections.array_alloc_slice(&frames)
+	l.settled = settled_at(l)
+	return l
+}
+
+// The spans of a thread, nested by their times, as stretches: the innermost that has an owner says whose it is.
+// A frame's own stretch (no task or script inside it) says the innermost phase it is in; a frame's wait is a stretch of no work, kept apart (`waits`).
+segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
+	slice.sort_by(spans, proc(a, b: Span) -> bool { return a.start < b.start || (a.start == b.start && a.end > b.end) })
+	Out :: struct {
+		busy, waits: collections.Array(Segment),
+	}
+	out := Out{collections.array_alloc_make(context.allocator, Segment, 0), collections.array_alloc_make(context.allocator, Segment, 0)}
+	stack := collections.array_alloc_make(context.temp_allocator, Span, 0)
+	emit :: proc(out: ^Out, stack: []Span, from, to: f64) {
+		if to <= from || len(stack) == 0 { return }
+		top := stack[len(stack) - 1]
+		if top.kind == "Phase" && top.label == PHASE_IDLE { return }
+		if top.kind == "Phase" && top.label == PHASE_WAIT { collections.array_alloc_append(&out.waits, Segment{start = from, end = to, phase = PHASE_WAIT}); return }
+		s := Segment{start = from, end = to, owner = Owner{CLASS_INPUT, BROWSER_ORIGIN, false}}
+		found := false
+		#reverse for sp in stack {
+			if sp.kind == "Task" { s.task = sp.label; if !found { s.owner = sp.owner }; break }
+			if sp.kind == "Work" && !found { s.owner, found = sp.owner, true }
+			if sp.kind == "Phase" && !found && s.phase == "" { s.phase = sp.label }
+		}
+		if found || s.task != "" { s.phase = "" }   // (a task or a script inside a frame is theirs, not the frame's)
+		collections.array_alloc_append(&out.busy, s)
+	}
+	at := 0.0
+	for sp in spans {
+		for stack.count > 0 && stack.data[stack.count - 1].end <= sp.start {
+			end := stack.data[stack.count - 1].end
+			emit(&out, collections.array_alloc_slice(&stack), at, end)
+			at = max(at, end)
+			collections.array_alloc_pop_or_zero(&stack)
+		}
+		emit(&out, collections.array_alloc_slice(&stack), at, sp.start)
+		at = max(at, sp.start)
+		collections.array_alloc_append(&stack, sp)
+	}
+	for stack.count > 0 {
+		top := stack.data[stack.count - 1]
+		emit(&out, collections.array_alloc_slice(&stack), at, top.end)
+		at = max(at, top.end)
+		collections.array_alloc_pop_or_zero(&stack)
+	}
+	return collections.array_alloc_slice(&out.busy), collections.array_alloc_slice(&out.waits)
+}
+
+// When the thread settled: the first end of work from the load event on after which a window passes nearly free. -1: the trace ends first.
+settled_at :: proc(l: Load) -> f64 {
+	if l.load_event < 0 || len(l.segments) == 0 { return -1 }
+	last := l.segments[len(l.segments) - 1].end
+	for seg, i in l.segments {
+		t := seg.end
+		if t < l.load_event { continue }
+		if t + SETTLE_WINDOW_MS > last { return -1 }
+		busy := 0.0
+		for s in l.segments[i + 1:] {
+			if s.start >= t + SETTLE_WINDOW_MS { break }
+			busy += min(s.end, t + SETTLE_WINDOW_MS) - s.start
+		}
+		if busy < SETTLE_WINDOW_MS * SETTLE_BUSY_SHARE { return t }
+	}
+	return -1
+}
+
+@(private = "file")
+sums_add :: proc(a, b: Sums) -> Sums { return {a.contentful + b.contentful, a.largest + b.largest, a.settled + b.settled} }
+
+// The time of each owner and of each task's poster inside the windows of the load.
+report_of :: proc(l: Load) -> (r: Report) {
+	r.by_owner = collections.map_alloc_make(context.allocator, Owner, Sums, 0, hash_key = hash_owner, equal_key = equal_owner)
+	r.by_task = collections.map_alloc_make(context.allocator, Key, Sums, 0, hash_key = hash_task_key, equal_key = equal_task_key)
+	from := max(l.navigate, 0)
+	r.by_phase = collections.map_alloc_make(context.allocator, string, Sums, 0)
+	settled := l.settled >= 0 ? l.settled : (len(l.segments) > 0 ? l.segments[len(l.segments) - 1].end : 0)
+	// what of [start, end] falls in each window
+	within :: proc(l: Load, from, settled, start, end: f64) -> (add: Sums) {
+		if l.contentful >= 0 { add.contentful = max(min(end, l.contentful) - max(start, from), 0) }
+		if l.largest >= 0 { add.largest = max(min(end, l.largest) - max(start, from), 0) }
+		add.settled = max(min(end, settled) - max(start, from), 0)
+		return
+	}
+	for s in l.segments {
+		add := within(l, from, settled, s.start, s.end)
+		if add.settled == 0 { continue }
+		r.busy = sums_add(r.busy, add)
+		collections.map_alloc_set(&r.by_owner, s.owner, sums_add(collections.map_alloc_get_or_zero(&r.by_owner, s.owner), add))
+		k := Key{s.owner, s.task}
+		collections.map_alloc_set(&r.by_task, k, sums_add(collections.map_alloc_get_or_zero(&r.by_task, k), add))
+		if s.phase != "" { collections.map_alloc_set(&r.by_phase, s.phase, sums_add(collections.map_alloc_get_or_zero(&r.by_phase, s.phase), add)) }
+	}
+	for s in l.waits { collections.map_alloc_set(&r.by_phase, s.phase, sums_add(collections.map_alloc_get_or_zero(&r.by_phase, s.phase), within(l, from, settled, s.start, s.end))) }
+	for at in l.frames {
+		if at < from || at >= settled { continue }
+		r.frames.settled += 1
+		if l.contentful >= 0 && at < l.contentful { r.frames.contentful += 1 }
+		if l.largest >= 0 && at < l.largest { r.frames.largest += 1 }
+	}
+	return
+}
+
+// The median and the range of `values`.
+@(private = "file")
+spread :: proc(values: []f64) -> (mid, low, high: f64) {
+	slice.sort(values)
+	return values[int(f64(len(values) - 1) * MEDIAN)], values[0], values[len(values) - 1]
+}
+
+@(private = "file")
+cell :: proc(values: []f64) -> string {
+	mid, low, high := spread(values)
+	if len(values) == 1 { return fmt.printf_alloc(context.temp_allocator, "%.0f", fmt.value(mid)) }
+	return fmt.printf_alloc(context.temp_allocator, "%.0f (%.0f-%.0f)", fmt.value(mid), fmt.value(low), fmt.value(high))
+}
+
+// A line per key, the heaviest up to settled first.
+@(private = "file")
+print_rows :: proc($K: typeid, reports: []Report, keys: collections.Map(K, bool), get: proc(r: ^Report, k: K) -> Sums, name: proc(k: K) -> string, top: int) {
+	Row :: struct {
+		key:    K,
+		weight: f64,
+	}
+	rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
+	for _me0 in keys.entries { if _me0.state != .Occupied do continue; k := _me0.key;
+		w := memory.allocator_make_slice(context.temp_allocator, f64, len(reports))
+		for &r, i in reports { w[i] = get(&r, k).settled }
+		mid, _, _ := spread(w)
+		collections.array_alloc_append(&rows, Row{k, mid})
+	}
+	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.weight > b.weight })
+	for row, n in collections.array_alloc_slice(&rows) {
+		if n >= top { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "(%d more)\n", fmt.value(rows.count - top))); break }
+		c := memory.allocator_make_slice(context.temp_allocator, f64, len(reports))
+		g := memory.allocator_make_slice(context.temp_allocator, f64, len(reports))
+		s := memory.allocator_make_slice(context.temp_allocator, f64, len(reports))
+		for &r, i in reports { v := get(&r, row.key); c[i], g[i], s[i] = v.contentful, v.largest, v.settled }
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %-18s %-20s %s\n", fmt.value(cell(c)), fmt.value(cell(g)), fmt.value(cell(s)), fmt.value(name(row.key))))
+	}
+}
+
+@(private = "file")
+owner_name :: proc(o: Owner) -> string {
+	return fmt.printf_alloc(context.temp_allocator, "%-10s %-3s %s", fmt.value(o.class), fmt.value(o.third_party ? "3rd" : ""), fmt.value(o.origin))
+}
+
+print_report :: proc(loads: []Load, reports: []Report, top: int, tasks: bool) {
+	if len(reports) == 0 { return }
+	n := len(reports)
+	fcp := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	largest := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	load := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	settled := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	unsettled := 0
+	for l, i in loads {
+		from := max(l.navigate, 0)
+		fcp[i], largest[i], load[i], settled[i] = l.contentful - from, l.largest - from, l.load_event - from, l.settled - from
+		if l.settled < 0 { settled[i] = l.segments[len(l.segments) - 1].end - from; unsettled += 1 }
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d load(s), ms from the navigation: first contentful paint %s, largest %s, load %s, settled %s%s\n", fmt.value(n), fmt.value(cell(fcp)), fmt.value(cell(largest)), fmt.value(cell(load)), fmt.value(cell(settled)), fmt.value(unsettled > 0 ? fmt.printf_alloc(context.temp_allocator, " (%d did not settle: the end of the trace)", fmt.value(unsettled)) : "")))
+	bc := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	bs := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	owners := collections.map_alloc_make(context.temp_allocator, Owner, bool, 0, hash_key = hash_owner, equal_key = equal_owner)
+	task_keys := collections.map_alloc_make(context.temp_allocator, Key, bool, 0, hash_key = hash_task_key, equal_key = equal_task_key)
+	classes := collections.map_alloc_make(context.temp_allocator, Owner, bool, 0, hash_key = hash_owner, equal_key = equal_owner)
+	for &r, i in reports {
+		bc[i], bs[i] = r.busy.contentful, r.busy.settled
+		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.map_alloc_set(&owners, o, true); collections.map_alloc_set(&classes, Owner{class = o.class, third_party = o.third_party}, true) }
+		for _me1 in r.by_task.entries { if _me1.state != .Occupied do continue; k := _me1.key; collections.map_alloc_set(&task_keys, k, true) }
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "the thread busy: %s up to the paint, %s up to settled\n", fmt.value(cell(bc)), fmt.value(cell(bs))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %-18s %-20s %s\n", fmt.value("to the paint"), fmt.value("to the largest"), fmt.value("to settled"), fmt.value("class, party, origin")))
+	print_rows(Owner, reports, classes, proc(r: ^Report, k: Owner) -> Sums {
+		s: Sums
+		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; v := _me0.value; if o.class == k.class && o.third_party == k.third_party { s = sums_add(s, v) } }
+		return s
+	}, proc(k: Owner) -> string { return fmt.printf_alloc(context.temp_allocator, "%-10s %s", fmt.value(k.class), fmt.value(k.third_party ? "third party" : "first party, or the browser")) }, top)
+	_ = os.write_standard_output("\n")
+	print_rows(Owner, reports, owners, proc(r: ^Report, k: Owner) -> Sums { return collections.map_alloc_get_or_zero(&r.by_owner, k) }, owner_name, top)
+	// the frames: how many, and their own work by phase (a task or a script they run is its owner's, above; their wait is no work)
+	fc := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	fg := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	fs := memory.allocator_make_slice(context.temp_allocator, f64, int(n))
+	phases := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	for &r, i in reports {
+		fc[i], fg[i], fs[i] = r.frames.contentful, r.frames.largest, r.frames.settled
+		for _me2 in r.by_phase.entries { if _me2.state != .Occupied do continue; p := _me2.key; collections.map_alloc_set(&phases, p, true) }
+	}
+	_ = os.write_standard_output("\n")
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %-18s %-20s %s\n", fmt.value(cell(fc)), fmt.value(cell(fg)), fmt.value(cell(fs)), fmt.value("frames begun")))
+	print_rows(string, reports, phases, proc(r: ^Report, k: string) -> Sums { return collections.map_alloc_get_or_zero(&r.by_phase, k) }, proc(k: string) -> string {
+		return k == PHASE_WAIT ? "frame: wait (no work)" : fmt.printf_alloc(context.temp_allocator, "frame: %s", fmt.value(k))
+	}, top)
+	if !tasks { return }
+	_ = os.write_standard_output("\n")
+	print_rows(Key, reports, task_keys, proc(r: ^Report, k: Key) -> Sums { return collections.map_alloc_get_or_zero(&r.by_task, k) }, proc(k: Key) -> string { return fmt.printf_alloc(context.temp_allocator, "%s  by %s", fmt.value(owner_name(k.owner)), fmt.value(k.task)) }, top)
+}

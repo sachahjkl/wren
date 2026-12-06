@@ -1,0 +1,1179 @@
+// jsengine: the JavaScript engine module (native/js) outside the browser.
+//   jsengine snapshot <raw.wasm> <out.wasm>     pre-initializes the engine and puts its polls in (src/tools/buildjs runs it)
+//   jsengine precompile <image.wasm> <out.code> [a,b | native]   its machine code, which the program ships (src/wasm/shipped.odin)
+//   jsengine run [-image m.wasm] [-raw] [-e code] [-profile out.json] [file.js ...]
+//                                               runs scripts in a fresh realm; console output on stdout, uncaught
+//                                               errors on stderr; exit code 1 when one was uncaught; -profile samples
+//                                               the engine (Firefox Profiler format)
+//   jsengine bench [-image m.wasm] [-raw] [-iterations n] <dir> [names...]
+//                                               runs the benchmarks of <dir> (Octane's base.js harness), one realm each
+//   jsengine startup [-image m.wasm] [-raw] [-n count]
+//                                               measures realm creation (instantiate + start) and its memory
+//   jsengine verify [-jit-threshold n] [-jit-step] file.js...
+//   jsengine reach file.js   (the JIT: nothing refused, the hot code compiled)
+//   jsengine cold file.js    (the JIT: nothing translated at the default thresholds)
+//   jsengine cost --pref wasm.wasmtime.fuel=true file.js   (what each of the file's cases costs in Wasm instructions, against its limit)
+//   jsengine cost --pref wasm.wasmtime.fuel=true -octane <dir> limits.txt   (the same for a run of each Octane benchmark the file names)
+//                                               runs each script interpreted and with the JIT: same output
+//                                               measures realm creation (instantiate + start) and its memory
+//   jsengine hung file.js    (what never ends is stopped, and the host gets its turns under it)
+//   jsengine polls           (the loops of the image have their polls)
+//   jsengine gc [-image m.wasm] [-jit ...]   (what the collector keeps and how often it runs, by the counts)
+// Only the engine's own imports are provided (console, errors, time zone, clock): anything of the web API traps.
+#module jsengine
+
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:text/strconv"
+#import "std:strings"
+thread :: #import "std:threads"
+time :: #import "std:temporal"
+#import "wb:js"
+#import "wb:wasm"
+#import "wb:base"
+#import "wb:tools/tooling"
+#import "std:collections"
+#import "std:memory"
+
+uncaught: int
+quiet: bool
+console_out: strings.Allocator_Builder   // what the scripts printed (bench reads its results from it)
+
+@(private)
+guest_string :: proc(f: ^wasm.Frame, p, n: wasm.Raw) -> (string, bool) {
+	ptr, ok := wasm.span(f, u64(u32(p.i32)), u64(u32(n.i32)))
+	if !ok { return "", false }
+	return string(ptr[:u32(n.i32)]), true
+}
+
+engine_console :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	text, ok := guest_string(&f, a[1], a[2])
+	if !ok { return wasm.trap_bounds(&f, "js.Engine_console", "text") }
+	strings.allocator_builder_append_string(&console_out, text)
+	strings.allocator_builder_append_byte(&console_out, '\n')
+	if !quiet {
+		level := a[0].i32
+		prefix := level == 2 ? "warn: " : level == 3 ? "error: " : ""
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s%s\n", fmt.value(prefix), fmt.value(text)))
+	}
+	return nil
+}
+
+engine_report :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	msg, _ := guest_string(&f, a[0], a[1])
+	stack, _ := guest_string(&f, a[2], a[3])
+	src, _ := guest_string(&f, a[4], a[5])
+	uncaught += 1
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "Uncaught %s\n", fmt.value(msg)))
+	if stack != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s", fmt.value(stack))) }
+	if src != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "  (%s:%d:%d)\n", fmt.value(src), fmt.value(a[6].i32), fmt.value(a[7].i32))) }
+	return nil
+}
+
+stored_bytecode: collections.Array(byte)
+
+engine_store :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	code, ok := guest_string(&f, a[0], a[1])
+	if !ok { return wasm.trap_bounds(&f, "js.Engine_storeBytecode", "code") }
+	collections.array_alloc_clear(&stored_bytecode)
+	collections.array_alloc_append_slice(&stored_bytecode, transmute([]byte)code)
+	return nil
+}
+
+engine_tz :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	r := js.timezone_offset(a[0].f64)
+	a[0] = {}
+	a[0].i32 = r
+	return nil
+}
+
+// a string result: copied to (buf, cap), the full length returned
+@(private)
+put_string :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, s: string) -> wasm.Trap {
+	f := wasm.frame(env, caller)
+	if p, ok := wasm.span(&f, u64(u32(a[0].i32)), u64(u32(a[1].i32))); ok {
+		n := min(len(s), int(u32(a[1].i32)))
+		for i in 0 ..< n { p[i] = s[i] }
+	}
+	a[0] = {}
+	a[0].i32 = i32(len(s))
+	return nil
+}
+
+engine_time_zone :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	return put_string(env, caller, a, js.timezone_name())
+}
+
+engine_locale :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	return put_string(env, caller, a, "en-US")
+}
+
+exception_message_none :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	a[0] = {}
+	return nil
+}
+
+exception_message :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	a[0] = {}
+	return nil
+}
+
+// the shell is a secure context (crypto.subtle stays)
+secure_context :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	a[0] = {}
+	a[0].i32 = 1
+	return nil
+}
+
+origin_tick: time.Tick
+
+performance_now :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	d := os.tick_since(origin_tick)
+	a[0] = {}
+	a[0].f64 = f64(d) / 1e6
+	return nil
+}
+
+jit: js.Jit_Settings
+JIT_TRACE_BYTES :: 1 << 20
+REACH_SAMPLE :: "jit: sample in "
+REACH_COMPILED :: "compiled"
+REACH_COMPILED_SHARE :: 4   // at least four interrupt checks in compiled code for one elsewhere
+jit_stats_wanted: bool
+jit_trace_wanted: bool   // -jit-trace: what the JIT refused and left, counted, at the end of a run
+
+engine_jit :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	code, ok := guest_string(&f, a[0], a[1])
+	if !ok { return wasm.trap_bounds(&f, "js.Engine_jitCompile", "module") }
+	r := js.jit_attach(f.inst, transmute([]byte)code, jit)
+	a[0] = {}
+	a[0].i32 = r
+	return nil
+}
+
+engine_jit_poll :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	index, pending, err := wasm.attach_poll(f.inst, a[0].i32)
+	r: i32 = pending ? -1 : err != "" ? 0 : i32(index)
+	if err != "" && jit_stats_wanted { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jit: attach failed:"), fmt.value(err))) }
+	a[0] = {}
+	a[0].i32 = r
+	return nil
+}
+
+engine_span :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap { return nil }
+
+engine_stack_move :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	r := wasm.stack_pointer_move(f.inst, u32(a[0].i32))
+	a[0] = {}
+	a[0].i32 = i32(r)
+	return nil
+}
+
+engine_native_stack_low :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
+	f := wasm.frame(env, caller)
+	a[0] = {}
+	a[0].i32 = wasm.native_stack_low(f.inst) ? 1 : 0
+	return nil
+}
+
+IMPORTS := [18]wasm.Import{
+	{module = "js", name = "Engine_jitPoll", fn = engine_jit_poll, params = {.I32}, results = {.I32}},
+	{module = "js", name = "Engine_jitCompile", fn = engine_jit, params = {.I32, .I32}, results = {.I32}},
+	{module = "js", name = "Engine_span", fn = engine_span, params = {.I32, .I32}},
+	{module = "js", name = "Engine_stackMove", fn = engine_stack_move, params = {.I32}, results = {.I32}},
+	{module = "js", name = "Engine_nativeStackLow", fn = engine_native_stack_low, params = {}, results = {.I32}},
+	{module = "js", name = "Engine_console", fn = engine_console, params = {.I32, .I32, .I32}},
+	{module = "js", name = "Engine_reportException", fn = engine_report, params = {.I32, .I32, .I32, .I32, .I32, .I32, .I32, .I32}},
+	{module = "js", name = "Engine_storeBytecode", fn = engine_store, params = {.I32, .I32}},
+	{module = "js", name = "Engine_timezoneOffset", fn = engine_tz, params = {.F64}, results = {.I32}},
+	{module = "js", name = "Engine_timeZone", fn = engine_time_zone, params = {.I32, .I32}, results = {.I32}},
+	{module = "js", name = "Engine_locale", fn = engine_locale, params = {.I32, .I32}, results = {.I32}},
+	{module = "web", name = "Exception_message", fn = exception_message, params = {.I32, .I32}, results = {.I32}},
+	{module = "performance", name = "Performance_now", fn = performance_now, params = {}, results = {.F64}},
+	{module = "document", name = "Window_isSecureContext", fn = secure_context, params = {}, results = {.I32}},
+	// (no Web Authentication in the shell: navigator.credentials and PublicKeyCredential are absent)
+	{module = "credentials", name = "PublicKeyCredential_enabled", fn = exception_message_none, params = {}, results = {.I32}},
+	// (no WebAssembly object in the shell: the page's own modules are the browser's)
+	{module = "webassembly", name = "WebAssembly_enabled", fn = exception_message_none, params = {}, results = {.I32}},
+	{module = "webassembly", name = "WebAssembly_canBlock", fn = exception_message_none, params = {}, results = {.I32}},
+	{module = "webassembly", name = "WebAssembly_crossOriginIsolated", fn = exception_message_none, params = {}, results = {.I32}},
+}
+
+usage :: proc() -> ! {
+	_ = os.write_standard_error("usage: jsengine snapshot <raw.wasm> <out.wasm> [-strip-names]\n")
+	_ = os.write_standard_error("       jsengine pack <image.wasm> <out.wasmz> [-fast]\n")
+	_ = os.write_standard_error("       jsengine precompile <image.wasm> <out.code> [a,b | native] [-packed <image.wasmz>]\n")
+	_ = os.write_standard_error("       jsengine run [-image m.wasm] [-raw] [-e code] [file.js ...]\n")
+	_ = os.write_standard_error("       jsengine bench [-image m.wasm] [-raw] [-iterations n] <dir> [names...]\n")
+	_ = os.write_standard_error("       jsengine startup [-image m.wasm] [-raw] [-n count]\n")
+	_ = os.write_standard_error("       jsengine mem [-image m.wasm] [-raw] [-e code] [file.js ...]\n")
+	os.exit_process(2)
+}
+
+read_file :: proc(path: string) -> []byte {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jsengine: cannot read %s\n", fmt.value(path))); os.exit_process(2) }
+	return data
+}
+
+setup :: proc() {
+	origin_tick = os.tick_now()
+	wasm.configure_from_args(os.args[1:])   // --pref wasm.wasmtime.max_stack_bytes=...
+	if !wasm.runtime_init() { _ = os.write_standard_error("jsengine: the Wasm engine could not start\n"); os.exit_process(1) }
+	if !wasm.register_wasi() { _ = os.write_standard_error("jsengine: WASI registration failed\n"); os.exit_process(1) }
+	if !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("jsengine: import registration failed\n"); os.exit_process(1) }
+	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if !quiet { os.write(fd == 1 ? os.stdout : os.stderr, text) } }
+}
+
+Realm :: struct {
+	inst: ^wasm.Instance,
+}
+
+// A realm from `image` (pre-initialized, or raw: then its initialization runs here).
+image_digest: wasm.Digest
+image_digest_of: rawptr
+
+// Off: the realm runs on the engine with epoch checks. A sampling profile needs them: a sample falls at a check, and those are at function entries too.
+// cost -octane needs them: the ticker raises a polled realm's word by the clock, and each raise adds a poll's path to the count.
+polled := true
+// Not 0: Math.random's seed in every realm. cost -octane needs it: a benchmark may draw from Math.random as it loads, before base.js replaces it (crypto.js fills its pool).
+fixed_seed: u64
+
+realm_new :: proc(image: []byte, raw: bool, call_ms: i64 = -1, kind: js.Realm_Kind = js.Realm_Kind.Window, growth: int = 0) -> (r: Realm, ok: bool) {
+	opt := wasm.options_default()
+	opt.max_call_ms = call_ms
+	opt.polled = polled
+	if image_digest_of != raw_data(image) { image_digest, _ = wasm.digest(image); image_digest_of = raw_data(image) }
+	inst, err := wasm.instance_create(image, nil, nil, opt, "jsengine", nil, &image_digest)
+	if inst == nil { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine:"), fmt.value(err))); return }
+	if raw {
+		if wasm.call_raw(inst, "_initialize") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine: _initialize:"), fmt.value(inst.last_error))); wasm.destroy(inst); return }
+		res, cr := wasm.call_i32(inst, "wj_preinit")
+		if cr != .Ok || res != 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v %v\n", fmt.value("jsengine: wj_preinit failed:"), fmt.value(res), fmt.value(inst.last_error))); wasm.destroy(inst); return }
+	}
+	seed := fixed_seed
+	if seed == 0 { wasm.random_bytes(([^]u8)(&seed)[:8]) }
+	if !js.realm_start(inst, {kind = kind, seed = seed, max_heap_bytes = 1 << 30, gc_threshold = 2 << 20, gc_growth_percent = growth, gc_min_growth = GC_TEST_LEAST_GROWTH}) {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine: wj_realm_start failed:"), fmt.value(inst.last_error)))
+		wasm.destroy(inst)
+		return
+	}
+	if jit.enabled && !js.jit_configure(inst, jit) { _ = os.write_standard_error("jsengine: the engine has no JIT\n") }
+	return Realm{inst = inst}, true
+}
+
+jit_trace_start :: proc(inst: ^wasm.Instance) {
+	on := [1]u32{1}
+	wasm.call_raw(inst, "wj_profile_set", on[:])
+	wasm.call_raw(inst, "wj_jit_trace", on[:])
+}
+
+// jsengine cold file.js: the script at the default thresholds, compiled synchronously: nothing of it may be translated. A translation costs a load
+// more than a function called a few thousand times gives back.
+cmd_cold :: proc(args: []string) {
+	c := parse_common(args)
+	jit.enabled = true
+	jit.background_threads = 0
+	setup()
+	r, ok := realm_new(read_file(c.image), c.raw)
+	if !ok { os.exit_process(1) }
+	for path in collections.array_alloc_slice(&c.rest) {
+		if js.eval_script(r.inst, read_file(path), path) != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cold: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+	}
+	st, _ := js.jit_stats(r.inst)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "cold: %d translated\n", fmt.value(int(st.compiled))))
+	if st.compiled > 0 {
+		_ = os.write_standard_error("cold: FAILED\n")
+		os.exit_process(1)
+	}
+}
+
+// How many times a case of `jsengine cost` runs: what is made once (the case's own closures) weighs nothing beside it.
+COST_ITERATIONS :: 20_000
+
+// jsengine cost file.js: the Wasm instructions an iteration of each case costs, interpreted: a count that does not move with the
+// machine. The file defines COST_CASES, [name, limit, function (n) {...n iterations...}]; a case over its limit fails. Each case runs
+// with 0 iterations, then COST_ITERATIONS: what surrounds the loop goes out by the difference.
+cmd_cost :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	if c.octane != "" { cost_octane(c); return }
+	r, ok := realm_new(read_file(c.image), c.raw)
+	if !ok { os.exit_process(1) }
+	r.inst.budget = -1
+	quiet = true
+	if c.rest.count != 1 || js.eval_script(r.inst, read_file(c.rest.data[0]), c.rest.data[0]) != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cost: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+	spend :: proc(r: Realm, source: string) -> u64 {
+		before := r.inst.fuel_used
+		if js.eval_script(r.inst, transmute([]byte)source, "cost") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cost: the case failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+		return r.inst.fuel_used - before
+	}
+	strings.allocator_builder_clear(&console_out)
+	spend(r, "console.log(COST_CASES.length)")
+	cases, _ := strconv.parse_int(strings.trim_space(strings.allocator_builder_to_string(&console_out)))
+	failed := 0
+	for i in 0 ..< cases {
+		strings.allocator_builder_clear(&console_out)
+		spend(r, fmt.printf_alloc(context.temp_allocator, "console.log(COST_CASES[%d][0] + '\\t' + COST_CASES[%d][1])", fmt.value(i), fmt.value(i)))
+		fields := strings.split_alloc(context.temp_allocator, strings.trim_space(strings.allocator_builder_to_string(&console_out)), "\t")
+		limit, _ := strconv.parse_int(fields[1])
+		spend(r, fmt.printf_alloc(context.temp_allocator, "COST_CASES[%d][2](%d)", fmt.value(i), fmt.value(COST_ITERATIONS)))   // (what a first run makes, shapes and atoms, is not the case's)
+		empty := spend(r, fmt.printf_alloc(context.temp_allocator, "COST_CASES[%d][2](0)", fmt.value(i)))
+		js.collect(r.inst)   // (what is measured is the path: where a collection falls moves with every byte of the heap)
+		full := spend(r, fmt.printf_alloc(context.temp_allocator, "COST_CASES[%d][2](%d)", fmt.value(i), fmt.value(COST_ITERATIONS)))
+		cost := int((full - empty) / COST_ITERATIONS)
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%8d %8d %s\n", fmt.value(cost), fmt.value(limit), fmt.value(fields[0])))
+		if cost > limit { failed += 1 }
+	}
+	if failed > 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cost: %d cases over their limits\n", fmt.value(failed)))
+		os.exit_process(1)
+	}
+}
+
+// What each Octane benchmark runs before it is measured: its first runs make what later runs find (shapes, atoms, functions read, caches).
+OCTANE_COST_WARM_UP :: 1
+// Any value but 0: what matters is that it is the same in every run.
+OCTANE_COST_SEED :: 49734321
+
+// What cost -octane runs before base.js: a clock that advances by one millisecond at each read, from a fixed time. A benchmark that reads the clock
+// takes the same path in every run (pdfjs cuts its work into time slices).
+OCTANE_COST_CLOCK :: `
+(function () {
+  var Real = Date, now = 1e12;
+  function tick() { return now += 1; }
+  function Clock() {
+    if (!new.target) return new Real(tick()).toString();
+    return arguments.length === 0 ? new Real(tick()) : Reflect.construct(Real, arguments);
+  }
+  Clock.now = tick;
+  Clock.UTC = Real.UTC;
+  Clock.parse = Real.parse;
+  Clock.prototype = Real.prototype;
+  globalThis.Date = Clock;
+})();
+`
+
+// What cost -octane runs after the benchmark's files: its Benchmark objects, set up once, then n runs of each. Never RunSuites: it measures time.
+OCTANE_COST_HARNESS :: `
+var __cost = [];
+BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { __cost.push(b); }); });
+BenchmarkSuite.ResetRNG();
+__cost.forEach(function (b) { b.Setup(); });
+function __cost_run(n) { for (var i = 0; i < n; i++) for (var j = 0; j < __cost.length; j++) __cost[j].run(); }
+`
+
+// jsengine cost -octane <dir> <limits>: the Wasm instructions of one run of each Octane benchmark the limits file names, interpreted (src/md/features/js-cost.md).
+// A line of the file is "<benchmark> <runs> <limit>"; "#" starts a comment. Each benchmark has a realm of its own: its runs after the warm-up, less the same call with
+// none, divided by their number: what surrounds the runs goes out. Fails when one is over its limit, or throws.
+cost_octane :: proc(c: Common) {
+	if c.rest.count != 1 { usage() }
+	image := read_file(c.image)
+	quiet = true
+	polled = false
+	fixed_seed = OCTANE_COST_SEED
+	spend :: proc(r: Realm, name, source: string) -> (fuel: u64, ok: bool) {
+		before, errors := r.inst.fuel_used, uncaught
+		if js.eval_script(r.inst, transmute([]byte)source, "cost") != .Ok || uncaught != errors { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cost: %s failed: %s\n", fmt.value(name), fmt.value(r.inst.last_error))); return }
+		return r.inst.fuel_used - before, true
+	}
+	failed, measured := 0, 0
+	started := os.tick_now()
+	for line in strings.split_lines_alloc(context.temp_allocator, string(read_file(c.rest.data[0]))) {
+		text := line
+		if k := strings.index_byte(text, '#'); k >= 0 { text = text[:k] }
+		text = strings.trim_space(text)
+		if text == "" { continue }
+		fields := strings.fields_alloc(context.temp_allocator, text)
+		runs, limit: int
+		runs_ok, limit_ok: bool
+		if len(fields) == 3 {
+			runs, runs_ok = strconv.parse_int(fields[1])
+			limit, limit_ok = strconv.parse_int(fields[2])
+		}
+		if !runs_ok || !limit_ok || runs <= 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cost: %s: \"%s\" is not \"<benchmark> <runs> <limit>\"\n", fmt.value(c.rest.data[0]), fmt.value(text))); os.exit_process(2) }
+		name := fields[0]
+		t0 := os.tick_now()
+		r, ok := octane_realm(image, c.raw, c.octane, name, OCTANE_COST_CLOCK)
+		if r.inst == nil { os.exit_process(1) }
+		cost: int
+		measure: for _ in 0 ..< 1 {
+			if !ok { break measure }
+			_ = spend(r, name, OCTANE_COST_HARNESS) or_break
+			_ = spend(r, name, fmt.printf_alloc(context.temp_allocator, "__cost_run(%d)", fmt.value(OCTANE_COST_WARM_UP))) or_break
+			js.collect(r.inst)   // (what is measured is the path: where a collection falls moves with every byte of the heap)
+			empty := spend(r, name, "__cost_run(0)") or_break
+			full := spend(r, name, fmt.printf_alloc(context.temp_allocator, "__cost_run(%d)", fmt.value(runs))) or_break
+			_ = spend(r, name, "__cost.forEach(function (b) { b.TearDown(); })") or_break
+			cost = int((full - empty) / u64(runs))
+		}
+		wasm.destroy(r.inst)
+		ms := time.duration_milliseconds(os.tick_since(t0))
+		if cost == 0 { failed += 1; continue }
+		measured += 1
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%12d %12d %-14s (%d runs, %.0f ms)\n", fmt.value(cost), fmt.value(limit), fmt.value(name), fmt.value(runs), fmt.value(ms)))
+		if cost > limit { failed += 1 }
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "cost: %d Octane benchmarks in %.1f s\n", fmt.value(measured), fmt.value(time.duration_seconds(os.tick_since(started)))))
+	if failed > 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cost: %d Octane benchmarks over their limits or failed\n", fmt.value(failed)))
+		os.exit_process(1)
+	}
+}
+
+// jsengine lazy: a script of this many functions, one of them with this many inside it.
+LAZY_FUNCTIONS :: 1000
+LAZY_NESTED :: 10
+LAZY_SHOWN :: 60 // what a failure says of its script
+
+// jsengine lazy: what the engine reads of a script is what runs of it, by the counts: a function's head with its parent's body, its
+// body at its first run, once. With a collection between a script's end and its functions' first runs: they outlive the
+// top-level function that held the stream.
+cmd_lazy :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	r, ok := realm_new(read_file(c.image), c.raw)
+	if !ok { os.exit_process(1) }
+	failed := false
+	step :: proc(r: Realm, failed: ^bool, source: string, heads, bodies: i64) {
+		h0, b0 := js.function_counts(r.inst)
+		if js.eval_script(r.inst, transmute([]byte)source, "lazy") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v %v\n", fmt.value("lazy: the script failed:"), fmt.value(source[:min(len(source), LAZY_SHOWN)]), fmt.value(r.inst.last_error))); os.exit_process(1) }
+		h1, b1 := js.function_counts(r.inst)
+		if h1 - h0 != heads || b1 - b0 != bodies {
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "lazy: %d heads and %d bodies read, %d and %d expected: %s\n", fmt.value(h1 - h0), fmt.value(b1 - b0), fmt.value(heads), fmt.value(bodies), fmt.value(source[:min(len(source), LAZY_SHOWN)])))
+			failed^ = true
+		}
+	}
+	b := strings.allocator_builder_make(context.allocator)
+	for i in 0 ..< LAZY_FUNCTIONS { fmt.printf_builder(&b, "function f%d(a) { return a + %d; }\n", fmt.value(i), fmt.value(i)) }
+	strings.allocator_builder_append_string(&b, "function outer() {\n")
+	for i in 0 ..< LAZY_NESTED { fmt.printf_builder(&b, "function in%d() { return %d; }\n", fmt.value(i), fmt.value(i)) }
+	strings.allocator_builder_append_string(&b, "return in3(); }\nvar got = f3(1);")
+	// (each step is a script: its own top-level function, a head and a body)
+	step(r, &failed, strings.allocator_builder_to_string(&b), 1 + LAZY_FUNCTIONS + 1, 1 + 1)
+	step(r, &failed, "if (got !== 4 || f3(2) !== 5) throw 0", 1, 1)
+	js.collect(r.inst)
+	step(r, &failed, "if (f4(2) !== 6) throw 0", 1, 1 + 1)
+	step(r, &failed, "if (outer() !== 3) throw 0", 1 + LAZY_NESTED, 1 + 1 + 1)
+	step(r, &failed, "if (outer() !== 3) throw 0", 1, 1)
+	step(r, &failed, "if (f5.toString() !== 'function f5(a) { return a + 5; }') throw 0", 1, 1 + 1)
+	step(r, &failed, "if (f5(0) !== 5) throw 0", 1, 1)
+	step(r, &failed, "if (f6.length !== 1 || f6.name !== 'f6') throw 0", 1, 1)
+	if failed { os.exit_process(1) }
+	_ = os.write_standard_output("lazy: ok\n")
+}
+
+// jsengine hung: a call is given this long; the hook runs at this tick; a case that keeps the thread this long has gone past its polls.
+HUNG_CALL_MS :: 150
+HUNG_TICK_MS :: 1
+HUNG_LIMIT :: 60 * time.Second
+
+// jsengine hung file.js: every case of the file (HUNG_CASES, [name, source]) keeps the thread for good. The host's hook must run under it
+// and its deadline end it, in the interpreter and in compiled code; a loop without a poll hangs this tool, and the watchdog says which.
+cmd_hung :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	if c.rest.count != 1 { usage() }
+	image := read_file(c.image)
+	source := read_file(c.rest.data[0])
+	@(static) current: string
+	@(static) started: time.Tick
+	Watch :: proc() {
+		for {
+			thread.sleep_milliseconds(i64(time.Second) / 1_000_000)
+			if os.tick_since(started) > HUNG_LIMIT {
+				_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "hung: FAILED: nothing stopped \"%s\": a loop that does not poll\n", fmt.value(current)))
+				os.exit_process(1)
+			}
+		}
+	}
+	started = os.tick_now()
+	_ = thread.create_and_start(Watch)
+	names: collections.Array(string)
+	; {
+		r, ok := realm_new(image, c.raw)
+		if !ok { os.exit_process(1) }
+		quiet = true
+		if js.eval_script(r.inst, source, c.rest.data[0]) != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("hung: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+		strings.allocator_builder_clear(&console_out)
+		if js.eval_script(r.inst, transmute([]byte)string("console.log(HUNG_CASES.map(c => c[0]).join('\\n'))"), "hung") != .Ok { _ = os.write_standard_error("hung: no HUNG_CASES\n"); os.exit_process(1) }
+		for name in strings.split_lines_alloc(context.temp_allocator, strings.trim_space(strings.allocator_builder_to_string(&console_out))) { collections.array_alloc_append(&names, strings.clone_or_empty(context.allocator, name)) }
+		wasm.destroy(r.inst)
+	}
+	failed := 0
+	ran := memory.allocator_new(context.allocator, int)
+	defer memory.allocator_free_ptr(context.allocator, ran)
+	for name, i in collections.array_alloc_slice(&names) {
+		for compiled in ([]bool{false, true}) {
+			current = name
+			started = os.tick_now()
+			jit.enabled = compiled
+			if compiled { jit.call_threshold, jit.loop_threshold, jit.background_threads = 1, 1, 0 }
+			r, ok := realm_new(image, c.raw, HUNG_CALL_MS)
+			if !ok { os.exit_process(1) }
+			if js.eval_script(r.inst, source, c.rest.data[0]) != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("hung: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+			ran^ = 0
+			wasm.set_preempt_hook(proc(user: rawptr) { (^int)(user)^ += 1 }, ran, tick_ms = HUNG_TICK_MS)
+			res := js.eval_script(r.inst, transmute([]byte)fmt.printf_alloc(context.temp_allocator, "eval(HUNG_CASES[%d][1])", fmt.value(i)), "hung")
+			wasm.set_preempt_hook(nil, nil)
+			spent := time.duration_milliseconds(os.tick_since(started))
+			good := res != .Ok && strings.contains(r.inst.last_error, "wasm.max_call_ms") && ran^ > 0
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s %4d turns %6.0f ms  %s%s\n", fmt.value(good ? "ok    " : "FAILED"), fmt.value(ran^), fmt.value(spent), fmt.value(name), fmt.value(compiled ? " (compiled)" : "")))
+			if !good {
+				_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "hung: %s: %d, %d turns of the hook: %s\n", fmt.value(name), fmt.value(int(res)), fmt.value(ran^), fmt.value(r.inst.last_error)))
+				failed += 1
+			}
+			wasm.destroy(r.inst)
+		}
+	}
+	if failed > 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "hung: %d cases failed\n", fmt.value(failed)))
+		os.exit_process(1)
+	}
+}
+
+@(private = "file")
+named_sibling_path :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
+	ext := filepath.extension(path)
+	stem := strings.trim_suffix(path, ext)
+	return fmt.printf_alloc(allocator, "%s_named%s", fmt.value(stem), fmt.value(ext))
+}
+
+@(private = "file")
+audit_polls_image :: proc(image: []byte, label: string) -> bool {
+	stats, without, err := wasm.poll_audit(image)
+	if err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(label), fmt.value(err))); return false }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d functions, %d loops, %d with a poll\n", fmt.value(stats.functions), fmt.value(stats.loops), fmt.value(stats.polled)))
+	bad := 0
+	for _me in without.entries { if _me.state != .Occupied do continue; name := _me.key; loops := _me.value
+		exempt := slice.contains(POLL_EXEMPT, name)
+		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%6d without one in %s\n", fmt.value(loops), fmt.value(name)))
+		if !exempt { bad += 1 }
+	}
+	if bad > 0 || stats.polled == 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: FAILED: loops without a poll, and no reason for it\n", fmt.value(label)))
+		return false
+	}
+	return true
+}
+
+// jsengine polls: every loop of the image has its poll but those of POLL_EXEMPT, and they are there (a name that changed).
+// When the shipped image has its "name" section stripped, verifies byte-for-byte that sibling <stem>_named.wasm strips to it, then audits the named copy.
+cmd_polls :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	image := read_file(c.image)
+	audit_img := image
+	if !wasm.has_name_section(image) {
+		named_path := named_sibling_path(c.image)
+		if !os.path_exists(named_path) {
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "polls: %s has no name section and %s is missing\n", fmt.value(c.image), fmt.value(named_path)))
+			os.exit_process(1)
+		}
+		named := read_file(named_path)
+		stripped, _, serr := wasm.strip_name_section(named)
+		if serr != "" || !slice.equal(stripped, image) {
+			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "polls: %s does not match %s after stripping the name section\n", fmt.value(named_path), fmt.value(c.image)))
+			os.exit_process(1)
+		}
+		audit_img = named
+	}
+	if !audit_polls_image(audit_img, "polls") { os.exit_process(1) }
+}
+
+// The lines of the JIT in the profile of the page's functions: "count<TAB>count<TAB>jit: ...".
+jit_trace_lines :: proc(inst: ^wasm.Instance) -> []string {
+	r, res := wasm.call_i32(inst, "wj_alloc", i32(JIT_TRACE_BYTES))
+	if res != .Ok || r == 0 { return nil }
+	argv := [2]u32{u32(r), JIT_TRACE_BYTES}
+	if wasm.call_raw(inst, "wj_profile_dump", argv[:], 1) != .Ok { return nil }
+	text := string(wasm.guest_bytes(inst, u64(u32(r)), u64(argv[0])))
+	lines := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+		if strings.contains(line, "\tjit: ") { collections.array_alloc_append(&lines, strings.clone_or_empty(context.temp_allocator, line)) }
+	}
+	return collections.array_alloc_slice(&lines)
+}
+
+jit_trace_print :: proc(inst: ^wasm.Instance) {
+	for line in jit_trace_lines(inst) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(line))) }
+}
+
+// jsengine reach file.js: the script with the JIT, as a page runs it (at the thresholds given, compiled synchronously so that
+// the result does not depend on a compile thread): nothing refused, and most of the interpreter's interrupt checks in
+// compiled code (at its budget exits) rather than in code it left to the interpreter.
+cmd_reach :: proc(args: []string) {
+	c := parse_common(args)
+	jit.enabled = true
+	jit.background_threads = 0
+	setup()
+	image := read_file(c.image)
+	r, ok := realm_new(image, c.raw)
+	if !ok { os.exit_process(1) }
+	jit_trace_start(r.inst)
+	for path in collections.array_alloc_slice(&c.rest) {
+		st := js.eval_script(r.inst, read_file(path), path)
+		if st != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("reach: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+		js.run_jobs(r.inst)
+	}
+	st, _ := js.jit_stats(r.inst)
+	compiled, other := 0, 0
+	for line in jit_trace_lines(r.inst) {
+		k := strings.index_string(line, REACH_SAMPLE)
+		if k < 0 { continue }
+		n, _ := strconv.parse_int(line[:strings.index_byte(line, '\t')])
+		if strings.has_prefix(line[k + len(REACH_SAMPLE):], REACH_COMPILED) { compiled += n } else { other += n; _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(line))) }
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "reach: %d translated, %d refused, %d checks in compiled code, %d elsewhere\n", fmt.value(int(st.compiled)), fmt.value(int(st.refused)), fmt.value(compiled), fmt.value(other)))
+	if st.refused > 0 || compiled == 0 || other * REACH_COMPILED_SHARE > compiled {
+		_ = os.write_standard_error("reach: FAILED\n")
+		os.exit_process(1)
+	}
+}
+
+print_jit_stats :: proc(inst: ^wasm.Instance) {
+	if !jit_stats_wanted { return }
+	st, ok := js.jit_stats(inst)
+	if !ok { return }
+	a := wasm.attach_stats()
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jit: %d compiled, %d failed, %d refused; modules %d KiB for %d KiB of bytecode; Cranelift %.1f ms, link %.1f ms\n", fmt.value(int(st.compiled)), fmt.value(int(st.failed)), fmt.value(int(st.refused)), fmt.value(int(st.module_bytes) / 1024), fmt.value(int(st.bytecode_bytes) / 1024), fmt.value(f64(a.compile_ns) / 1e6), fmt.value(f64(a.link_ns) / 1e6)))
+	cs := wasm.cache_stats()
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm cache: %d compiled, %d from memory, %d from disk\n", fmt.value(cs.compiles), fmt.value(cs.memory_hits), fmt.value(cs.disk_hits)))
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jit: %d entries (%d at a loop): %d returns, %d exceptions, %d deopts; %d steps\n", fmt.value(int(st.entries)), fmt.value(int(st.osr_entries)), fmt.value(int(st.exits_return)), fmt.value(int(st.exits_exception)), fmt.value(int(st.exits_deopt)), fmt.value(int(st.steps))))
+	if !wasm.has_export(inst, "wj_jit_step_count") { return }
+	Op_Count :: struct { op: int, n: u32 }
+	ops := collections.array_alloc_make(context.temp_allocator, Op_Count, 0)
+	for op in 0 ..< 256 {
+		n, res := wasm.call_i32(inst, "wj_jit_step_count", i32(op))
+		if res == .Ok && n != 0 { collections.array_alloc_append(&ops, Op_Count{op, u32(n)}) }
+	}
+	slice.sort_by(collections.array_alloc_slice(&ops), proc(a, b: Op_Count) -> bool { return a.n > b.n })
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for o, i in collections.array_alloc_slice(&ops) {
+		if i >= 16 { break }
+		fmt.printf_builder(&b, " %d:%d", fmt.value(o.op), fmt.value(o.n))
+	}
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jit: steps by opcode:%s\n", fmt.value(strings.allocator_builder_to_string(&b))))
+}
+
+// jsengine gc: objects kept past the first growths of the list of cells, then garbage of a known volume.
+GC_TEST_KEPT :: 20_000
+GC_TEST_TIGHT_PERCENT :: 120      // two growths of a realm, and the least it grows by
+GC_TEST_LOOSE_PERCENT :: 600
+GC_TEST_LEAST_GROWTH :: 64 << 10
+GC_TEST_MIN_HEADROOM :: 4 << 20  // jsrt GC_DEFAULT_MIN_GROWTH
+GC_TEST_GROWTH :: 1.5            // jsrt GC_DEFAULT_GROWTH_PERCENT: what the heap grows by, of what a collection left
+GC_TEST_GARBAGE :: 1_000_000
+GC_TEST_SAMPLE :: 10_000
+GC_TEST_CELLS_SLACK :: 64     // what else a script leaves in the heap: its function, its strings
+GC_TEST_MARGIN_PERCENT :: 25  // of the collections expected: the headroom is the heap after each one, which the moment of the safe point moves a little
+
+// jsengine gc: what the collector keeps and how often it runs, by the counts. An object made in a loop (by the code itself under -jit) is
+// one cell, listed: the cells after a collection are those kept, exactly, each still readable, and they stay so through garbage;
+// the garbage costs a collection each time the heap has grown by half as much again as what the last one left.
+cmd_gc :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	r, ok := realm_new(read_file(c.image), c.raw)
+	if !ok { os.exit_process(1) }
+	run :: proc(r: Realm, source: string) {
+		if js.eval_script(r.inst, transmute([]byte)source, "gc") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("gc: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+	}
+	failed := false
+	run(r, "var kept = []; function keep(n) { for (var i = 0; i < n; i++) kept.push({i: i}); }; function waste(n) { var o; for (var i = 0; i < n; i++) o = {i: i}; return o; }; function check(n) { var sum = 0; for (var i = 0; i < n; i++) sum += kept[i].i; if (sum !== n * (n - 1) / 2) throw 0; }; keep(1); waste(1); check(1); kept.length = 0")
+	js.collect(r.inst)
+	_, cells0, _ := js.collection_counts(r.inst)
+	run(r, fmt.printf_alloc(context.temp_allocator, "keep(%d)", fmt.value(GC_TEST_KEPT)))
+	js.collect(r.inst)
+	_, cells1, _ := js.collection_counts(r.inst)
+	if cells1 - cells0 < GC_TEST_KEPT || cells1 - cells0 > GC_TEST_KEPT + GC_TEST_CELLS_SLACK {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "gc: %d cells after %d objects kept\n", fmt.value(cells1 - cells0), fmt.value(GC_TEST_KEPT)))
+		failed = true
+	}
+	run(r, fmt.printf_alloc(context.temp_allocator, "check(%d)", fmt.value(GC_TEST_KEPT)))
+	js.collect(r.inst)
+	heap1 := js.heap_bytes(r.inst)
+	run(r, fmt.printf_alloc(context.temp_allocator, "waste(%d)", fmt.value(GC_TEST_SAMPLE)))   // (less than a collection's worth: what an object costs here)
+	bytes_each := (js.heap_bytes(r.inst) - heap1) / GC_TEST_SAMPLE
+	js.collect(r.inst)
+	n0, _, steps0 := js.collection_counts(r.inst)
+	run(r, fmt.printf_alloc(context.temp_allocator, "waste(%d)", fmt.value(GC_TEST_GARBAGE)))
+	n1, _, steps1 := js.collection_counts(r.inst)
+	js.collect(r.inst)
+	_, cells2, _ := js.collection_counts(r.inst)
+	expected := GC_TEST_GARBAGE * bytes_each / max(heap1 * GC_TEST_GROWTH, GC_TEST_MIN_HEADROOM)
+	got := f64(n1 - n0)
+	if abs(got - expected) > expected * GC_TEST_MARGIN_PERCENT / 100 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "gc: %.0f collections for %d objects of %.0f bytes on a heap of %.0f, about %.0f expected\n", fmt.value(got), fmt.value(GC_TEST_GARBAGE), fmt.value(bytes_each), fmt.value(heap1), fmt.value(expected)))
+		failed = true
+	}
+	// (past jsrt's GC_SWEEP_LAZY_CELLS the sweeps go by steps, the mutator between them; compiled code polls so seldom that a step finishes one)
+	if !jit.enabled && steps1 - steps0 <= n1 - n0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "gc: %d steps for %d sweeps\n", fmt.value(steps1 - steps0), fmt.value(n1 - n0)))
+		failed = true
+	}
+	if cells2 - cells1 > GC_TEST_CELLS_SLACK || cells1 - cells2 > GC_TEST_CELLS_SLACK {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "gc: %d cells after the garbage, %d before\n", fmt.value(cells2), fmt.value(cells1)))
+		failed = true
+	}
+	// the growth a realm is started with is what paces its collections (javascript.gc_heap_growth_percent)
+	paced :: proc(c: Common, growth: int) -> int {
+		r, ok := realm_new(read_file(c.image), c.raw, growth = growth)
+		if !ok { os.exit_process(1) }
+		source := fmt.printf_alloc(context.temp_allocator, "(function () { var kept = []; for (var i = 0; i < %d; i++) kept.push({i: i}); var o; for (var i = 0; i < %d; i++) o = {i: i}; return kept.length; })()", fmt.value(GC_TEST_KEPT), fmt.value(GC_TEST_GARBAGE))
+		if js.eval_script(r.inst, transmute([]byte)source, "gc") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("gc: the script failed:"), fmt.value(r.inst.last_error))); os.exit_process(1) }
+		n, _, _ := js.collection_counts(r.inst)
+		return int(n)
+	}
+	tight, loose := paced(c, GC_TEST_TIGHT_PERCENT), paced(c, GC_TEST_LOOSE_PERCENT)
+	if tight <= loose {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "gc: %d collections at %d %%, %d at %d %%\n", fmt.value(tight), fmt.value(GC_TEST_TIGHT_PERCENT), fmt.value(loose), fmt.value(GC_TEST_LOOSE_PERCENT)))
+		failed = true
+	}
+	run(r, fmt.printf_alloc(context.temp_allocator, "check(%d)", fmt.value(GC_TEST_KEPT)))
+	if failed { os.exit_process(1) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "gc: %d kept, %.0f collections\n", fmt.value(GC_TEST_KEPT), fmt.value(got)))
+}
+
+main :: proc() {
+	if len(os.args) < 2 { usage() }
+	switch os.args[1] {
+	case "gc": cmd_gc(os.args[2:])
+	case "snapshot": cmd_snapshot(os.args[2:])
+	case "pack": cmd_pack(os.args[2:])
+	case "precompile": cmd_precompile(os.args[2:])
+	case "run": cmd_run(os.args[2:])
+	case "bench": cmd_bench(os.args[2:])
+	case "startup": cmd_startup(os.args[2:])
+	case "mem": cmd_mem(os.args[2:])
+	case "verify": cmd_verify(os.args[2:])
+	case "reach": cmd_reach(os.args[2:])
+	case "cold": cmd_cold(os.args[2:])
+	case "cost": cmd_cost(os.args[2:])
+	case "lazy": cmd_lazy(os.args[2:])
+	case "hung": cmd_hung(os.args[2:])
+	case "polls": cmd_polls(os.args[2:])
+	case: usage()
+	}
+}
+
+cmd_snapshot :: proc(args: []string) {
+	if len(args) < 2 || len(args) > 3 { usage() }
+	strip_names := len(args) == 3 && args[2] == "-strip-names"
+	if len(args) == 3 && !strip_names { usage() }
+	raw := read_file(args[0])
+	// (an import of "env" is a foreign declaration that named no module: the browser provides none, so it is a trap at
+	// its first call. An optimised build may fold one away, a -o:minimal one keeps it: env.floor stopped every page's
+	// scripts at performance.measure in quick builds)
+	if info, aerr := wasm.analyze_image(raw); aerr != "" {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(aerr))); os.exit_process(1)
+	} else if len(info.env_imports) > 0 {
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jsengine snapshot: the engine imports %d symbols from \"env\", which the browser does not provide: give the foreign declaration its import module, or write it in Formula\n", fmt.value(len(info.env_imports))))
+		os.exit_process(1)
+	}
+	setup()
+	quiet = true
+	t0 := os.tick_now()
+	out, stats, err := wasm.preinitialize(raw, {"_initialize", "wj_preinit"})
+	if err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(err))); os.exit_process(1) }
+	// the JIT grows the engine's table (wasm.attach_function)
+	out, err = wasm.unbound_tables(out)
+	if err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(err))); os.exit_process(1) }
+	// the polls, in place of the epoch's checks (src/wasm/poll.odin)
+	probe, perr := wasm.instance_create(out, nil, nil, wasm.options_default(), "snapshot")
+	if probe == nil { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(perr))); os.exit_process(1) }
+	word, res := wasm.call_i32(probe, "wj_poll_address")
+	if res != .Ok { _ = os.write_standard_error("jsengine snapshot: no wj_poll_address\n"); os.exit_process(1) }
+	wasm.destroy(probe)
+	polled, polls, ierr := wasm.poll_instrument(out, u32(word), POLL_EXEMPT)
+	if ierr != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(ierr))); os.exit_process(1) }
+	if !audit_polls_image(polled, "jsengine snapshot") { os.exit_process(1) }
+	written := polled
+	named_path := named_sibling_path(args[1])
+	if strip_names {
+		if werr := os.write_entire_file(named_path, polled); !werr { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot: cannot write"), fmt.value(named_path))); os.exit_process(1) }
+		stripped, _, serr := wasm.strip_name_section(polled)
+		if serr != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot:"), fmt.value(serr))); os.exit_process(1) }
+		written = stripped
+	} else {
+		_ = os.remove(named_path)
+	}
+	if werr := os.write_entire_file(args[1], written); !werr { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine snapshot: cannot write"), fmt.value(args[1]))); os.exit_process(1) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "snapshot: memory %d KiB, %d segments (%d KiB of data), %d globals, %d functions, %d loops, %d with a poll, %.1f ms -> %s (%d KiB)\n", fmt.value(stats.memory_bytes / 1024), fmt.value(stats.segments), fmt.value(stats.data_bytes / 1024), fmt.value(stats.globals), fmt.value(polls.functions), fmt.value(polls.loops), fmt.value(polls.polled), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(args[1]), fmt.value(len(written) / 1024)))
+}
+
+// jsengine pack <image.wasm> <out.wasmz> [-fast]: compresses the fallback Wasm image into WRENWZ01 (src/wasm/shipped.odin).
+cmd_pack :: proc(args: []string) {
+	if len(args) < 2 || len(args) > 3 { usage() }
+	fast := len(args) == 3 && args[2] == "-fast"
+	if len(args) == 3 && !fast { usage() }
+	t0 := os.tick_now()
+	raw := read_file(args[0])
+	packed, err := wasm.pack_image(raw, fast = fast)
+	if err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine pack:"), fmt.value(err))); os.exit_process(1) }
+	if werr := os.write_entire_file(args[1], packed); !werr { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine pack: cannot write"), fmt.value(args[1]))); os.exit_process(1) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "pack: %.1f ms -> %s (%d KiB from %d KiB)\n", fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(args[1]), fmt.value(len(packed) / 1024), fmt.value(len(raw) / 1024)))
+}
+
+// jsengine precompile <image.wasm> <out.code> [a,b | native] [-packed <image.wasmz>]: the image's machine code, as the program ships it (src/wasm/shipped.odin), or for
+// other CPU features than the baseline it has, for a measure: those named, or this machine's.
+cmd_precompile :: proc(args: []string) {
+	if len(args) < 2 { usage() }
+	setup()
+	t0 := os.tick_now()
+	features: []string
+	native := false
+	packed_digest: wasm.Digest
+	for i := 2; i < len(args); i += 1 {
+		switch args[i] {
+		case "-packed":
+			if i + 1 >= len(args) { usage() }
+			i += 1
+			packed_digest, _ = wasm.digest(read_file(args[i]))
+		case "--pref":
+			if i + 1 >= len(args) { usage() }
+			i += 1
+		case "native":
+			native = true
+		case:
+			features = strings.split_alloc(context.allocator, args[i], ",")
+		}
+	}
+	blob, err := wasm.shipped_make(read_file(args[0]), true, features, native, packed_digest)
+	if err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine precompile:"), fmt.value(err))); os.exit_process(1) }
+	if werr := os.write_entire_file(args[1], blob); !werr { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine precompile: cannot write"), fmt.value(args[1]))); os.exit_process(1) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "precompile: %.1f ms -> %s (%d KiB)\n", fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(args[1]), fmt.value(len(blob) / 1024)))
+}
+
+// The functions of the image whose loops have no poll. hot_loop, hot_run and interp_run are the interpreter's dispatch: what runs
+// forever there passes a back edge, which reaches poll_host by its count (a call in hot_loop costs every instruction its registers).
+// interp_call, frame_push and hot_return make a call of a script: they look at the word at their entry, their loops go over a frame.
+// Nothing else belongs here: a loop's poll is what stops a native (src/wasm/poll.odin).
+POLL_EXEMPT :: []string{"jsrt::[interp_hot.odin]::hot_loop", "jsrt::[interp_hot.odin]::hot_run", "jsrt::[interp_hot.odin]::hot_return", "jsrt::interp_run", "jsrt::interp_call", "jsrt::frame_push"}
+
+Common :: struct {
+	image: string,
+	raw:   bool,
+	rest:  collections.Array(string),
+	evals: collections.Array(string),
+	iterations: int,
+	count: int,
+	profile: string,   // run: write a sampling profile of the engine there
+	octane: string,    // cost: Octane's folder; the file named is then its limits
+}
+
+parse_common :: proc(args: []string) -> (c: Common) {
+	jit = js.jit_settings_default()
+	jit.enabled = false   // -jit turns it on (measurements compare both)
+	c.iterations = 1
+	c.count = 20
+	exe_dir := filepath.parent(os.args[0])
+	c.image = strings.join(context.allocator, []string{exe_dir, "js", "wren_js.wasm"}, "/") or_else ""
+	for i := 0; i < len(args); i += 1 {
+		a := args[i]
+		switch a {
+		case "-image": i += 1; c.image = args[i]
+		case "-code": i += 1; wasm.shipped_set(read_file(args[i]))
+		case "-raw": c.raw = true
+		case "-e": i += 1; collections.array_alloc_append(&c.evals, args[i])
+		case "-iterations": i += 1; c.iterations = max(1, tooling.parse_digits(args[i]))
+		case "-n": i += 1; c.count = max(1, tooling.parse_digits(args[i]))
+		case "-q": quiet = true
+		case "-profile": i += 1; c.profile = args[i]; polled = false
+		case "-octane": i += 1; c.octane = args[i]
+		case "-jit": jit.enabled = true
+		case "-jit-threshold": i += 1; jit.call_threshold = max(1, tooling.parse_digits(args[i]))
+		case "-jit-step": jit.step_only = true
+		case "-jit-sync": jit.background_threads = 0
+		case "-jit-loop": i += 1; jit.loop_threshold = max(1, tooling.parse_digits(args[i]))
+		case "-jit-off": i += 1; jit.off_paths = tooling.parse_digits(args[i])
+		case "-jit-stats": jit_stats_wanted = true
+		case "-jit-trace": jit_trace_wanted = true
+		case "--pref": i += 1
+		case: collections.array_alloc_append(&c.rest, a)
+		}
+	}
+	if c.raw && strings.has_suffix(c.image, "wren_js.wasm") { c.image = strings.join(context.allocator, []string{filepath.parent(c.image), "wren_js_raw.wasm"}, "/") or_else "" }
+	return
+}
+
+// jsengine verify [-jit-threshold n] [-jit-step] file.js...: each script runs interpreted, then with the JIT on (every
+// function compiled at its first call unless -jit-threshold says otherwise); what they print and the errors they leave
+// uncaught must be the same. Exit status 1 on any difference.
+// What fails a verify even when both runs say it: the script's own word, or a trap (the realm is gone).
+VERIFY_FAILED :: "FAILED"
+VERIFY_TRAP :: "TRAP "
+
+cmd_verify :: proc(args: []string) {
+	c := parse_common(args)
+	if !jit.enabled { jit.enabled = true; jit.call_threshold = 1 }
+	setup()
+	quiet = true
+	image := read_file(c.image)
+	run_once :: proc(image: []byte, src: []byte, path: string, with_jit: bool) -> (out: string, errors: int) {
+		saved := jit.enabled
+		jit.enabled = with_jit
+		defer jit.enabled = saved
+		before := uncaught
+		r, ok := realm_new(image, false)
+		if !ok { _ = os.write_standard_error("jsengine verify: the realm did not start\n"); os.exit_process(1) }
+		strings.allocator_builder_clear(&console_out)
+		st := js.eval_script(r.inst, src, path)
+		js.run_jobs(r.inst)
+		if st == .Trapped { strings.allocator_builder_append_string(&console_out, fmt.printf_alloc(context.temp_allocator, "TRAP %s\n", fmt.value(r.inst.last_error))) }
+		out = strings.clone_or_empty(context.temp_allocator, strings.allocator_builder_to_string(&console_out))
+		print_jit_stats(r.inst)
+		wasm.destroy(r.inst)
+		return out, uncaught - before
+	}
+	failed := 0
+	for path in collections.array_alloc_slice(&c.rest) {
+		src := read_file(path)
+		a, ea := run_once(image, src, path, false)
+		b, eb := run_once(image, src, path, true)
+		said := a == b && strings.contains(a, VERIFY_FAILED) || strings.contains(a, VERIFY_TRAP)
+		if a == b && ea == eb && !said {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "same   %s (%d lines)\n", fmt.value(path), fmt.value(strings.count(a, "\n"))))
+			continue
+		}
+		failed += 1
+		if said { for line in strings.split_lines_alloc(context.temp_allocator, a) { if strings.contains(line, VERIFY_FAILED) || strings.contains(line, VERIFY_TRAP) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(path), fmt.value(line))) } } }
+		la := strings.split_lines_alloc(context.temp_allocator, a)
+		lb := strings.split_lines_alloc(context.temp_allocator, b)
+		for i in 0 ..< max(len(la), len(lb)) {
+			x := i < len(la) ? la[i] : "<end>"
+			y := i < len(lb) ? lb[i] : "<end>"
+			if x != y { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "DIFFER %s line %d:\n  interpreted: %s\n  compiled:    %s\n", fmt.value(path), fmt.value(i + 1), fmt.value(x), fmt.value(y))); break }
+		}
+		if ea != eb { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "DIFFER %s: %d uncaught interpreted, %d compiled\n", fmt.value(path), fmt.value(ea), fmt.value(eb))) }
+	}
+	os.exit_process(failed > 0 ? 1 : 0)
+}
+
+cmd_run :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	image := read_file(c.image)
+	r, ok := realm_new(image, c.raw)
+	if !ok { os.exit_process(1) }
+	if c.profile != "" && !wasm.profile_start(r.inst, image) { _ = os.write_standard_error("jsengine: the profiler did not start\n"); os.exit_process(1) }
+	if jit_trace_wanted { jit_trace_start(r.inst) }
+	for code in collections.array_alloc_slice(&c.evals) {
+		js.eval_script(r.inst, transmute([]byte)code, "<command line>")
+		js.run_jobs(r.inst)
+	}
+	for path in collections.array_alloc_slice(&c.rest) {
+		src := read_file(path)
+		st := js.eval_script(r.inst, src, path)
+		if st == .Trapped { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine:"), fmt.value(r.inst.last_error))); uncaught += 1 }
+		js.run_jobs(r.inst)
+	}
+	if c.profile != "" {
+		if err := wasm.profile_finish(r.inst, c.profile); err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine: profile:"), fmt.value(err))) }
+	}
+	print_jit_stats(r.inst)
+	if jit_trace_wanted { jit_trace_print(r.inst) }
+	wasm.destroy(r.inst)
+	os.exit_process(uncaught > 0 ? 1 : 0)
+}
+
+// Octane's harness reports through print(): "<Name>: <score>" lines, and errors as "<Name>: <message>".
+BENCH_RUNNER :: `
+var __results = [];
+function print(s) { console.log(s); }
+BenchmarkSuite.RunSuites({
+  NotifyResult: function(name, result) { console.log("RESULT " + name + " " + result); },
+  NotifyError: function(name, error) { console.log("ERROR " + name + " " + error); },
+  NotifyScore: function(score) { console.log("SCORE " + score); }
+});
+`
+
+// The benchmarks measure the engine, not the web API: they run in a worker realm (no document: gbemu's audio probes
+// fall back as in a JavaScript shell) without `performance` (base.js falls back to Date; an attribute the bindings may
+// not implement yet throws) and without setTimeout (the harness then runs the suites synchronously).
+BENCH_PRELUDE :: `delete globalThis.performance; delete globalThis.setTimeout;`
+
+// What bench runs when no benchmark is named: the first of Octane's order, those that take seconds rather than minutes.
+BENCH_DEFAULT_COUNT :: 7
+
+// A worker realm with the prelude (BENCH_PRELUDE, then `prelude`), Octane's base.js (from `dir`) and the files of one of its benchmarks: what bench and cost -octane run in. False when a file fails.
+octane_realm :: proc(image: []byte, raw: bool, dir, name: string, prelude: string = "") -> (r: Realm, ok: bool) {
+	b, found := tooling.octane_benchmark(name)
+	if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jsengine: no Octane benchmark %s\n", fmt.value(name))); return }
+	r = realm_new(image, raw, kind = .Worker) or_return
+	r.inst.budget = -1   // (with wasm.wasmtime.fuel, a file of several MB runs past any budget a page has)
+	files := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append(&files, tooling.OCTANE_HARNESS)
+	collections.array_alloc_append_slice(&files, b.files)
+	for script in ([]string{BENCH_PRELUDE, prelude}) {
+		if js.eval_script(r.inst, transmute([]byte)script, "prelude.js") != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine: the prelude failed:"), fmt.value(r.inst.last_error))); return r, false }
+	}
+	for f in collections.array_alloc_slice(&files) {
+		if js.eval_script(r.inst, read_file(strings.join(context.temp_allocator, []string{dir, f}, "/") or_else ""), f) != .Ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jsengine: %s failed: %s\n", fmt.value(f), fmt.value(r.inst.last_error))); return r, false }
+	}
+	return r, true
+}
+
+cmd_bench :: proc(args: []string) {
+	c := parse_common(args)
+	if c.rest.count < 1 { usage() }
+	dir := c.rest.data[0]
+	names := collections.array_alloc_slice(&c.rest)[1:]
+	if len(names) == 0 {
+		defaults := collections.array_alloc_make(context.temp_allocator, string, 0)
+		for b in tooling.OCTANE_SUITE[:BENCH_DEFAULT_COUNT] { collections.array_alloc_append(&defaults, b.name) }
+		names = collections.array_alloc_slice(&defaults)
+	}
+	setup()
+	quiet = true
+	image := read_file(c.image)
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %10s %12s\n", fmt.value("benchmark"), fmt.value("score"), fmt.value("time (ms)")))
+	for name in names {
+		scores := collections.array_alloc_make(context.temp_allocator, f64, 0)
+		times := collections.array_alloc_make(context.temp_allocator, f64, 0)
+		for _ in 0 ..< c.iterations {
+			strings.allocator_builder_clear(&console_out)
+			r, ok := octane_realm(image, c.raw, dir, name)
+			if r.inst == nil { os.exit_process(1) }
+			if !ok {
+				// (a benchmark whose files fail shows "error", as one that fails while it runs)
+				collections.array_alloc_append(&scores, -1)
+				collections.array_alloc_append(&times, 0)
+				wasm.destroy(r.inst)
+				continue
+			}
+			t0 := os.tick_now()
+			st := js.eval_script(r.inst, transmute([]byte)string(BENCH_RUNNER), "runner.js")
+			js.run_jobs(r.inst)
+			ms := time.duration_milliseconds(os.tick_since(t0))
+			if st == .Trapped { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(name), fmt.value(r.inst.last_error))) }
+			out := strings.allocator_builder_to_string(&console_out)
+			score: f64 = -1
+			for line in strings.split_lines_alloc(context.temp_allocator, out) {
+				if strings.has_prefix(line, "SCORE ") { score = parse_float(line[6:]) }
+				if strings.has_prefix(line, "ERROR ") { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(line))) }
+			}
+			collections.array_alloc_append(&scores, score)
+			collections.array_alloc_append(&times, ms)
+			print_jit_stats(r.inst)
+			wasm.destroy(r.inst)
+		}
+		slice.sort(collections.array_alloc_slice(&scores))
+		slice.sort(collections.array_alloc_slice(&times))
+		score := scores.data[scores.count / 2]
+		if score < 0 {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %10s %12s\n", fmt.value(name), fmt.value("error"), fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(int(times.data[times.count / 2]))))))
+		} else {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-14s %10s %12s\n", fmt.value(name), fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(int(score)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(int(times.data[times.count / 2]))))))
+		}
+	}
+}
+
+parse_float :: proc(s: string) -> f64 {
+	v: f64
+	frac: f64 = 0
+	scale: f64 = 1
+	for ch in strings.trim_space(s) {
+		switch {
+		case ch >= '0' && ch <= '9':
+			if frac > 0 { scale /= 10; v += f64(ch - '0') * scale } else { v = v * 10 + f64(ch - '0') }
+		case ch == '.': frac = 1
+		case: return v
+		}
+	}
+	return v
+}
+
+// jsengine mem [-image m.wasm] [-e code] [file.js ...]: runs the scripts in a fresh realm and reports what the module's
+// linear memory costs (it only grows: the peak), the JS heap and, for the Odin engine, its census by kind of cell.
+cmd_mem :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	image := read_file(c.image)
+	r, ok := realm_new(image, c.raw)
+	if !ok { os.exit_process(1) }
+	m0 := wasm.memory_bytes(r.inst)
+	h0 := js.heap_bytes(r.inst)
+	t0 := os.tick_now()
+	for code in collections.array_alloc_slice(&c.evals) {
+		js.eval_script(r.inst, transmute([]byte)code, "<command line>")
+		js.run_jobs(r.inst)
+	}
+	for path in collections.array_alloc_slice(&c.rest) {
+		src := read_file(path)
+		st := js.eval_script(r.inst, src, path)
+		if st == .Trapped { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jsengine:"), fmt.value(r.inst.last_error))); uncaught += 1 }
+		js.run_jobs(r.inst)
+	}
+	ms := time.duration_milliseconds(os.tick_since(t0))
+	m1 := wasm.memory_bytes(r.inst)
+	h1 := js.heap_bytes(r.inst)
+	js.collect(r.inst)
+	m2 := wasm.memory_bytes(r.inst)
+	h2 := js.heap_bytes(r.inst)
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "MEM fresh realm: linear memory %d KiB, JS heap %d KiB\n", fmt.value(m0 / 1024), fmt.value(int(h0) / 1024)))
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "MEM after scripts (%.1f ms): linear memory %d KiB (+%d KiB), JS heap %d KiB\n", fmt.value(ms), fmt.value(m1 / 1024), fmt.value((m1 - m0) / 1024), fmt.value(int(h1) / 1024)))
+	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "MEM after a collection: linear memory %d KiB, JS heap %d KiB\n", fmt.value(m2 / 1024), fmt.value(int(h2) / 1024)))
+	js.print_profile(r.inst, "jsengine mem")
+	wasm.destroy(r.inst)
+	os.exit_process(uncaught > 0 ? 1 : 0)
+}
+
+cmd_startup :: proc(args: []string) {
+	c := parse_common(args)
+	setup()
+	quiet = true
+	image := read_file(c.image)
+	// the first one compiles (or reads the disk cache): not counted
+	first_t0 := os.tick_now()
+	r0, ok0 := realm_new(image, c.raw)
+	if !ok0 { os.exit_process(1) }
+	first := time.duration_milliseconds(os.tick_since(first_t0))
+	realms := collections.array_alloc_make(context.temp_allocator, Realm, 0)
+	collections.array_alloc_append(&realms, r0)
+	times := collections.array_alloc_make(context.temp_allocator, f64, 0)
+	inst_times := collections.array_alloc_make(context.temp_allocator, f64, 0)
+	before := int(base.process_memory().private)
+	for _ in 0 ..< c.count {
+		t0 := os.tick_now()
+		// the instantiation alone, for comparison
+		opt := wasm.options_default()
+		opt.polled = true
+		probe, _ := wasm.instance_create(image, nil, nil, opt, "probe")
+		collections.array_alloc_append(&inst_times, time.duration_milliseconds(os.tick_since(t0)))
+		wasm.destroy(probe)
+		t0 = os.tick_now()
+		r, ok := realm_new(image, c.raw)
+		if !ok { os.exit_process(1) }
+		collections.array_alloc_append(&times, time.duration_milliseconds(os.tick_since(t0)))
+		js.eval_script(r.inst, transmute([]byte)string("var x = [1,2,3].map(v => v * 2); x.length"), "probe.js")
+		collections.array_alloc_append(&realms, r)
+	}
+	after := int(base.process_memory().private)
+	heap := js.heap_bytes(r0.inst)
+	slice.sort(collections.array_alloc_slice(&times))
+	slice.sort(collections.array_alloc_slice(&inst_times))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "image: %s (%d KiB)%s\n", fmt.value(c.image), fmt.value(len(image) / 1024), fmt.value(c.raw ? " (raw: initialization runs per realm)" : "")))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "instantiation alone: median %.3f ms\n", fmt.value(inst_times.data[inst_times.count / 2])))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "first realm (compile or disk cache): %.2f ms\n", fmt.value(first)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "realm creation: median %.3f ms, min %.3f ms, max %.3f ms over %d\n", fmt.value(times.data[times.count / 2]), fmt.value(times.data[0]), fmt.value(times.data[times.count - 1]), fmt.value(times.count)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "private memory per realm: %.0f KiB; JS heap of a fresh realm: %.0f KiB\n", fmt.value(f64(after - before) / f64(c.count) / 1024), fmt.value(heap / 1024)))
+	for r in collections.array_alloc_slice(&realms) { wasm.destroy(r.inst) }
+}

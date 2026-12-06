@@ -26,24 +26,24 @@ ValidityState: every flag that is set (none = valid).
 
 | member | bit | |
 |---|---:|---|
-| `Value_Missing` | 0 |  |%!(EXTRA false)
-| `Type_Mismatch` | 1 |  |%!(EXTRA false)
-| `Pattern_Mismatch` | 2 |  |%!(EXTRA false)
-| `Too_Long` | 3 |  |%!(EXTRA false)
-| `Too_Short` | 4 |  |%!(EXTRA false)
-| `Range_Underflow` | 5 |  |%!(EXTRA false)
-| `Range_Overflow` | 6 |  |%!(EXTRA false)
-| `Step_Mismatch` | 7 |  |%!(EXTRA false)
-| `Bad_Input` | 8 |  |%!(EXTRA false)
-| `Custom_Error` | 9 |  |%!(EXTRA false)
+| `Value_Missing` | 0 |  |
+| `Type_Mismatch` | 1 |  |
+| `Pattern_Mismatch` | 2 |  |
+| `Too_Long` | 3 |  |
+| `Too_Short` | 4 |  |
+| `Range_Underflow` | 5 |  |
+| `Range_Overflow` | 6 |  |
+| `Step_Mismatch` | 7 |  |
+| `Bad_Input` | 8 |  |
+| `Custom_Error` | 9 |  |
 
 ### enum `SelectionDirection` : i32
 
 | member | value | |
 |---|---:|---|
-| `None` | 0 |  |%!(EXTRA false)
-| `Forward` | 1 |  |%!(EXTRA false)
-| `Backward` | 2 |  |%!(EXTRA false)
+| `None` | 0 |  |
+| `Forward` | 1 |  |
+| `Backward` | 2 |  |
 
 ### enum `SelectionMode` : i32
 
@@ -51,10 +51,10 @@ setRangeText's selectMode.
 
 | member | value | |
 |---|---:|---|
-| `Preserve` | 0 |  |%!(EXTRA false)
-| `Select` | 1 |  |%!(EXTRA false)
-| `Start` | 2 |  |%!(EXTRA false)
-| `End` | 3 |  |%!(EXTRA false)
+| `Preserve` | 0 |  |
+| `Select` | 1 |  |
+| `Start` | 2 |  |
+| `End` | 3 |  |
 
 ### enum `FormEnctype` : i32
 
@@ -62,9 +62,9 @@ How a FormData body is encoded.
 
 | member | value | |
 |---|---:|---|
-| `Multipart` | 0 |  |%!(EXTRA false)
-| `Urlencoded` | 1 |  |%!(EXTRA false)
-| `Text_Plain` | 2 |  |%!(EXTRA false)
+| `Multipart` | 0 |  |
+| `Urlencoded` | 1 |  |
+| `Text_Plain` | 2 |  |
 
 ## Functions
 

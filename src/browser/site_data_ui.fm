@@ -1,0 +1,268 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:slice"
+#import "std:strings"
+#import "wb:base"
+#import "wb:cookies"
+#import "wb:httpcache"
+i18n :: #import "trame:i18n"
+#import "wb:page"
+#import "wb:url"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+// What the browser keeps for each site, and how it goes: about:sites lists the sites (a host: every origin, port and
+// partition of it) with what each holds by type (localStorage, sessionStorage, IndexedDB, cookies, HTTP cache), their sizes,
+// and removes one type or everything for one site or for all of them. "Clear site data" in the page-info box does the same
+// for the page's host (`clear_site`). The storage is the page package's (storage_sites.odin); the cookies and the HTTP cache
+// are the profile's.
+
+SITES_URL :: "about:sites"
+
+is_sites_address :: proc(a: string) -> bool { return a == SITES_URL || strings.has_prefix(a, SITES_URL + "?") }
+
+@(private = "file")
+registrable_or_host :: proc(host: string) -> string {
+	if d, ok := url.registrable_domain(host); ok { return d }
+	return host
+}
+
+Clear_Kind :: enum u8 { Local, Session, Indexed_Db, Cookies, Cache }
+Clear_Kinds :: bit_set[Clear_Kind]
+CLEAR_ALL :: Clear_Kinds{.Local, .Session, .Indexed_Db, .Cookies, .Cache}
+
+// Removes what `kinds` names for every storage key, cookie and cache entry of `host` ("*": all of them). Returns a
+// description for the status bar.
+clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
+	storage_kinds: page.Site_Kinds
+	if .Local in kinds { storage_kinds += {.Local} }
+	if .Session in kinds { storage_kinds += {.Session} }
+	if .Indexed_Db in kinds { storage_kinds += {.Indexed_Db} }
+	if storage_kinds != {} {
+		for s in page.storage_sites(&app.storage) {
+			// (a site's partitions of other sites' data, stored while it was the top level, go with it)
+			if host == "*" || page.storage_key_host(s.key) == host || page.storage_key_top_host(s.key) == registrable_or_host(host) {
+				page.storage_clear_site(&app.storage, s.key, storage_kinds)
+			}
+		}
+	}
+	cookie_count, entries := 0, 0
+	if .Cookies in kinds {
+		if host == "*" {
+			cookie_count = cookies.count(&app.profile.jar)
+			cookies.clear_all(&app.profile.jar)
+		} else {
+			cookie_count = cookies.delete_for_host(&app.profile.jar, host)
+			cookie_count += cookies.delete_partitions_of(&app.profile.jar, registrable_or_host(host))
+		}
+	}
+	if .Cache in kinds && app.profile.cache != nil {
+		if host == "*" {
+			entries = httpcache.summary(app.profile.cache).entries
+			httpcache.clear_all(app.profile.cache)
+		} else {
+			entries = httpcache.delete_for_host(app.profile.cache, host)
+		}
+	}
+	if .Cache in kinds && host == "*" { art_clear_cache() }   // newtab_art.odin: the cached paintings are temporary like the HTTP cache
+	request_frames(app, 2)
+	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	if .Local in kinds { collections.array_alloc_append(&names, i18n.tr("local storage")) }
+	if .Session in kinds { collections.array_alloc_append(&names, i18n.tr("session storage")) }
+	if .Indexed_Db in kinds { collections.array_alloc_append(&names, i18n.tr("IndexedDB")) }
+	if .Cookies in kinds { collections.array_alloc_append(&names, fmt.printf_alloc(context.temp_allocator, i18n.tr("%d cookie(s)"), fmt.value(cookie_count))) }
+	if .Cache in kinds { collections.array_alloc_append(&names, fmt.printf_alloc(context.temp_allocator, i18n.tr("%d cached response(s)"), fmt.value(entries))) }
+	return fmt.printf_alloc(context.temp_allocator, i18n.tr("cleared for %s: %s"), fmt.value(host), fmt.value((strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ", ") or_else "")))
+}
+
+@(private = "file")
+SITES_STYLE :: `
+  html { background-color: #0d1017; }
+  body { margin: 0; color: #c9d1e3; font-family: system-ui; font-size: 14px; }
+  .main { max-width: 1100px; box-sizing: border-box; margin: 0 auto; padding: 28px 20px; }
+  h1 { font-size: 26px; margin: 0 0 6px; color: #f1f4fb; }
+  .intro { color: #8993ad; margin: 0 0 20px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .stat { padding: 6px 12px; background-color: #131825; border: 1px solid #232b40; border-radius: 8px; min-width: 100px; }
+  .stat b { display: block; font-size: 16px; color: #f1f4fb; }
+  .stat span { color: #8993ad; font-size: 12px; }
+  form { display: flex; gap: 8px; margin: 0 0 14px; }
+  input[type=search] { flex: 1; padding: 6px 10px; background-color: #131825; color: #c9d1e3; border: 1px solid #2c3550; border-radius: 6px; }
+  button, .clear { padding: 6px 14px; border-radius: 6px; border: 1px solid #2f5ea8; background-color: #10213f; color: #9cc0f2; text-decoration: none; }
+  .clear { border-color: #a83a2f; background-color: #3f1410; color: #f2a59c; }
+  button:hover { background-color: #17305a; }
+  .clear:hover { background-color: #561c16; }
+  td .clear { display: inline-block; padding: 0 10px; line-height: 22px; font-size: 13px; vertical-align: middle; }
+  td .clear:hover { text-decoration: none; }
+  input[type=search]:hover { border-color: #3f4b6e; }
+  tr:hover td { background-color: #121826; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: #8993ad; font-weight: normal; border-bottom: 1px solid #232b40; padding: 4px 6px; }
+  td { border-bottom: 1px solid #1a2133; padding: 4px 6px; vertical-align: top; white-space: nowrap; }
+  td.site { color: #f1f4fb; white-space: normal; word-break: break-all; }
+  td.num { text-align: right; }
+  td a, th a { color: #ffb84d; text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  td .none { color: #4b5570; }
+  td .rm { color: #f2a59c; font-size: 12px; margin-left: 6px; }
+  .note { color: #8993ad; margin: 14px 0 0; }
+  code { color: #c9d1e3; background-color: #1b2132; padding: 0 3px; border-radius: 3px; }
+`
+
+@(private = "file")
+Site_Row :: struct {
+	host:                   string,
+	local, session, idb:    i64,
+	local_keys, session_keys: int,
+	cookies:                int,
+	cache:                  i64,
+}
+
+@(private = "file")
+sd_size :: proc(n: i64) -> string {
+	switch {
+	case n >= 1 << 30: return fmt.printf_alloc(context.temp_allocator, "%.1f GiB", fmt.value(f64(n) / f64(1 << 30)))
+	case n >= 1 << 20: return fmt.printf_alloc(context.temp_allocator, "%.1f MiB", fmt.value(f64(n) / f64(1 << 20)))
+	case n >= 1 << 10: return fmt.printf_alloc(context.temp_allocator, "%.1f KiB", fmt.value(f64(n) / f64(1 << 10)))
+	}
+	return fmt.printf_alloc(context.temp_allocator, "%d B", fmt.value(n))
+}
+
+@(private = "file")
+sd_param :: proc(query, name: string) -> string {
+	sp := url.params_make(context.temp_allocator)
+	url.params_parse(&sp, query)
+	v, _ := url.params_get(sp, name)
+	return v
+}
+
+// What a host keeps as it is in the address of its clear link.
+@(private = "file")
+SD_KEEP :: url.UNRESERVED + "*"
+
+@(private = "file")
+sd_cell :: proc(sb: ^strings.Allocator_Builder, bytes: i64, detail: string, host, type: string) {
+	if bytes <= 0 && detail == "" {
+		strings.allocator_builder_append_string(sb, "<td class=\"num\"><span class=\"none\">-</span></td>")
+		return
+	}
+	fmt.printf_builder(sb, "<td class=\"num\">%s%s<a class=\"rm\" href=\"%s?clear=%s&amp;type=%s\" title=\"%s\">&times;</a></td>", fmt.value(bytes > 0 ? sd_size(bytes) : ""), fmt.value(detail != "" ? fmt.printf_alloc(context.temp_allocator, " <span class=\"none\">%s</span>", fmt.value(escape_html(detail))) : ""), fmt.value(SITES_URL), fmt.value(url.percent_encoded(host, SD_KEEP)), fmt.value(type), fmt.value(escape_html(i18n.tr("Clear"))))
+}
+
+// The rows: one per host, from the storage, the cookies and the HTTP cache.
+@(private = "file")
+sites_rows :: proc(app: ^App) -> []Site_Row {
+	rows := collections.map_alloc_make(context.temp_allocator, string, ^Site_Row, 0)
+	row :: proc(rows: ^collections.Map(string, ^Site_Row), host: string) -> ^Site_Row {
+		if r, ok := collections.map_alloc_get(rows, host); ok { return r }
+		r := memory.allocator_new(context.temp_allocator, Site_Row)
+		r.host = strings.clone_or_empty(context.temp_allocator, host)
+		collections.map_alloc_set(rows, r.host, r)
+		return r
+	}
+	for s in page.storage_sites(&app.storage) {
+		r := row(&rows, page.storage_key_host(s.key))
+		r.local += s.local_bytes
+		r.local_keys += max(s.local_keys, 0)
+		r.session += s.session_bytes
+		r.session_keys += s.session_keys
+		r.idb += s.idb_bytes
+	}
+	for c in cookies.all(&app.profile.jar) {
+		h := strings.trim_prefix(c.domain, ".")
+		if h == "" { continue }
+		_ = row(&rows, h)
+	}
+	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; r.cookies = cookies.count_for_host(&app.profile.jar, r.host) }
+	if c := app.profile.cache; c != nil {
+		by_host := httpcache.bytes_by_host(c)
+		for _me in by_host.entries { if _me.state != .Occupied do continue; row(&rows, _me.key).cache += _me.value }
+	}
+	list := collections.array_alloc_make(context.temp_allocator, Site_Row, rows.count)
+	for _me1 in rows.entries { if _me1.state != .Occupied do continue; r := _me1.value;
+		if r.local == 0 && r.session == 0 && r.idb == 0 && r.cookies == 0 && r.cache == 0 && r.session_keys == 0 { continue }
+		collections.array_alloc_append(&list, r^)
+	}
+	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Site_Row) -> bool { return a.host < b.host })
+	return collections.array_alloc_slice(&list)
+}
+
+sites_page_html :: proc(app: ^App, filter, notice: string) -> string {
+	sb := strings.allocator_builder_make(context.temp_allocator)
+	fmt.printf_builder(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>%s</title>\n<style>", fmt.value(escape_html(i18n.tr("Site data"))))
+	strings.allocator_builder_append_string(&sb, SITES_STYLE)
+	fmt.printf_builder(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>%s</h1>\n", fmt.value(escape_html(i18n.tr("Site data"))))
+	fmt.printf_builder(&sb, "<p class=\"intro\">%s %s</p>\n", fmt.value(escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it."))), fmt.value(notice != "" ? fmt.printf_alloc(context.temp_allocator, "<b>%s</b>", fmt.value(escape_html(notice))) : ""))
+	rows := sites_rows(app)
+	local, session, idb, cache: i64
+	n_cookies := 0
+	for r in rows { local += r.local; session += r.session; idb += r.idb; cache += r.cache; n_cookies += r.cookies }
+	stat :: proc(sb: ^strings.Allocator_Builder, value, label: string) {
+		fmt.printf_builder(sb, "<div class=\"stat\"><b>%s</b><span>%s</span></div>", fmt.value(escape_html(value)), fmt.value(escape_html(label)))
+	}
+	strings.allocator_builder_append_string(&sb, "<div class=\"stats\">")
+	stat(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(len(rows))), i18n.tr("sites"))
+	stat(&sb, sd_size(local), i18n.tr("local storage"))
+	stat(&sb, sd_size(session), i18n.tr("session storage"))
+	stat(&sb, sd_size(idb), i18n.tr("IndexedDB"))
+	stat(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(n_cookies)), i18n.tr("cookies"))
+	stat(&sb, sd_size(cache), i18n.tr("HTTP cache"))
+	strings.allocator_builder_append_string(&sb, "</div>\n")
+	fmt.printf_builder(&sb, "<form action=\"%s\" method=\"get\"><input type=\"search\" name=\"q\" value=\"%s\" placeholder=\"%s\"><button type=\"submit\">%s</button><a class=\"clear\" href=\"%s?clear=*&amp;type=all\">%s</a></form>\n", fmt.value(SITES_URL), fmt.value(escape_html(filter)), fmt.value(escape_html(i18n.tr("Filter by site"))), fmt.value(escape_html(i18n.tr("Filter"))), fmt.value(SITES_URL), fmt.value(escape_html(i18n.tr("Clear everything"))))
+	fmt.printf_builder(&sb, "<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th></th></tr>\n", fmt.value(escape_html(i18n.tr("Site"))), fmt.value(escape_html(i18n.tr("Local storage"))), fmt.value(escape_html(i18n.tr("Session storage"))), fmt.value(escape_html(i18n.tr("IndexedDB"))), fmt.value(escape_html(i18n.tr("Cookies"))), fmt.value(escape_html(i18n.tr("HTTP cache"))))
+	needle := strings.to_lower_alloc(context.temp_allocator, filter)
+	shown := 0
+	for r in rows {
+		if needle != "" && !strings.contains(r.host, needle) { continue }
+		shown += 1
+		fmt.printf_builder(&sb, "<tr><td class=\"site\">%s</td>", fmt.value(escape_html(r.host)))
+		sd_cell(&sb, r.local, r.local_keys > 0 ? fmt.printf_alloc(context.temp_allocator, "%d keys", fmt.value(r.local_keys)) : "", r.host, "local")
+		sd_cell(&sb, r.session, r.session_keys > 0 ? fmt.printf_alloc(context.temp_allocator, "%d keys", fmt.value(r.session_keys)) : "", r.host, "session")
+		sd_cell(&sb, r.idb, "", r.host, "idb")
+		sd_cell(&sb, 0, r.cookies > 0 ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(r.cookies)) : "", r.host, "cookies")
+		sd_cell(&sb, r.cache, "", r.host, "cache")
+		fmt.printf_builder(&sb, "<td><a class=\"clear\" href=\"%s?clear=%s&amp;type=all\">%s</a></td></tr>\n", fmt.value(SITES_URL), fmt.value(url.percent_encoded(r.host, SD_KEEP)), fmt.value(escape_html(i18n.tr("Clear all"))))
+	}
+	strings.allocator_builder_append_string(&sb, "</table>\n")
+	if shown == 0 { fmt.printf_builder(&sb, "<p class=\"note\">%s</p>\n", fmt.value(escape_html(i18n.tr("No site matches.")))) }
+	fmt.printf_builder(&sb, "<p class=\"note\">%s <code>indexeddb.*</code>, <code>storage.*</code>, <code>network.cache.*</code>.</p>\n", fmt.value(escape_html(i18n.tr("Limits and durability are preferences in about:config:"))))
+	strings.allocator_builder_append_string(&sb, "</div>\n</body>\n</html>\n")
+	return strings.allocator_builder_to_string(&sb)
+}
+
+// about:sites, about:sites?q=filter; about:sites?clear=<host or *>&type=<all|local|session|idb|cookies|cache> removes data when
+// the person or about:sites itself asks (`acts`, from nav_judge: a web page linking there, or a navigation replayed, does nothing).
+show_sites_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
+	query := ""
+	if i := strings.index_byte(target, '?'); i >= 0 { query = target[i + 1:] }
+	filter := sd_param(query, "q")
+	notice := ""
+	if clear_host := sd_param(query, "clear"); clear_host != "" && acts {
+		kinds: Clear_Kinds
+		switch sd_param(query, "type") {
+		case "local": kinds = {.Local}
+		case "session": kinds = {.Session}
+		case "idb": kinds = {.Indexed_Db}
+		case "cookies": kinds = {.Cookies}
+		case "cache": kinds = {.Cache}
+		case "all": kinds = CLEAR_ALL
+		}
+		if kinds != {} { notice = clear_site(app, clear_host, kinds) }
+		// the entry is about:sites again: going back here must not clear it once more
+		page.session_replace(&t.session, SITES_URL)
+		sync_history(app, t)
+	}
+	shown := SITES_URL if notice != "" else target
+	nav_show_page(app, t, shown)
+	layout_reset(&t.layout)
+	t.scroll_target = base.NIL_HANDLE
+	t.scroll = 0
+	for l in collections.array_alloc_slice(&t.console) { memory.allocator_free_string(context.allocator, l) }
+	collections.array_alloc_clear(&t.console)
+	page.load_html(t.page, transmute([]byte)sites_page_html(app, filter, notice))
+	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, shown)
+	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, i18n.tr("Site data"))
+	set_status(t, notice != "" ? notice : SITES_URL)
+}

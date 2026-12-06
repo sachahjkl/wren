@@ -1,0 +1,1253 @@
+#module browser
+
+#import "base:runtime"
+#import "std:collections"
+#import "std:log"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "std:text/utf8"
+#import "trame:draw"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:html"
+#import "wb:page"
+#import "wb:style"
+config :: #import "trame:config"
+fmt :: #import "std:format"
+lay :: #import "wb:layout"
+
+// ======== download_test.fm ========
+// The list of finished downloads is written to the profile and read back: what ended stays (with its size, times, address
+// and path; a tab or a line end in a name is a space), what still runs is not written, and a restored one has no live part.
+@(test)
+downloads_survive_a_restart :: proc(t: ^testing.T) {
+	app := app_make()   // (its downloads start empty)
+	defer app_free(app)
+	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_downloads_test"}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	app.profile_dir = dir
+	path := (strings.concatenate(context.temp_allocator, []string{dir, "/", DOWNLOADS_FILE}) or_else "")
+	defer os.remove(path)
+
+	add :: proc(app: ^App, state: Download_State, name, url: string) {
+		d := memory.allocator_new(context.allocator, Download)
+		d.app, d.state, d.started_ms, d.done_ms, d.size = app, state, 1000, 2000, 4096
+		d.url, d.path, d.name, d.error = strings.clone_or_empty(context.allocator, url), strings.clone_or_empty(context.allocator, "C:\\Users\\x\\Downloads\\a b.zip"), strings.clone_or_empty(context.allocator, name), strings.clone_or_empty(context.allocator, state == .Failed ? "connection reset" : "")
+		collections.array_alloc_append(&app.dls.list, d)
+	}
+	add(app, .Done, "a\tb.zip", "https://example.org/a\nb.zip")
+	add(app, .Failed, "broken.bin", "https://example.org/broken.bin")
+	add(app, .Receiving, "running.iso", "https://example.org/running.iso")   // (not written: it has not ended)
+	downloads_save(app)
+	downloads_shutdown(app)   // (everything freed, the list empty: as a new run)
+
+	downloads_load(app)
+	testing.expect_value(t, app.dls.list.count, 2)
+	if app.dls.list.count == 2 {
+		a, b := app.dls.list.data[0], app.dls.list.data[1]
+		testing.expect_value(t, a.name, "a b.zip")
+		testing.expect_value(t, a.url, "https://example.org/a b.zip")
+		testing.expect(t, a.state == .Done && a.restored && a.size == 4096 && a.done_ms == 2000 && a.started_ms == 1000)
+		testing.expect(t, b.state == .Failed && b.error == "connection reset")
+		testing.expect(t, a.id != b.id && a.scope == nil && a.handle == nil)
+	}
+	downloads_shutdown(app)
+}
+
+// RFC 6266 / 8187.
+@(test)
+content_disposition :: proc(t: ^testing.T) {
+	test_app(t)
+	att, name := parse_content_disposition(`attachment; filename="report.pdf"`)
+	testing.expect(t, att)
+	testing.expect_value(t, name, "report.pdf")
+	att, name = parse_content_disposition(`ATTACHMENT; filename=plain.txt`)
+	testing.expect(t, att)
+	testing.expect_value(t, name, "plain.txt")
+	att, name = parse_content_disposition(`inline; filename="a.png"`)
+	testing.expect(t, !att)
+	testing.expect_value(t, name, "a.png")
+	// filename* wins, whatever the order
+	_, name = parse_content_disposition(`attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf; filename="resume.pdf"`)
+	testing.expect_value(t, name, "résumé.pdf")
+	_, name = parse_content_disposition(`attachment; filename="resume.pdf"; filename*=utf-8'en'na%C3%AFve%20file.txt`)
+	testing.expect_value(t, name, "naïve file.txt")
+	_, name = parse_content_disposition(`attachment; filename*=iso-8859-1''%E9t%E9.txt`)
+	testing.expect_value(t, name, "été.txt")
+	// escapes in quoted strings, a semicolon inside quotes
+	_, name = parse_content_disposition(`attachment; filename="a \"b\"; c.txt"`)
+	testing.expect_value(t, name, `a "b"; c.txt`)
+	// a bad filename* falls back to filename
+	_, name = parse_content_disposition(`attachment; filename*=UTF-8''%ZZ; filename="ok.txt"`)
+	testing.expect_value(t, name, "ok.txt")
+	att, name = parse_content_disposition("")
+	testing.expect(t, !att)
+	testing.expect_value(t, name, "")
+	att, _ = parse_content_disposition("attachment")
+	testing.expect(t, att)
+}
+
+// Names Windows accepts, that never pick the folder.
+@(test)
+download_names :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, download_file_name("report.pdf", "", ""), "report.pdf")
+	testing.expect_value(t, download_file_name("", "https://x.org/files/a%20b.zip?x=1#f", "application/zip"), "a b.zip")
+	testing.expect_value(t, download_file_name("", "https://x.org/", "application/pdf"), "download.pdf")
+	testing.expect_value(t, download_file_name("", "https://x.org/get", "application/octet-stream"), "get")
+	testing.expect_value(t, download_file_name(`..\..\Windows\evil.exe`, "", ""), "evil.exe")
+	testing.expect_value(t, download_file_name("/etc/passwd", "", ""), "passwd")
+	testing.expect_value(t, download_file_name(`a<b>:c"d|e?f*.txt`, "", ""), "a_b__c_d_e_f_.txt")
+	testing.expect_value(t, download_file_name("name. . ", "", ""), "name")
+	testing.expect_value(t, download_file_name("CON.txt", "", ""), "_CON.txt")
+	testing.expect_value(t, download_file_name("com1", "", ""), "_com1")
+	testing.expect_value(t, download_file_name("tab\tand\x01ctl.txt", "", ""), "tabandctl.txt")
+	testing.expect_value(t, download_file_name("innocent\u202Etxt.exe", "", ""), "innocenttxt.exe")   // no right-to-left override
+	testing.expect_value(t, download_file_name("...", "", ""), "download")
+	long := strings.repeat_alloc(context.temp_allocator, "é", 150)   // 300 bytes
+	n := download_file_name((strings.concatenate(context.temp_allocator, []string{long, ".txt"}) or_else ""), "", "", max_bytes = 100)
+	testing.expect(t, len(n) <= 100 && strings.has_suffix(n, ".txt"))
+	testing.expect(t, strings.has_prefix(n, "é"))
+	testing.expect_value(t, strings.rune_count(n[:len(n) - 4]) * 2, len(n) - 4)   // whole characters only
+	testing.expect_value(t, download_file_name("report", "", "application/pdf"), "report.pdf")
+}
+
+@(test)
+download_unique_names :: proc(t: ^testing.T) {
+	test_app(t)
+	taken :: proc(name: string, user: rawptr) -> bool {
+		for n in (^[]string)(user)^ { if n == name { return true } }
+		return false
+	}
+	existing := []string{"a.txt", "a (1).txt", "b"}
+	testing.expect_value(t, unique_file_name("a.txt", taken, &existing), "a (2).txt")
+	testing.expect_value(t, unique_file_name("b", taken, &existing), "b (1)")
+	testing.expect_value(t, unique_file_name("c.txt", taken, &existing), "c.txt")
+}
+
+// What a navigation's answer becomes.
+@(test)
+document_actions :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, doc_action("text/html", "", "https://a/"), Doc_Action.Render)
+	testing.expect_value(t, doc_action("", "", "https://a/"), Doc_Action.Render)
+	testing.expect_value(t, doc_action("text/html", "attachment; filename=x.html", "https://a/"), Doc_Action.Download)
+	testing.expect_value(t, doc_action("text/plain", "inline", "https://a/x.txt"), Doc_Action.Text)
+	testing.expect_value(t, doc_action("application/json", "", "https://a/x"), Doc_Action.Text)
+	testing.expect_value(t, doc_action("image/svg+xml", "", "https://a/x.svg"), Doc_Action.Image)
+	testing.expect_value(t, doc_action("image/png", "", "https://a/x.png"), Doc_Action.Image)
+	testing.expect_value(t, doc_action("image/x-unknown", "", "https://a/x"), Doc_Action.Download)
+	testing.expect_value(t, doc_action("application/wasm", "", "https://a/m"), Doc_Action.Wasm)
+	testing.expect_value(t, doc_action("application/octet-stream", "", "https://a/m.WASM?v=1"), Doc_Action.Wasm)
+	testing.expect_value(t, doc_action("application/octet-stream", "", "https://a/setup.exe"), Doc_Action.Download)
+	testing.expect_value(t, doc_action("application/pdf", "", "https://a/doc.pdf"), Doc_Action.Download)
+	testing.expect_value(t, doc_action("application/zip", "", "https://a/a.zip"), Doc_Action.Download)
+}
+
+// What a saved file's name must be whatever the server sent: at most `max_bytes`, valid UTF-8, not empty, no folder part, no
+// character or ending Windows refuses, and not a device (CON, NUL.txt, com1.tar.gz...).
+@(private = "file")
+file_name_ok :: proc(t: ^testing.T, n: string, max_bytes: int, label: string) {
+	testing.expectf(t, n != "", "%s: empty name", fmt.value(label))
+	testing.expectf(t, len(n) <= max(max_bytes, 1), "%s: %d bytes, limit %d", fmt.value(label), fmt.value(len(n)), fmt.value(max_bytes))
+	testing.expectf(t, utf8.is_valid_string(n), "%s: not UTF-8: %q", fmt.value(label), fmt.value(n))
+	testing.expectf(t, !strings.contains_any(n, "<>:\"|?*/\\"), "%s: reserved character in %q", fmt.value(label), fmt.value(n))
+	for r in n { testing.expectf(t, r >= 32 && r != 0x7f, "%s: control character in %q", fmt.value(label), fmt.value(n)) }
+	testing.expectf(t, n[len(n) - 1] != '.' && n[len(n) - 1] != ' ', "%s: ends with a dot or a space: %q", fmt.value(label), fmt.value(n))
+	stem := n
+	if i := strings.index_byte(n, '.'); i >= 0 { stem = n[:i] }
+	stem = base.ascii_upper(strings.trim_right(stem, " "))
+	testing.expectf(t, !(stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$"), "%s: device name %q", fmt.value(label), fmt.value(n))
+	if len(stem) == 4 && (stem[:3] == "COM" || stem[:3] == "LPT") { testing.expectf(t, !(stem[3] >= '0' && stem[3] <= '9'), "%s: device name %q", fmt.value(label), fmt.value(n)) }
+}
+
+// An extension longer than the name may be (the whole Content-Disposition filename of a server is its to choose): used to
+// index past the end of the stem and end the browser.
+@(test)
+download_names_long_extension :: proc(t: ^testing.T) {
+	test_app(t)
+	x := strings.repeat_alloc(context.temp_allocator, "x", 250)
+	_, header_name := parse_content_disposition((strings.concatenate(context.temp_allocator, []string{`attachment; filename="a.`, x, `"`}) or_else ""))
+	n := download_file_name(header_name, "https://x.org/d", "application/octet-stream")
+	file_name_ok(t, n, 200, "a.x*250")
+	testing.expect(t, strings.has_prefix(n, "a.x"), n)
+	for max_bytes in ([]int{1, 2, 5, 12, 13, 14, 100, 200, 255}) {
+		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{"a.", x}) or_else ""), "", "application/octet-stream", max_bytes), max_bytes, "a.x*250")
+		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{".", x}) or_else ""), "", "", max_bytes), max_bytes, ".x*250")
+		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{x, ".", x}) or_else ""), "", "", max_bytes), max_bytes, "x*250.x*250")
+		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{"é", ".", strings.repeat_alloc(context.temp_allocator, "é", 150)}) or_else ""), "", "", max_bytes), max_bytes, "é.é*150")
+	}
+	// a long extension of a typed answer still gets the type's
+	n = download_file_name((strings.concatenate(context.temp_allocator, []string{"a.", x}) or_else ""), "", "application/pdf")
+	file_name_ok(t, n, 200, "a.x*250 pdf")
+	testing.expect(t, strings.has_suffix(n, ".pdf") || strings.has_prefix(n, "a.x"), n)
+}
+
+@(test)
+download_names_hostile :: proc(t: ^testing.T) {
+	test_app(t)
+	cases := []string{
+		"", " ", "   ", ".", "..", "...", ". . .", " . ", "\x00", "\x01\x02\x03", "\x7f", "\u202e", "\u202e\u202d.txt",
+		"<>", "<>:\"|?*", "????", "a:b", "a:b:c.txt", "file.txt:evil.exe", "con", "CON", "con.txt", "Con.tar.gz", "nul", "NUL.", "NUL .txt",
+		"aux", "prn.log", "com1", "COM9.txt", "lpt1", "LPT9.a.b", "com0", "COM\xc2\xb9", "conin$", "CONOUT$.x", "con ", "con...", "c o n",
+		"..\\..\\..\\Windows\\System32\\cmd.exe", "../../etc/passwd", "/", "\\", "a/", "a\\", "/a", "C:\\x", "\\\\server\\share\\x", "dir/..",
+		"\xff", "\xff\xfe.txt", "abc\xc3", "abc\xe2\x82", "\xf0\x9f\x98", "a\xc0\xafb", "\xed\xa0\x80.txt", "\xef\xbf\xbe",
+		".hidden", ".a.b.c.d", "a.", "a..", "a. ", "a .", "a.b ", "x.\x00y", "a.\u202etxt",
+	}
+	for c, i in cases {
+		for max_bytes in ([]int{1, 3, 8, 200, 255}) {
+			for mime in ([]string{"", "application/octet-stream", "application/pdf"}) {
+				file_name_ok(t, download_file_name(c, "", mime, max_bytes), max_bytes, c)
+				file_name_ok(t, download_file_name("", c, mime, max_bytes), max_bytes, c)   // the same bytes as the last segment of an address
+				file_name_ok(t, download_file_name(c, "https://x.org/fallback%ff%00%2e%2e", mime, max_bytes), max_bytes, c)
+			}
+		}
+		_ = i
+	}
+	// names of 255, 256, 300 and 1000 bytes, with and without an extension, in one-, two-, three- and four-byte characters
+	for ch in ([]string{"a", "é", "€", "😀"}) {
+		for count in ([]int{1, 50, 63, 64, 85, 100, 199, 200, 201, 255, 256, 300, 1000}) {
+			stem := strings.repeat_alloc(context.temp_allocator, ch, count)
+			file_name_ok(t, download_file_name(stem, "", ""), 200, stem)
+			file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{stem, ".txt"}) or_else ""), "", ""), 200, stem)
+			file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{stem, ".", stem}) or_else ""), "", ""), 200, stem)
+		}
+	}
+	// the extension is kept when it fits, and only whole characters are cut
+	long := strings.repeat_alloc(context.temp_allocator, "€", 100)
+	n := download_file_name((strings.concatenate(context.temp_allocator, []string{long, ".tar.gz"}) or_else ""), "", "")
+	testing.expect(t, strings.has_suffix(n, ".gz") && len(n) <= 200, n)
+	testing.expect_value(t, download_file_name("Con.tar.gz", "", ""), "_Con.tar.gz")
+	testing.expect_value(t, download_file_name("NUL .txt", "", ""), "_NUL .txt")
+	testing.expect_value(t, download_file_name("COM\xc2\xb9.txt", "", ""), "_COM\xc2\xb9.txt")
+	testing.expect_value(t, download_file_name("com0", "", ""), "_com0")
+	testing.expect_value(t, download_file_name("\xff.txt", "", ""), "\uFFFD.txt")
+	testing.expect_value(t, download_file_name("a.\u202etxt", "", ""), "a.txt")
+}
+
+// Pseudo-random names built from the pieces that went wrong before: the same invariants, 30000 times.
+@(test)
+download_names_random :: proc(t: ^testing.T) {
+	test_app(t)
+	pieces := []string{
+		"a", "b", "Z", "é", "€", "😀", ".", "..", " ", "_", "-", "x", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "con", "NUL", "com1", "LPT3", "aux", "prn",
+		".txt", ".tar", ".gz", ".exe", ".pdf", "<", ">", ":", "\"", "|", "?", "*", "/", "\\", "\x00", "\x1f", "\u202e", "\xff", "\xc3", "\xe2\x82", "%", "%2e", "%00",
+	}
+	seed := u64(0x9E3779B97F4A7C15)
+	next :: proc(seed: ^u64) -> u64 {
+		seed^ = seed^ * 6364136223846793005 + 1442695040888963407
+		return seed^ >> 33
+	}
+	maxes := []int{1, 2, 4, 9, 14, 40, 200, 255}
+	mimes := []string{"", "application/octet-stream", "application/pdf", "text/html"}
+	for _ in 0 ..< 30000 {
+		sb := strings.allocator_builder_make(context.temp_allocator)
+		for _ in 0 ..< int(next(&seed) % 40) { strings.allocator_builder_append_string(&sb, pieces[next(&seed) % u64(len(pieces))]) }
+		name := strings.allocator_builder_to_string(&sb)
+		max_bytes := maxes[next(&seed) % u64(len(maxes))]
+		mime := mimes[next(&seed) % u64(len(mimes))]
+		file_name_ok(t, download_file_name(name, "", mime, max_bytes), max_bytes, name)
+		file_name_ok(t, download_file_name("", name, mime, max_bytes), max_bytes, name)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+}
+// The state machine of a download: the ways forward, the ends that stay ends, and a move that cannot be cancelled.
+@(test)
+download_transitions :: proc(t: ^testing.T) {
+	test_app(t)
+	ok :: download_transition_ok
+	// the way of a download that is saved
+	testing.expect(t, ok(.Receiving, .Flushing) && ok(.Flushing, .Moving) && ok(.Moving, .Done))
+	// ... with the Save dialog still open when everything is written
+	testing.expect(t, ok(.Flushing, .Awaiting_Path) && ok(.Awaiting_Path, .Moving))
+	// no step is skipped: the last chunks are written before the move
+	testing.expect(t, !ok(.Receiving, .Moving) && !ok(.Receiving, .Awaiting_Path) && !ok(.Receiving, .Done))
+	// cancelled or failed until the move; the move only ends
+	for s in ([]Download_State{.Receiving, .Flushing, .Awaiting_Path}) {
+		testing.expect(t, ok(s, .Cancelled) && ok(s, .Failed), "cancelled or failed before the move")
+	}
+	testing.expect(t, !ok(.Moving, .Cancelled) && ok(.Moving, .Failed))
+	// an end is an end: a second cancel, a late failure or a late write do nothing
+	for e in ([]Download_State{.Done, .Failed, .Cancelled}) {
+		for to in Download_State { testing.expect(t, !ok(e, to), "nothing after an end") }
+	}
+	// no state goes to itself (a second call is nothing)
+	for s in Download_State { testing.expect(t, !ok(s, s)) }
+}
+
+// Temp-file creation, writing, closing, moving, and cancel cleanup all run off the UI thread without leaks or races.
+@(test)
+download_async_open_cancel_and_close :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	app_settings_read(app)
+	app_loop_init(app)
+	app_pools_init(app, 2)
+	downloads_init(app)
+	defer downloads_shutdown(app)
+
+	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/dl_async_test_", base.unique_name(context.temp_allocator)}) or_else "")
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+
+	// 1. Network finishes and transitions to .Flushing while .Open is still in flight on the blocking pool.
+	d := memory.allocator_new(context.allocator, Download)
+	app.dls.ids += 1
+	d.app, d.id, d.total = app, app.dls.ids, 11
+	d.name = strings.clone_or_empty(context.allocator, "hello.bin")
+	d.dir = strings.clone_or_empty(context.allocator, dir)
+	collections.array_alloc_append(&app.dls.list, d)
+
+	download_open_start(app, d)
+	testing.expect(t, .Open in d.out, "temp open must run on the blocking pool, not synchronously on the UI thread")
+	testing.expect(t, d.handle == nil, "handle must not be opened synchronously on the UI thread")
+	payload := transmute([]byte)string("hello world")
+	collections.array_alloc_append_slice(&d.pending, payload)
+	d.received = i64(len(payload))
+	download_to(d, .Flushing)
+	download_advance(d)
+	testing.expect_value(t, d.state, Download_State.Flushing)
+
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, d.state, Download_State.Done)
+	testing.expect(t, d.handle == nil, "handle must be closed on the worker")
+	testing.expect_value(t, d.temp, "")
+	testing.expect(t, d.out == {}, "no work left out after settle")
+	if got, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, d.path); testing.expect(t, err == .None, "final file readable") {
+		testing.expect_value(t, string(got), "hello world")
+	}
+
+	// 2. Download is cancelled while .Open is in flight: temp file is closed and removed off-thread.
+	d2 := memory.allocator_new(context.allocator, Download)
+	app.dls.ids += 1
+	d2.app, d2.id, d2.total = app, app.dls.ids, -1
+	d2.name = strings.clone_or_empty(context.allocator, "cancelled.bin")
+	d2.dir = strings.clone_or_empty(context.allocator, dir)
+	collections.array_alloc_append(&app.dls.list, d2)
+
+	download_open_start(app, d2)
+	download_cancel(d2)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, d2.state, Download_State.Cancelled)
+	testing.expect(t, d2.handle == nil)
+	testing.expect_value(t, d2.temp, "")
+	testing.expect(t, d2.out == {})
+	testing.expect(t, !os.path_exists((strings.concatenate(context.temp_allocator, []string{dir, "/cancelled.bin.wrenpart"}) or_else "")), "cancelled temp file removed")
+
+	// 3. Unwritable/missing destination folder fails cleanly once open_work returns.
+	d3 := memory.allocator_new(context.allocator, Download)
+	app.dls.ids += 1
+	d3.app, d3.id, d3.total = app, app.dls.ids, -1
+	d3.name = strings.clone_or_empty(context.allocator, "fail.bin")
+	d3.dir = strings.clone_or_empty(context.allocator, (strings.concatenate(context.temp_allocator, []string{dir, "/no_such_subdir/nested"}) or_else ""))
+	collections.array_alloc_append(&app.dls.list, d3)
+
+	download_open_start(app, d3)
+	host.blocking_settle(&app.blocking)
+	testing.expect_value(t, d3.state, Download_State.Failed)
+	testing.expect(t, d3.handle == nil)
+	testing.expect(t, d3.out == {})
+}
+
+// ======== effects_cache_test.fm ========
+// Kept effect results (effects_cache.odin) against direct drawing, on an offscreen renderer (WARP): filtered groups,
+// a drop shadow, a blend mode, a backdrop and a blurred text shadow composited from their kept results give the
+// pixels of drawing them; a scroll reuses them (moved); a changed color under a backdrop or inside a filtered group
+// draws them again.
+
+@(private = "file")
+Fx_Cx :: struct {
+	r:     render.Renderer,
+	fonts: font.State,
+	face:  font.Font_Id,
+	dc:    draw.Context,
+	doc:   ^dom.Document,
+	eng:   ^style.Engine,
+	st:    ^style.Styled,
+	l:     Layout,
+	prefs: config.Prefs,
+}
+
+@(private = "file") FX_SIZE :: [2]int{360, 300}
+
+@(private = "file")
+fx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Fx_Cx)(user).face) }
+@(private = "file")
+fx_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Fx_Cx)(user).fonts, font.Font_Id(f), size, text) }
+@(private = "file")
+fx_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} }
+
+@(private = "file")
+fx_open :: proc(f: ^Fx_Cx, src: string) -> bool {
+	f.prefs = config.prefs_make()
+	register_all_prefs(&f.prefs)
+	s := render_settings_from_prefs(&f.prefs)
+	if !render.init_offscreen(&f.r, FX_SIZE, software = true, space = s.space) { return false }
+	render.set_text_rendering(&f.r, s.text)
+	font.init(&f.fonts)
+	ok: bool
+	f.face, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA)
+	draw.init(&f.dc, &f.r, &f.fonts)
+	the_app.page_render.settings = lay.settings_from_prefs(&f.prefs)
+	the_app.effects_settings = effects_settings_from_prefs(&f.prefs)
+	the_app.fx_settings = fx_settings_from_prefs(&f.prefs)
+	render.set_filter_precision(&f.r, the_app.fx_settings.precision)
+	the_app.compositor_settings = compositor_settings_from_prefs(&f.prefs)
+	the_app.compositor_settings.chunk_items = 8
+	the_app.compositor_settings.settle_ms = 0
+	f.doc = dom.document_create(nil)
+	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
+	ss := style.settings_default()
+	f.eng = style.engine_make(ss)
+	style.settings_destroy(&ss)
+	style.sync_document_sheets(f.eng, f.doc, "about:test")
+	f.st = style.compute_styles(f.eng, f.doc, {})
+	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+		text = lay.Text_Api{user = f, font = fx_font, width = fx_width, metrics = fx_metrics},
+		viewport = {f32(FX_SIZE.x), f32(FX_SIZE.y)}, scale = 1, band_h = 256})
+	return ok
+}
+
+@(private = "file")
+fx_close :: proc(f: ^Fx_Cx) {
+	layout_destroy(&f.l)
+	style.styled_destroy(f.st)
+	style.engine_destroy(f.eng)
+	dom.document_destroy(f.doc)
+	draw.destroy(&f.dc)
+	render.destroy(&f.r)
+	font.destroy(&f.fonts)
+	config.prefs_destroy(&f.prefs)
+}
+
+@(private = "file")
+fx_paint :: proc(f: ^Fx_Cx, composited: bool, scroll: f32 = 0) -> []u8 {
+	the_app.compositor_settings.enabled = composited
+	size := draw.Vec2{f32(FX_SIZE.x), f32(FX_SIZE.y)}
+	draw.begin_frame(&f.dc, size)
+	render.frame_begin(&f.r, {1, 1, 1, 1})
+	paint(&f.l, &f.dc, f.doc, {0, 0}, size, scroll, {{0, 0}, size})
+	draw.end_frame(&f.dc)
+	render.frame_end(&f.r)
+	return render.read_pixels(&f.r, context.temp_allocator)
+}
+
+// Composited (frames enough for the results to be kept), then direct: the same pixels; the stats of the last
+// composited frame.
+@(private = "file")
+fx_same :: proc(t: ^testing.T, f: ^Fx_Cx, what: string, scroll: f32 = 0, frames: int = 3, loc := #caller_location) -> draw.Layer_Cache_Stats {
+	a: []u8
+	for _ in 0 ..< frames { a = fx_paint(f, true, scroll) }
+	s := draw.layer_cache_stats(&f.dc)
+	b := fx_paint(f, false, scroll)
+	worst, count := 0, 0
+	for i in 0 ..< len(a) {
+		d := abs(int(a[i]) - int(b[i]))
+		worst = max(worst, d)
+		if d > 0 { count += 1 }
+	}
+	log.info(fmt.printf_alloc(context.allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Layer_Cache_Stats>")))
+	testing.expectf(t, worst <= 2, "%s: composited with kept effects differs from direct drawing (%d bytes, worst %d; %v)", fmt.value(what), fmt.value(count), fmt.value(worst), fmt.value("<Layer_Cache_Stats>"), loc = loc)
+	return s
+}
+
+FX_CACHE_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #fff; font-size: 13px }
+.bg { position: relative; height: 220px; background: linear-gradient(90deg, #ff8787, #ffd43b 50%, #4dabf7) }
+.stripe { position: absolute; left: 0; width: 360px; height: 6px; background: rgba(0, 0, 0, 0.4) }
+.card { position: absolute; left: 20px; top: 20px; width: 100px; height: 60px; background: #69db7c; border-radius: 8px;
+        filter: drop-shadow(3px 4px 3px rgba(0, 0, 0, 0.5)) sepia(0.6) }
+.blurred { position: absolute; left: 150px; top: 20px; width: 80px; height: 60px; background: #7048e8; filter: blur(5px) }
+.glass { position: absolute; left: 60px; top: 110px; width: 160px; height: 70px; border-radius: 12px;
+         backdrop-filter: blur(8px) saturate(1.5); background: rgba(255, 255, 255, 0.2) }
+.mult { position: absolute; left: 250px; top: 110px; width: 80px; height: 60px; background: #e64980; mix-blend-mode: multiply }
+.glow { margin: 6px; font-size: 20px; text-shadow: 0 0 6px #1971c2 }
+.long { height: 600px }
+</style></head><body><div class="bg"><div class="stripe" style="top: 40px"></div><div class="stripe" style="top: 140px"></div>
+<div class="card" id="card">card</div><div class="blurred"></div><div class="glass" id="glass">glass</div><div class="mult"></div></div>
+<p class="glow">Glowing text</p><div class="long"></div></body></html>`
+
+@(test)
+kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)   // the compositor's state (compositor_test.odin)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Fx_Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !fx_open(f, FX_CACHE_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer fx_close(f)
+	fx_paint(f, false)   // the glyph atlas fills in the same order for both
+	s := fx_same(t, f, "kept effects")
+	testing.expectf(t, s.hits >= 4 && s.misses == 0, "every effect reused on the third frame: %v", fmt.value("<Layer_Cache_Stats>"))
+
+	// the document scrolls by whole pixels: the kept results move with it
+	s = fx_same(t, f, "scrolled", 31, 1)
+	testing.expectf(t, s.hits >= 4 && s.misses == 0, "scrolling reuses them: %v", fmt.value("<Layer_Cache_Stats>"))
+
+	// a color inside a filtered group: that group is filtered again, the others are reused
+	card := dom.find_by_id(f.doc, "card")
+	for &it in collections.array_alloc_slice(&f.l.items) {
+		if it.node != card || it.kind != .Box { continue }
+		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc^ = it.cs^
+		nc.background_color = {0.9, 0.2, 0.1, 1}
+		it.cs = nc
+	}
+	f.l.restyled += 1
+	f.l.passes[.Refresh] += 1
+	s = fx_same(t, f, "a color in a filtered group", 31, 1)
+	testing.expectf(t, s.misses >= 1 && s.hits >= 3, "the changed group is drawn again, the others reused: %v", fmt.value("<Layer_Cache_Stats>"))
+
+	// the stripe under the glass changes color: its backdrop is captured again
+	for &it in collections.array_alloc_slice(&f.l.items) {
+		if it.kind != .Box || it.cs == nil || it.cs.background_color.a != 0.4 { continue }
+		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc^ = it.cs^
+		nc.background_color = {0, 0.3, 0, 0.6}
+		it.cs = nc
+	}
+	f.l.restyled += 1
+	f.l.passes[.Refresh] += 1
+	s = fx_same(t, f, "under the glass changed", 31, 1)
+	testing.expectf(t, s.misses >= 1, "the backdrop is captured again: %v", fmt.value("<Layer_Cache_Stats>"))
+	fx_same(t, f, "settled again", 0)
+
+	// caching off: the same pixels
+	the_app.fx_settings.enabled = false
+	defer the_app.fx_settings.enabled = true
+	s = fx_same(t, f, "cache off", 0, 1)
+	testing.expectf(t, s.hits == 0, "nothing reused with the cache off: %v", fmt.value("<Layer_Cache_Stats>"))
+}
+
+@(private = "file")
+FX_MASK_PAGE :: `<!doctype html><html><head><style>
+html, body { margin: 0; background: #fff; font-size: 13px }
+.bg { position: relative; height: 240px; background: linear-gradient(90deg, #ff8787, #ffd43b 50%, #4dabf7) }
+#m { position: absolute; left: 20px; top: 20px; width: 120px; height: 80px; background: #2b8a3e;
+     mask-image: linear-gradient(90deg, #000, transparent) }
+#mf { position: absolute; left: 170px; top: 20px; width: 120px; height: 80px; background: #e8590c; filter: blur(2px) hue-rotate(40deg);
+      -webkit-mask: radial-gradient(circle, #000 40%, transparent 60%) center / 80px 80px no-repeat }
+#outer { position: absolute; left: 20px; top: 130px; width: 300px; height: 60px; filter: saturate(1.4) }
+#clip { font-size: 30px; background: linear-gradient(90deg, #c92a2a, #1864ab); background-clip: text; -webkit-background-clip: text;
+        color: transparent }
+.long { height: 600px }
+</style></head><body><div class="bg"><div id="m">masked</div><div id="mf"></div>
+<div id="outer"><div id="clip">Clipped text</div></div></div><div class="long"></div></body></html>`
+
+// Masked groups are kept with their mask (the toolkit keeps the masked result): the same pixels as direct drawing,
+// reused while scrolling; a mask that changes (mask-mode here) draws its group again; a box with background-clip: text
+// inside a filtered group is kept with the text that masks it.
+@(test)
+kept_masked_effects_match_direct_drawing :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)   // the compositor's state (compositor_test.odin)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Fx_Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !fx_open(f, FX_MASK_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer fx_close(f)
+	fx_paint(f, false)
+	s := fx_same(t, f, "kept masks")
+	testing.expectf(t, s.hits >= 3 && s.misses == 0, "every masked group and the clipped text's group reused: %v", fmt.value("<Layer_Cache_Stats>"))
+	s = fx_same(t, f, "masks scrolled", 17, 1)
+	testing.expectf(t, s.hits >= 3 && s.misses == 0, "scrolling reuses them: %v", fmt.value("<Layer_Cache_Stats>"))
+
+	// the mask of #m becomes a luminance mask (black: nothing shows): drawn again, as drawing it directly
+	m := dom.find_by_id(f.doc, "m")
+	modes := []style.Mask_Mode{.Luminance}
+	for &b in collections.array_alloc_slice(&f.l.boxes) {
+		if b.node != m || b.cs == nil { continue }
+		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc^ = b.cs^
+		nc.mask_modes = modes
+		b.cs = nc
+	}
+	for &it in collections.array_alloc_slice(&f.l.items) {
+		if it.node != m || it.cs == nil { continue }
+		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc^ = it.cs^
+		nc.mask_modes = modes
+		it.cs = nc
+	}
+	f.l.restyled += 1
+	f.l.passes[.Refresh] += 1
+	s = fx_same(t, f, "a mask changed", 17, 1)
+	testing.expectf(t, s.misses >= 1 && s.hits >= 2, "the changed mask is drawn again, the others reused: %v", fmt.value("<Layer_Cache_Stats>"))
+	fx_same(t, f, "masks settled again", 0)
+}
+
+// Filters apply in the coordinates of their box: blur(2px) on a box scaled 4 times blurs 8 px of the page (its
+// group is drawn in device space), one not transformed keeps the page's scale.
+@(test)
+filter_lengths_follow_the_transform :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Fx_Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !fx_open(f, `<body style="margin:0"><div id=a style="width:20px;height:20px;transform:scale(4);filter:blur(2px)"></div><div id=b style="width:20px;height:20px;filter:blur(2px)"></div></body>`) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	defer fx_close(f)
+	v := lay.view_make(&f.l, {f32(FX_SIZE.x), f32(FX_SIZE.y)}, 0, cull = false)
+	e := Effects{l = &f.l, v = &v}
+	scales: [2]f32
+	for &g in collections.array_alloc_slice(&f.l.groups) {
+		id, _ := dom.get_attribute(f.doc, f.l.boxes.data[g.box].node, "id")
+		if id == "a" { scales[0] = filter_scale(&e, &g) }
+		if id == "b" { scales[1] = filter_scale(&e, &g) }
+	}
+	testing.expectf(t, abs(scales[0] - 4) < 0.001 && scales[1] == 1, "scaled 4 times, untransformed: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(scales[0]), fmt.value(scales[1]))))
+}
+
+// Static filtered groups keep their cached effect key when an unrelated <canvas> updates on the same page.
+@(test)
+kept_effects_survive_unrelated_canvas_updates :: proc(t: ^testing.T) {
+	test_app(t)
+	sync.mutex_lock(&compositor_test_lock)
+	defer sync.mutex_unlock(&compositor_test_lock)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	f := memory.allocator_new(context.allocator, Fx_Cx)
+	defer memory.allocator_free_ptr(context.allocator, f)
+	if !fx_open(f, `<!doctype html><html><body style="margin:0"><div id="card" style="width:80px;height:40px;background:#40c057;filter:drop-shadow(0 3px 3px rgba(0,0,0,0.4))">hi</div><canvas id="c" width="64" height="64"></canvas></body></html>`) {
+		testing.fail_now(t, "no renderer or font")
+	}
+	defer fx_close(f)
+	fx_paint(f, false)
+	s0 := fx_same(t, f, "static filter with sibling canvas")
+	testing.expectf(t, s0.hits >= 1 && s0.misses == 0, "static filtered group hits cache: %v", fmt.value("<Layer_Cache_Stats>"))
+	// Confirm fx_cache_begin does not mix global canvas generation into the salt.
+	size := draw.Vec2{f32(FX_SIZE.x), f32(FX_SIZE.y)}
+	v := lay.view_make(&f.l, size, 0, cull = false)
+	e := Effects{l = &f.l, v = &v, screen = lay.Rect{{0, 0}, size}}
+	c := comp_of(&f.l)
+	e.groups = plan_groups(&e)
+	fxc1, fxc2: Fx_Cache
+	fx_cache_begin(&fxc1, c, &e, e.screen)
+	fx_cache_begin(&fxc2, c, &e, e.screen)
+	testing.expect_value(t, fxc1.salt, fxc2.salt)
+	testing.expect(t, len(fxc1.key) > 0 && fxc1.key[0] == fxc2.key[0], "filtered group key stays identical across frames")
+}
+
+// ======== error_pages_test.fm ========
+// Each kind of failure gets its own words (and the TLS one its own security chip).
+@(test)
+error_page_kinds :: proc(t: ^testing.T) {
+	test_app(t)
+	e := classify_load_error("https://nonexistent.invalid/", .Transport, 12007, "host name could not be resolved")
+	testing.expect_value(t, e.kind, Error_Kind.Dns)
+	testing.expect(t, strings.contains(e.explain, "nonexistent.invalid"))
+	testing.expect_value(t, classify_load_error("http://127.0.0.1:9/", .Transport, 12029, "").kind, Error_Kind.Refused)
+	testing.expect_value(t, classify_load_error("http://a/", .Transport, 12002, "").kind, Error_Kind.Timeout)
+	testing.expect_value(t, classify_load_error("https://a/", .Transport, 12175, "").kind, Error_Kind.Tls)
+	testing.expect_value(t, classify_load_error("https://a/", .Transport, 12045, "").kind, Error_Kind.Tls)
+	testing.expect_value(t, classify_load_error("http://a:1/", .Bad_Port, 0, "port 1 is blocked").kind, Error_Kind.Blocked)
+	testing.expect_value(t, classify_load_error("https://a/", .Redirect_Loop, 0, "").kind, Error_Kind.Redirects)
+	f := classify_load_error("file:///C:/dir/missing.html", .Transport, 0, `C:\dir\missing.html: no such file or folder`)
+	testing.expect_value(t, f.kind, Error_Kind.File_Missing)
+	testing.expect(t, strings.contains(f.explain, "missing.html"))
+	testing.expect_value(t, classify_load_error("https://a/", .Body_Too_Large, 0, "").kind, Error_Kind.Too_Large)
+	testing.expect_value(t, classify_load_error("https://a/", .Aborted, 0, "").kind, Error_Kind.Generic)
+
+	testing.expect_value(t, error_tab_title("https://nonexistent.invalid/x"), "nonexistent.invalid")
+	testing.expect_value(t, error_tab_title("file:///C:/dir/missing.html"), "missing.html")
+}
+
+// The page escapes what it shows (an address can hold anything).
+@(test)
+error_page_escapes :: proc(t: ^testing.T) {
+	test_app(t)
+	e := classify_load_error(`https://a/<script>`, .Transport, 12007, `<img src=x onerror=alert(1)>`)
+	html := error_page_html(e, `https://a/<script>"`, `<b>`)
+	testing.expect(t, !strings.contains(html, "<script>"))
+	testing.expect(t, !strings.contains(html, "<img"))
+	testing.expect(t, !strings.contains(html, "<b>"))
+	testing.expect(t, strings.contains(html, "&lt;script&gt;&quot;"))
+}
+
+// ======== ext_popup_test.fm ========
+// The extension popup's pure parts (ext_popup.odin): its size from its content, and what each input event is to it.
+
+
+@(test)
+ext_popup_clamps_its_size :: proc(t: ^testing.T) {
+	testing.expect_value(t, popup_clamp({0, 0}), EXT_POPUP_MIN)
+	testing.expect_value(t, popup_clamp({312, 140}), draw.Vec2{312, 140})
+	testing.expect_value(t, popup_clamp({5000, 5000}), EXT_POPUP_MAX)
+	testing.expect_value(t, popup_clamp({10, 900}), draw.Vec2{25, 600})
+}
+
+@(test)
+ext_popup_fits_its_content_then_shows :: proc(t: ^testing.T) {
+	f := popup_fit_make()
+	testing.expect(t, !f.shown, "it does not show before a layout measured it")
+	// the first layout, at the smallest size, finds a body of 312 px; the next one, at that width, its height
+	testing.expect(t, popup_fit_step(&f, {312, 400}, 7))
+	testing.expect_value(t, f.css, draw.Vec2{312, 400})
+	testing.expect(t, !f.shown, "a size that just changed is not shown")
+	testing.expect(t, popup_fit_step(&f, {312, 140}, 7))
+	testing.expect(t, !popup_fit_step(&f, {312, 140}, 7), "the same size: it holds")
+	testing.expect(t, f.shown)
+	// nothing changed in the document: no more fitting, whatever the layout says
+	testing.expect(t, !popup_fit_step(&f, {500, 500}, 7))
+	testing.expect_value(t, f.css, draw.Vec2{312, 140})
+	// the document changed: it fits again, still shown
+	testing.expect(t, popup_fit_step(&f, {312, 200}, 8))
+	testing.expect(t, f.shown)
+	testing.expect_value(t, f.css, draw.Vec2{312, 200})
+}
+
+// The test that breaks a size fitted to its own layout: a document whose height follows the viewport's (100vh + 1 px)
+// asks for more at every size. It stops after EXT_POPUP_FIT_FRAMES frames and shows.
+@(test)
+ext_popup_fit_is_bounded :: proc(t: ^testing.T) {
+	f := popup_fit_make()
+	resized := 0
+	for _ in 0 ..< 100 {
+		if popup_fit_step(&f, {300, f.css.y + 1}, 3) { resized += 1 }
+	}
+	testing.expect_value(t, resized, EXT_POPUP_FIT_FRAMES)
+	testing.expect(t, f.shown)
+}
+
+@(test)
+ext_popup_routes_input :: proc(t: ^testing.T) {
+	rect := draw.Rect{{100, 50}, {400, 300}}
+	anchor := draw.Rect{{380, 10}, {410, 40}}
+	ev :: proc(kind: platform.Event_Kind, pos: [2]f32, key: platform.Key = platform.Key.None) -> platform.Event { return {kind = kind, pos = pos, key = key} }
+
+	// the keyboard is the popup's; Escape closes it and goes nowhere else
+	testing.expect_value(t, popup_route(ev(.Key_Press, {0, 0}, .A), rect, anchor, false), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Text, {0, 0}), rect, anchor, false), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Key_Press, {0, 0}, .Escape), rect, anchor, false), Popup_Route.Close_Take)
+	// a press in it is its own; on its button, the button's (it toggles); anywhere else it closes it and acts there
+	testing.expect_value(t, popup_route(ev(.Mouse_Press, {200, 100}), rect, anchor, false), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Mouse_Press, {395, 20}), rect, anchor, false), Popup_Route.Pass)
+	testing.expect_value(t, popup_route(ev(.Mouse_Press, {600, 500}), rect, anchor, false), Popup_Route.Close)
+	// moves: over it, or anywhere while a press in it holds the pointer; a release: where its press went
+	testing.expect_value(t, popup_route(ev(.Mouse_Move, {600, 500}), rect, anchor, false), Popup_Route.Pass)
+	testing.expect_value(t, popup_route(ev(.Mouse_Move, {600, 500}), rect, anchor, true), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Mouse_Release, {600, 500}), rect, anchor, true), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Mouse_Release, {200, 100}), rect, anchor, false), Popup_Route.Pass)   // (its press was elsewhere)
+	testing.expect_value(t, popup_route(ev(.Scroll, {200, 100}), rect, anchor, false), Popup_Route.Take)
+	testing.expect_value(t, popup_route(ev(.Scroll, {600, 500}), rect, anchor, false), Popup_Route.Pass)
+	// not shown yet (no rectangle): a press anywhere but its button closes it
+	testing.expect_value(t, popup_route(ev(.Mouse_Press, {200, 100}), {}, anchor, false), Popup_Route.Close)
+}
+
+// ======== favicon_cache_test.fm ========
+// One site, one key: the origin of an address, its file's name in the favicons folder.
+@(test)
+favicon_cache_keys :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, favicon_origin("https://Example.com/a/b?c=1#d", context.temp_allocator), "https://example.com")
+	testing.expect_value(t, favicon_origin("https://example.com:443/", context.temp_allocator), "https://example.com")
+	testing.expect_value(t, favicon_origin("http://example.com:8080/x", context.temp_allocator), "http://example.com:8080")
+	testing.expect_value(t, favicon_origin("file:///C:/a.html", context.temp_allocator), "")
+	testing.expect_value(t, favicon_origin("about:blank", context.temp_allocator), "")
+	testing.expect_value(t, favicon_origin("data:text/html,x", context.temp_allocator), "")
+	testing.expect_value(t, favicon_origin("not an address", context.temp_allocator), "")
+
+	a := favicon_disk_name("https://example.com")
+	testing.expect_value(t, a, favicon_disk_name("https://example.com"))
+	testing.expect(t, a != favicon_disk_name("http://example.com"))
+	testing.expect(t, a != favicon_disk_name("https://example.org"))
+	testing.expect(t, strings.has_suffix(a, FAVICON_FILE_EXT))
+	testing.expect(t, strings.index_any(a, "/\\:") < 0)
+
+	// the page's declared icon first, then /favicon.ico (not twice the same)
+	testing.expect_value(t, favicon_candidate("https://a.com", "https://cdn.a.com/i.png", 0, true), "https://cdn.a.com/i.png")
+	testing.expect_value(t, favicon_candidate("https://a.com", "https://cdn.a.com/i.png", 1, true), "https://a.com/favicon.ico")
+	testing.expect_value(t, favicon_candidate("https://a.com", "https://a.com/favicon.ico", 1, true), "")
+	testing.expect_value(t, favicon_candidate("https://a.com", "", 0, true), "")
+	testing.expect_value(t, favicon_candidate("https://a.com", "", 1, false), "")
+}
+
+// A file holds its site, its icon's address, when it was fetched, and the bytes as they came; a damaged one is refused.
+@(test)
+favicon_cache_file_format :: proc(t: ^testing.T) {
+	test_app(t)
+	bytes := []byte{0, 1, 2, '\n', 255}
+	data := favicon_disk_encode("https://a.com", "https://a.com/favicon.ico", 1234, bytes, context.temp_allocator)
+	origin, icon, at, body, ok := favicon_disk_decode(data)
+	testing.expect(t, ok)
+	testing.expect_value(t, origin, "https://a.com")
+	testing.expect_value(t, icon, "https://a.com/favicon.ico")
+	testing.expect_value(t, at, 1234)
+	testing.expect_value(t, string(body), string(bytes))
+
+	for bad in ([]string{"", "wren-favicon 1\n", "wren-favicon 9\nhttps://a.com\nhttps://a.com/i\n1\nX", "wren-favicon 1\nhttps://a.com\nhttps://a.com/i\nnope\nX",
+		"wren-favicon 1\nhttps://a.com\nhttps://a.com/i\n5\n"}) {
+		_, _, _, _, good := favicon_disk_decode(transmute([]byte)bad)
+		testing.expect(t, !good, bad)
+	}
+
+	// expiry: kept for `days`, not a millisecond more
+	day := i64(86_400_000)
+	testing.expect(t, favicon_disk_fresh(0, 29 * day, 30))
+	testing.expect(t, !favicon_disk_fresh(0, 30 * day, 30))
+}
+
+// The bound: what is too old goes, then the oldest until the folder holds its size at most.
+@(test)
+favicon_cache_bound :: proc(t: ^testing.T) {
+	test_app(t)
+	day := i64(86_400_000)
+	now := 100 * day
+	files := []Favicon_Disk_File{
+		{name = "/p/a.icon", size = 400, modified_ms = now - 1 * day},
+		{name = "/p/b.icon", size = 400, modified_ms = now - 3 * day},
+		{name = "/p/c.icon", size = 400, modified_ms = now - 2 * day},
+		{name = "/p/old.icon", size = 10, modified_ms = now - 31 * day},
+		{name = "/p/x.icon.tmp", size = 5000, modified_ms = now - 40 * day},   // (not one of the cache's files)
+	}
+	gone := favicon_disk_prune(files, 900, now, 30)
+	testing.expect_value(t, len(gone), 2)
+	if len(gone) == 2 {
+		testing.expect_value(t, gone[0], "/p/old.icon")
+		testing.expect_value(t, gone[1], "/p/b.icon")
+	}
+	testing.expect_value(t, len(favicon_disk_prune(files, 10_000, now, 30)), 1)
+	testing.expect_value(t, len(favicon_disk_prune(files, 0, now, 30)), 4)
+}
+
+// An App whose icons go to a profile of its own, with no request leaving and no image thread.
+@(private = "file")
+cache_app :: proc(t: ^testing.T) -> ^App {
+	app := test_app(t)
+	prefs := config.prefs_make()
+	defer config.prefs_destroy(&prefs)
+	register_all_prefs(&prefs)
+	app.favs.cfg = tab_settings_from_prefs(&prefs)
+	app.favs.disk.offline, app.favs.disk.hold_decode = true, true
+	app.cfg.persist_profile = true
+	app.profile_dir = fmt.printf_alloc(context.allocator, "%s/wren-favicon-test-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(base.unique_name(context.temp_allocator)))
+	_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", FAVICON_DIR}) or_else ""))
+	// (before app_free: the cleanups run newest first)
+	testing.cleanup(t, proc(p: rawptr) {
+		app := (^App)(p)
+		favicon_cache_destroy(app)
+		for _me0 in app.favs.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; favicon_free(app, e) }
+		collections.map_alloc_destroy(&app.favs.entries)
+		app.favs = {}
+		base.remove_tree(app.profile_dir)
+		memory.allocator_free_string(context.allocator, app.profile_dir)
+		app.profile_dir = ""
+	}, app)
+	return app
+}
+
+@(private = "file")
+icon_file :: proc(app: ^App, origin: string) -> string {
+	return (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", FAVICON_DIR, "/", favicon_disk_name(origin)}) or_else "")
+}
+
+// A site's file is read the first time the site is asked for, and only then: later asks find its entry.
+@(test)
+favicon_cache_read_once :: proc(t: ^testing.T) {
+	app := cache_app(t)
+	origin := "https://a.example"
+	icon := "https://a.example/favicon.ico"
+	path := icon_file(app, origin)
+	_ = os.write_entire_file(path, favicon_disk_encode(origin, icon, now_ms(), []byte{1, 2, 3}, context.temp_allocator))
+
+	testing.expect_value(t, app.favs.disk.reads, 0)   // (nothing read before the first ask)
+	for _ in 0 ..< 5 {
+		_, ok := favicon_of_origin(app, origin)
+		testing.expect(t, !ok)   // (decoding: not drawn yet)
+	}
+	testing.expect_value(t, app.favs.disk.reads, 1)
+	testing.expect_value(t, app.favs.disk.fetches, 0)
+	e := collections.map_alloc_get_or_zero(&app.favs.entries, icon)
+	testing.expect(t, e != nil)
+	if e != nil { testing.expect_value(t, e.state, Favicon_State.Decoding) }
+	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	testing.expect(t, s != nil)
+	if s != nil { testing.expect_value(t, s.icon, icon) }
+
+	// a copy too old is dropped and the site is asked from the network
+	old := "https://old.example"
+	old_path := icon_file(app, old)
+	_ = os.write_entire_file(old_path, favicon_disk_encode(old, "https://old.example/favicon.ico", now_ms() - 31 * 86_400_000, []byte{1}, context.temp_allocator))
+	_, _ = favicon_of_origin(app, old)
+	testing.expect_value(t, app.favs.disk.reads, 2)
+	testing.expect_value(t, app.favs.disk.fetches, 1)
+	testing.expect(t, !os.path_exists(old_path))
+
+	// a file of another site under this name (a hash collision) is not taken
+	other := "https://other.example"
+	_ = os.write_entire_file(icon_file(app, other), favicon_disk_encode("https://not-it.example", "https://not-it.example/i.png", now_ms(), []byte{1}, context.temp_allocator))
+	_, _ = favicon_of_origin(app, other)
+	testing.expect(t, collections.map_alloc_get_or_zero(&app.favs.entries, "https://not-it.example/i.png") == nil)
+	testing.expect_value(t, app.favs.disk.fetches, 2)
+
+	// an icon that decoded is stored, and read back by a new ask after it left the memory
+	stored := "https://stored.example"
+	favicon_disk_store(app, stored, "https://stored.example/s.png", []byte{9, 9})
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, icon_file(app, stored))
+	testing.expect(t, err == .None)
+	_, got_icon, _, got_bytes, ok := favicon_disk_decode(data)
+	testing.expect(t, ok)
+	testing.expect_value(t, got_icon, "https://stored.example/s.png")
+	testing.expect_value(t, len(got_bytes), 2)
+}
+
+// A site is asked for once: its request is not repeated by later asks, its failure is kept for FAVICON_RETRY_MS, then it
+// is asked again once.
+@(test)
+favicon_cache_ask_once :: proc(t: ^testing.T) {
+	app := cache_app(t)
+	origin := "https://down.example"
+	ico := "https://down.example/favicon.ico"
+	for _ in 0 ..< 10 { _, _ = favicon_of_origin(app, origin) }
+	testing.expect_value(t, app.favs.disk.reads, 1)
+	testing.expect_value(t, app.favs.disk.fetches, 1)
+	e := collections.map_alloc_get_or_zero(&app.favs.entries, ico)
+	testing.expect(t, e != nil)
+	if e == nil { return }
+
+	e.state = .Failed   // (what the request's failure does)
+	for _ in 0 ..< 10 { _, _ = favicon_of_origin(app, origin) }
+	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	testing.expect(t, s != nil)
+	if s == nil { return }
+	testing.expect_value(t, s.state, Favicon_Site_State.Failed)
+	testing.expect_value(t, app.favs.disk.fetches, 1)
+	testing.expect_value(t, app.favs.disk.reads, 1)
+
+	// the time to retry came: one more read and one more request, then the asks wait again
+	s.failed_ms -= FAVICON_RETRY_MS + 1
+	for _ in 0 ..< 10 { _, _ = favicon_of_origin(app, origin) }
+	testing.expect_value(t, app.favs.disk.reads, 2)
+	testing.expect_value(t, app.favs.disk.fetches, 2)
+
+	// a declared icon is asked first, /favicon.ico after its failure
+	site2 := "https://two.example"
+	declared := "https://cdn.two.example/icon.png"
+	_, _ = favicon_of_origin(app, site2, declared)
+	testing.expect_value(t, app.favs.disk.fetches, 3)
+	d := collections.map_alloc_get_or_zero(&app.favs.entries, declared)
+	testing.expect(t, d != nil)
+	if d == nil { return }
+	d.state = .Failed
+	_, _ = favicon_of_origin(app, site2, declared)
+	testing.expect_value(t, app.favs.disk.fetches, 4)
+	testing.expect(t, collections.map_alloc_get_or_zero(&app.favs.entries, "https://two.example/favicon.ico") != nil)
+}
+
+// ======== favicon_test.fm ========
+// document.title: whitespace stripped and collapsed; a page without one shows its address like Chrome.
+@(test)
+tab_titles :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, collapse_title("  Hello \n\t  world  "), "Hello world")
+	testing.expect_value(t, collapse_title("\n \t"), "")
+	testing.expect_value(t, collapse_title("été  à   Paris"), "été à Paris")
+
+	testing.expect_value(t, default_tab_title("https://example.com/"), "example.com")
+	testing.expect_value(t, default_tab_title("https://example.com/a/b?q=1#top"), "example.com/a/b?q=1")
+	testing.expect_value(t, default_tab_title("http://127.0.0.1:8765/status/404"), "127.0.0.1:8765/status/404")
+	testing.expect_value(t, default_tab_title("file:///C:/dir/page%20one.html"), "page one.html")
+	testing.expect_value(t, default_tab_title("file:///C:/dir/sub/"), "sub/")
+	testing.expect_value(t, default_tab_title("file:///C:/"), "C:/")
+	testing.expect_value(t, default_tab_title("about:blank"), "about:blank")
+	testing.expect_value(t, default_tab_title("view-source:https://example.com/"), "view-source:https://example.com/")
+}
+
+// rel="icon" in any token list, any case.
+@(test)
+icon_rel_tokens :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect(t, rel_is_icon("icon"))
+	testing.expect(t, rel_is_icon("shortcut icon"))
+	testing.expect(t, rel_is_icon("  ICON  "))
+	testing.expect(t, !rel_is_icon("apple-touch-icon"))
+	testing.expect(t, !rel_is_icon("stylesheet"))
+	testing.expect(t, !rel_is_icon(""))
+}
+
+// The icon whose size fits the tab best; scalable first; links without sizes after those that fit, the last one.
+@(test)
+icon_choice :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, pick_icon(nil, 32), -1)
+	testing.expect_value(t, pick_icon({{href = "a.ico"}}, 32), 0)
+	testing.expect_value(t, pick_icon({{href = "a.ico"}, {href = "b.ico"}}, 32), 1)   // the last of equals
+	links := []Icon_Link{{href = "16.png", sizes = "16x16"}, {href = "48.png", sizes = "48x48"}, {href = "32.png", sizes = "32x32"}, {href = "x.ico"}}
+	testing.expect_value(t, pick_icon(links, 32), 2)
+	testing.expect_value(t, pick_icon(links, 40), 1)
+	testing.expect_value(t, pick_icon(links, 64), 3)   // nothing large enough: a link without sizes before a too small one
+	testing.expect_value(t, pick_icon({{href = "16.png", sizes = "16x16"}, {href = "s.svg", sizes = "any"}}, 32), 1)
+	testing.expect_value(t, pick_icon({{href = "", sizes = "32x32"}, {href = "b.png", sizes = "16X16 64x64"}}, 32), 1)
+	testing.expect_value(t, pick_icon({{href = "a.png", sizes = "nonsense"}, {href = "b.png", sizes = "8x8"}}, 32), 0)
+}
+
+// ======== first_paint_test.fm ========
+// A held frame goes with a change of the document (its items read the document's text). A pass of the old page's styles leaves it
+// on screen: the layout reads its own pass (style.styled_read_begin; src\tools\e2e\held_styles.odin).
+@(test)
+a_held_frame_goes_with_a_change_of_its_document :: proc(t: ^testing.T) {
+	doc := dom.Document{mutations = 3}
+	styled := style.Styled{serial = 7}
+	old_page := page.Page{doc = &doc, styled = &styled}
+	h := Paint_Hold{state = .Waiting, page = &old_page}
+	h.layout.valid, h.layout.mutations, h.layout.serial = true, 3, 7
+	testing.expect(t, hold_exact(&h), "nothing changed: the frame stands")
+	styled.serial = 8
+	testing.expect(t, hold_exact(&h), "the page's styles were computed again")
+	doc.mutations = 4
+	testing.expect(t, !hold_exact(&h), "the document changed")
+}
+
+// ======== fit_text_test.fm ========
+// fit_text, as a text field with text-overflow: ellipsis shows its placeholder ("Composant, valeur, p…"): the text when
+// it fits, else the longest start that fits with the ellipsis after it.
+@(test)
+fit_text_ends_with_an_ellipsis :: proc(t: ^testing.T) {
+	SIZE :: 14
+	TEXT :: "Composant, valeur, path"
+	ROOM :: 0.75   // of the text's width
+	fs: font.State
+	font.init(&fs)
+	defer font.destroy(&fs)
+	id, ok := font.load_embedded(&fs, font.FALLBACK_UI_DATA)
+	testing.expect(t, ok, "the fallback face loads")
+	full := font.text_width(&fs, id, SIZE, TEXT)
+	testing.expect_value(t, fit_text(&fs, id, SIZE, TEXT, full), TEXT)
+
+	avail := full * ROOM
+	got := fit_text(&fs, id, SIZE, TEXT, avail)
+	testing.expectf(t, strings.has_suffix(got, "…") && len(got) > len("…"), "an ellipsis after a start: %q", fmt.value(got))
+	testing.expectf(t, strings.has_prefix(TEXT, got[:len(got) - len("…")]), "the start of the text: %q", fmt.value(got))
+	testing.expectf(t, font.text_width(&fs, id, SIZE, got) <= avail, "it fits: %q", fmt.value(got))
+	text := TEXT
+	longer := (strings.concatenate(context.temp_allocator, []string{text[:len(got) - len("…") + 1], "…"}) or_else "")
+	testing.expectf(t, font.text_width(&fs, id, SIZE, longer) > avail, "one more letter does not fit: %q", fmt.value(longer))
+}
+
+// ======== font_synthesis_test.fm ========
+// Synthesized italic of a web family without an italic face (CSS font-synthesis: style), as Blink does: an upright
+// static face asked for italic is slanted. DirectWrite reports implicit axes for static faces too (single values): they
+// must not be taken for an ital / slnt axis, which would skip the synthesis.
+@(test)
+web_font_italic_is_synthesized :: proc(t: ^testing.T) {
+	test_app(t)
+	fs := memory.allocator_new(context.allocator, font.State)
+	defer memory.allocator_free_ptr(context.allocator, fs)
+	font.init(fs)
+	defer font.destroy(fs)
+	pf: Page_Fonts
+	page_fonts_init(&pf, fs, 0)
+	defer page_fonts_destroy(&pf)
+	owner := rawptr(uintptr(1))
+	page_fonts_scope(&pf, owner)
+	data := #load("../../examples/site/fonts/roboto.ttf")
+	wf := page.Web_Font{family = "Upright Only", weight = {400, 400}, font_style = .Normal, data = data}
+	testing.expect(t, register_web_face(&pf, owner, &wf), "the face loads")
+	for w in collections.array_alloc_slice(&pf.web) { testing.expect(t, !w.ital && !w.slnt, "a static face has no ital / slnt axis") }
+	families := []string{"Upright Only"}
+	upright := resolve_font(&pf, families, 400, false, nil)
+	italic := resolve_font(&pf, families, 400, true, nil)
+	testing.expect(t, upright != 0 && italic != 0 && upright != italic, "italic is another face")
+	g0 := font.glyph(fs, upright, 32, 'l')
+	g1 := font.glyph(fs, italic, 32, 'l')
+	testing.expectf(t, g1.size.x > g0.size.x + 2, "the italic l leans: ink %v wide, upright %v", fmt.value(g1.size.x), fmt.value(g0.size.x))
+}
+
+// ======== forms_color_test.fm ========
+// <input type="color"> toolkit colour picker popover (forms_shell.odin / forms_shell_other.odin):
+// opens with the input's hex value, applies live changes with "input", commits with "change", and reverts on Escape.
+@(test)
+forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
+	app := test_app(t)
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	loader := fetch.Loader{loop = &loop}
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("test")
+	defer base.scope_close(scope)
+
+	p := page.page_create(&loop, &loader, &settings, scope, "https://example.test/color.html")
+	defer page.page_close(p)
+	page.load_html(p, transmute([]byte)string(`<!doctype html><body><input id="c" type="color" value="#336699"></body>`))
+	el := dom.find_by_id(p.doc, "c")
+	testing.expect(t, el != base.NIL_HANDLE, "color input exists")
+	f := page.page_forms(p)
+	testing.expect_value(t, forms.value(f, el), "#336699")
+
+	// Formatting helper round-trips sRGB to lowercase #rrggbb.
+	testing.expect_value(t, forms_hex_of_srgba(ui.Srgba{1, 0, 0.5, 0.25}), "#ff0080")
+	testing.expect_value(t, forms_hex_of_srgba(ui.Srgba{0, 0, 0, 1}), "#000000")
+
+	// Record DOM "input" and "change" events dispatched onto the colour input.
+	Rec :: struct {
+		p:   ^page.Page,
+		el:  base.Handle,
+		log: collections.Array(string),
+	}
+	rec := Rec{p = p, el = el}
+	defer {
+		for s in collections.array_alloc_slice(&rec.log) { memory.allocator_free_string(context.allocator, s) }
+		collections.array_alloc_destroy(&rec.log)
+	}
+	p.dp.invoke = proc(user: rawptr, l: dom.Listener, event: base.Handle) -> bool {
+		r := (^Rec)(user)
+		ty := dom.event_type(&r.p.dp, event)
+		val := forms.value(page.page_forms(r.p), r.el)
+		collections.array_alloc_append(&r.log, fmt.printf_alloc(context.allocator, "%s:%s", fmt.value(ty), fmt.value(val)))
+		return true
+	}
+	p.dp.user = rawptr(&rec)
+	_, _ = dom.add_listener(p.doc, el, "input", 1, 1, false, false, false)
+	_, _ = dom.add_listener(p.doc, el, "change", 2, 2, false, false, false)
+
+	// Open, live-update, and commit: sets value, fires "input" then "change".
+	forms_color_popover_open(app, p, el)
+	fv := forms_view(app)
+	testing.expect(t, fv.color_pop.open, "popover opened")
+	testing.expect_value(t, fv.color_pop.initial, "#336699")
+	testing.expect_value(t, forms_hex_of_srgba(ui.color_pick_rgba(&fv.color_pop.pick)), "#336699")
+
+	forms_color_popover_apply(app, "#ff8800")
+	testing.expect_value(t, forms.value(f, el), "#ff8800")
+
+	forms_color_popover_close(app, commit = true)
+	testing.expect(t, !fv.color_pop.open, "popover closed after commit")
+	testing.expect_value(t, forms.value(f, el), "#ff8800")
+
+	// Open, live-update, then Escape (revert): restores "#ff8800", fires "input" for revert, no "change".
+	forms_color_popover_open(app, p, el)
+	forms_color_popover_apply(app, "#112233")
+	testing.expect_value(t, forms.value(f, el), "#112233")
+	forms_color_popover_close(app, commit = false, revert = true)
+	testing.expect(t, !fv.color_pop.open, "popover closed after revert")
+	testing.expect_value(t, forms.value(f, el), "#ff8800")
+
+	testing.expect_value(t, (strings.join(context.temp_allocator, collections.array_alloc_slice(&rec.log), ",") or_else ""), "input:#ff8800,change:#ff8800,input:#112233,input:#ff8800")
+
+	// Closing the page while the popover is open clears it via scope cleanup so later apply/close never touch freed memory.
+	p2 := page.page_create(&loop, &loader, &settings, scope, "https://example.test/color2.html")
+	page.load_html(p2, transmute([]byte)string(`<!doctype html><body><input id="c2" type="color" value="#123456"></body>`))
+	el2 := dom.find_by_id(p2.doc, "c2")
+	testing.expect(t, el2 != base.NIL_HANDLE, "second color input exists")
+	forms_color_popover_open(app, p2, el2)
+	testing.expect(t, fv.color_pop.open && fv.color_pop.page == p2, "popover opened on p2")
+	page.page_close(p2)
+	testing.expect(t, !fv.color_pop.open && fv.color_pop.page == nil, "page_close detached popover")
+	forms_color_popover_apply(app, "#abcdef")
+	forms_color_popover_close(app, commit = true)
+	testing.expect(t, !fv.color_pop.open, "subsequent apply/close are no-ops")
+}
+
+// ======== frame_stats_test.fm ========
+// The frame statistics panel keeps its size and its place whatever it shows: the same lines for every section, and the
+// same box for an idle browser and a busy one (it used to grow and shrink as steps ran or stopped, and jump above the
+// status bar it hangs from).
+
+@(private = "file")
+idle_source :: proc() -> Panel_Source { return {} }
+
+@(private = "file")
+busy_source :: proc() -> (s: Panel_Source) {
+	s.n = {frames = 62, fps = 61.7, cpu_mean = 2.5, cpu_p95 = 7.25, cpu_p99 = 31.5, cpu_max = 120.75, gpu_mean = 0.5, gpu_p95 = 1.25,
+		gpu_p99 = 3.5, gpu_max = 9.5, gpu_n = 62, over = 3, gpu_over = 1, budget = 16.67, shown = 60, missed = 2, lat_mean = 12.5,
+		lat_p95 = 30, lat_n = 9, wasm_mean = 0.25, full_restyles = 4, partial_restyles = 1234, working_set = 512 << 20,
+		private_bytes = 300 << 20, mem_valid = true}
+	for k in Hud_Series { s.n.series[k] = 1.5 }
+	s.n.passes = {.None = 0, .Full = 3, .Incremental = 120, .Refresh = 7}
+	s.budget = 16.67
+	s.pacer.hz, s.pacer.live_hz, s.pacer.interval, s.pacer.variable = 144, 144, 1, true
+	s.gpu_timing, s.gpu_have = true, true
+	for k in render.Gpu_Step { s.gpu_last.steps[k].count, s.gpu_last.steps[k].ms = 12345, 0.75 }
+	s.gpu_last.target_changes = 9
+	s.measured_hz, s.shown_total, s.missed_total = 143.9, 100_000, 25
+	s.restyle, s.has_restyle = {restyle = .Full, restyled = 900}, true
+	s.layout, s.has_layout = {lay_pass = .Full, lay_steps = {1, 2, 3, 4, 5}, lay_boxes = 120_000, lay_items = 450_000, lay_pre = {12, 10}}, true
+	s.comp, s.has_comp = {comp_valid = true}, true
+	s.comp.comp.chunks, s.comp.comp.visible = 40, 12
+	s.wasm_modules, s.wasm_timing, s.wasm_compiler = 3, true, "cranelift"
+	s.images = {entries = 77, bytes = 64 << 20, limit = 256 << 20}
+	return
+}
+
+@(test)
+frame_stats_sections_keep_their_lines :: proc(t: ^testing.T) {
+	test_app(t)
+	idle, busy := idle_source(), busy_source()
+	half := busy_source()
+	half.has_layout, half.layout.lay_pass, half.gpu_have, half.n.mem_valid, half.pacer.live_hz = true, .Incremental, false, false, 0
+	half.layout.lay_steps = {0, 2, 0, 0, 0}
+	for s in Panel_Section {
+		a := panel_lines(&idle, s)
+		for other in ([]^Panel_Source{&busy, &half}) {
+			b := panel_lines(other, s)
+			if !testing.expectf(t, len(a) == len(b), "%v: %d lines idle, %d busy", fmt.value((proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s)), fmt.value(len(a)), fmt.value(len(b))) { continue }
+			for l, i in a {
+				testing.expectf(t, l.id == b[i].id && l.heading == b[i].heading, "%v line %d: %s / %s", fmt.value((proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s)), fmt.value(i), fmt.value(l.id), fmt.value(b[i].id))
+			}
+		}
+	}
+	// nothing measured reads the same mark
+	for l in panel_lines(&idle, .Gpu_Steps) { if !l.heading && l.id != "gs_none" && l.id != "gs_kept" && l.id != "gs_hits" { testing.expect_value(t, l.value, STAT_NONE) } }
+}
+
+// Built headless: the panel's body has one size for every data set, in one, two and three columns.
+@(test)
+frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
+	test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	fonts: font.State
+	font.init(&fonts)
+	defer font.destroy(&fonts)
+	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	s := memory.allocator_new(context.allocator, ui.State)
+	defer memory.allocator_free_ptr(context.allocator, s)
+	ui.init(s, &fonts, &theme)
+	defer ui.destroy(s)
+
+	size_of_body :: proc(s: ^ui.State, ui_font: font.Font_Id, src: ^Panel_Source, ncols: int) -> [2]f32 {
+		size: [2]f32
+		for _ in 0 ..< 2 {
+			ui.begin_build(s, {
+				window_size = {1600, 1200}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 13, text_pad = 6},
+			})
+			box := frame_stats_columns(src, frame_stats_layout(ncols), 13 * 17, 13 * 0.6)
+			ui.end_build()
+			size = box.size
+			memory.allocator_free_all(context.temp_allocator)
+		}
+		return size
+	}
+	for ncols in 1 ..= 3 {
+		idle, busy := idle_source(), busy_source()
+		a := size_of_body(s, ui_font, &idle, ncols)
+		b := size_of_body(s, ui_font, &busy, ncols)
+		testing.expectf(t, a == b && a.y > 0, "%d columns: idle %v, busy %v", fmt.value(ncols), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(a[0]), fmt.value(a[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(b[0]), fmt.value(b[1]))))
+	}
+}

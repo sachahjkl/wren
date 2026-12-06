@@ -25,16 +25,16 @@ closed frame, which the engine maps to null).
 
 | member | value | |
 |---|---:|---|
-| `None` | 0 |  |%!(EXTRA false)
-| `I420` | 1 |  |%!(EXTRA false)
-| `I420A` | 2 |  |%!(EXTRA false)
-| `I422` | 3 |  |%!(EXTRA false)
-| `I444` | 4 |  |%!(EXTRA false)
-| `NV12` | 5 |  |%!(EXTRA false)
-| `RGBA` | 6 |  |%!(EXTRA false)
-| `RGBX` | 7 |  |%!(EXTRA false)
-| `BGRA` | 8 |  |%!(EXTRA false)
-| `BGRX` | 9 |  |%!(EXTRA false)
+| `None` | 0 |  |
+| `I420` | 1 |  |
+| `I420A` | 2 |  |
+| `I422` | 3 |  |
+| `I444` | 4 |  |
+| `NV12` | 5 |  |
+| `RGBA` | 6 |  |
+| `RGBX` | 7 |  |
+| `BGRA` | 8 |  |
+| `BGRX` | 9 |  |
 
 ## Functions
 

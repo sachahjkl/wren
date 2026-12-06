@@ -1,33 +1,29 @@
 name: Set up the Wren toolchain on Linux
 description: >-
-  For a job in the debian:bookworm container, after Debian's packages and the checkout: Odin (pinned release, SHA-256 checked),
-  exact dependency stamps from wrentool, cached native libraries (Lexbor, Wren's Rust library) and the JavaScript engine, with
-  Rust installed only when libwren_native.a misses the cache. Every cache is saved immediately after building so a later test
-  failure never discards newly built dependencies.
+  Installs Nix with the project binary cache (https://cache.froment.software), builds wrentool inside `nix develop` with Formula,
+  computes exact dependency stamps, and restores or builds cached native libraries (Lexbor, Wren's Rust library) and the JavaScript engine.
+  Every cache is saved immediately after building so a later test failure never discards newly built dependencies.
 
 runs:
   using: composite
   steps:
-    - name: Odin dev-2026-11a
-      shell: bash
-      env:
-        ODIN_TAG: dev-2026-11a
-        ODIN_SHA256: 65c9f6e97d6f8a30930e151f270ce5aeaa98fe8b2ba49fe067394e2af04f7618
-      run: |
-        # (tried again on an error of the network or of GitHub, a 504 at times: the digest below says whether what came is the archive)
-        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/odin.tar.gz" "https://github.com/odin-lang/Odin/releases/download/$ODIN_TAG/odin-linux-amd64-$ODIN_TAG.tar.gz"
-        echo "$ODIN_SHA256  $RUNNER_TEMP/odin.tar.gz" | sha256sum -c -
-        mkdir -p "$RUNNER_TEMP/odin" && tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
-        dirname "$(find "$RUNNER_TEMP/odin" -maxdepth 2 -name odin -type f | head -1)" >> "$GITHUB_PATH"
+    - uses: DeterminateSystems/nix-installer-action@v16
+    - uses: Mic92/niks3-action@v1
+      with:
+        server-url: https://cache.froment.software
 
     - name: Build wrentool and compute exact dependency stamps
       id: stamps
       shell: bash
       run: |
-        git config --global --add safe.directory "*"   # (the container runs as root, the checkout and its submodules are not root's)
-        mkdir -p build
-        odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool
-        build/wrentool stamp -Profile quick -Features text >> "$GITHUB_OUTPUT"
+        nix develop --command sh -c '
+          set -e
+          mkdir -p build
+          formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+          cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
+          rm -f build/wrentool.o
+          ./build/wrentool stamp -Profile quick -Features text
+        ' >> "$GITHUB_OUTPUT"
 
     - name: Restore Rust library (libwren_native.a)
       id: native-lib
@@ -58,17 +54,7 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: linux-js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
-
-    - name: Rust 1.99.1
-      if: steps.native-lib.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        # (rustup itself: the container has none; its homes named, in a container $HOME is not the user's)
-        export RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo"
-        echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"; echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
-        curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain 1.99.1
-        echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+        key: linux-js-v4-${{ steps.stamps.outputs.js }}
 
     - name: Restore Cargo target and registry
       id: native-cargo
@@ -90,17 +76,21 @@ runs:
     - name: Build missing native libraries and JavaScript engine
       shell: bash
       run: |
-        build/wrentool fetch wasmtime
-        if [ "${{ steps.lexbor.outputs.cache-hit }}" != "true" ]; then
-          CC=clang build/wrentool build lexbor
-        fi
-        if [ "${{ steps.native-lib.outputs.cache-hit }}" != "true" ]; then
-          build/wrentool build native -Profile quick -Features text
-        fi
-        if [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
-          # the JavaScript engine (build.sh deps): its pre-initialization needs the 64 MiB stack, its linker is lld's wasm-ld
-          ( ulimit -s 65536 && odin run src/tools/buildjs -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/buildjs )
-        fi
+        nix develop --command bash -euo pipefail -c '
+          ./build/wrentool fetch wasmtime
+          if [ "${{ steps.lexbor.outputs.cache-hit }}" != "true" ]; then
+            CC=clang ./build/wrentool build lexbor
+          fi
+          if [ "${{ steps.native-lib.outputs.cache-hit }}" != "true" ]; then
+            ./build/wrentool build native -Profile quick -Features text
+          fi
+          if [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
+            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+            cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
+            rm -f build/buildjs.o
+            ( ulimit -s 65536 && ./build/buildjs )
+          fi
+        '
 
     - name: Save Lexbor cache
       if: steps.lexbor.outputs.cache-hit != 'true'
@@ -148,4 +138,4 @@ runs:
           build/js/wren_js.wasmz
           build/js/wren_js.code
           build/js/STAMP
-        key: linux-js-v3-${{ hashFiles('odin.version') }}-${{ steps.stamps.outputs.js }}
+        key: linux-js-v4-${{ steps.stamps.outputs.js }}

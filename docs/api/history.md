@@ -21,8 +21,8 @@ What history.scrollRestoration says: whether the browser restores the scroll pos
 
 | member | value | |
 |---|---:|---|
-| `Auto` | 0 |  |%!(EXTRA false)
-| `Manual` | 1 |  |%!(EXTRA false)
+| `Auto` | 0 |  |
+| `Manual` | 1 |  |
 
 ## Functions
 

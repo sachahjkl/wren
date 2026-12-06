@@ -1,0 +1,10 @@
+#module page
+
+#import "std:os"
+#import "std:sys/windows"
+
+@(private)
+fs_file_truncate :: proc(f: ^os.File, size: i64) -> bool {
+	if f == nil || !f.open { return false }
+	return windows.file_truncate(windows.Handle(f.handle), size)
+}

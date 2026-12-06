@@ -1,0 +1,76 @@
+#+build windows
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+win :: #import "std:sys/windows"
+#import "wb:stacks"
+#import "wb:tools/tooling"
+
+// The run runs itself again on a Windows desktop of its own, which nobody looks at: everything it starts stays there. What a step opens cannot take the focus, the mouse or the keyboard of the
+// person at the machine, whatever it does, and their clicks cannot reach it. (Real input of the machine goes nowhere there: what needs one is -Ui.) What the run prints comes through a file: a console does
+// not cross desktops. The inner run is in a job of this process: this one killed, it dies, and all it started.
+
+// (tooling.on_own_desktop: what a tool that opens a window shares)
+on_own_desktop :: proc(code: ^int) -> bool { return tooling.on_own_desktop(code, TEMP_DIR) }
+
+// What the threads of a process are doing (the code of `wren ctl stacks`).
+process_stacks_text :: proc(pid: int) -> string {
+	text, ok := stacks.process_text(pid)
+	if !ok { return fmt.printf_alloc(context.temp_allocator, "process %d: its stacks cannot be read\n", fmt.value(pid)) }
+	return fmt.printf_alloc(context.temp_allocator, "what process %d is doing:\n%s\n", fmt.value(pid), fmt.value(text))
+}
+
+// A Wren left by a run that was stopped holds build/wren.exe against every build: said at the start.
+warn_programs_running :: proc() {
+	TH32CS_SNAPPROCESS :: 2
+	snapshot := win.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+	if snapshot == win.INVALID_HANDLE_VALUE { return }
+	defer win.CloseHandle(snapshot)
+	build_dir := here("build")
+	entry := win.PROCESSENTRY32W{dwSize = size_of(win.PROCESSENTRY32W)}
+	for ok := win.Process32FirstW(snapshot, &entry); ok; ok = win.Process32NextW(snapshot, &entry) {
+		name, _ := win.wstring_to_utf8(win.wstring(&entry.szExeFile[0]), -1, context.temp_allocator)
+		if !strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, name), "wren") { continue }
+		process := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID)
+		if process == nil { continue }
+		defer win.CloseHandle(process)
+		text := tooling.process_image_path(process)
+		if strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, text), strings.to_lower_alloc(context.temp_allocator, build_dir)) {
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "warning: %s (pid %d) runs from this worktree's build folder: a build of the browser cannot replace it\n", fmt.value(name), fmt.value(entry.th32ProcessID)))
+		}
+	}
+}
+
+// The emoji font and Unicode's emoji data (the toolkit's tests/colr skip without them), before the steps start. The toolkit's own tool, pinned by commit and SHA-256: once on a machine.
+fetch_emoji_when_missing :: proc() {
+	if os.path_exists("build/emoji/NotoColorEmoji-COLRv1.ttf") && os.path_exists("build/emoji/emoji-test.txt") && os.path_exists("build/emoji/emoji-data.txt") { return }
+	_ = tooling.run({command = {formula_program(), "run", "ext/gui_toolkit/tools/trame", "--collection", "trame=ext/gui_toolkit/src", "--collection", "vendor=ext/gui_toolkit/vendor", "--", "fetch_emoji", "-dest:build/emoji", "-unicode"}, log = fmt.printf_alloc(context.temp_allocator, "%s/fetch_emoji.log", fmt.value(LOG_DIR))})
+}
+
+// The Direct3D 12 runtime (Agility SDK embedded in programs, WARP 1.0.22 and the debug layer beside test programs in build/),
+// before the steps start. The toolkit's own tool pins every file by SHA-256: once on a machine.
+fetch_d3d12_when_missing :: proc() {
+	if !os.path_exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") || !os.path_exists("ext/gui_toolkit/build/d3d10warp.dll") || !os.path_exists("ext/gui_toolkit/build/D3D12/d3d12SDKLayers.dll") {
+		_ = os.make_directory_all_err("ext/gui_toolkit/build")
+		_ = tooling.run({command = {formula_program(), "run", "tools/trame", "--collection", "trame=src", "--collection", "vendor=vendor", "--", "fetch_d3d12", "-debug"}, dir = "ext/gui_toolkit", log = fmt.printf_alloc(context.temp_allocator, "%s/fetch_d3d12.log", fmt.value(here(LOG_DIR)))})
+	}
+	copy_d3d12_test_dlls("build")
+	if os.path_exists("build/d3d10warp.dll") {
+		os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
+	}
+}
+
+// Copies WARP 1.0.22 and the D3D12 debug layer beside test executables in `dest` (never shipped in release packages).
+copy_d3d12_test_dlls :: proc(dest: string) {
+	files := [2][2]string{{"d3d10warp.dll", ""}, {"d3d12SDKLayers.dll", "D3D12"}}
+	for f in files {
+		src := f[1] == "" ? fmt.printf_alloc(context.temp_allocator, "ext/gui_toolkit/build/%s", fmt.value(f[0])) : fmt.printf_alloc(context.temp_allocator, "ext/gui_toolkit/build/%s/%s", fmt.value(f[1]), fmt.value(f[0]))
+		dir := f[1] == "" ? dest : fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dest), fmt.value(f[1]))
+		dst := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(f[0]))
+		if !os.path_exists(src) || os.path_exists(dst) { continue }
+		_ = os.make_directory_all_err(dir)
+		_ = os.copy_file(dst, src)
+	}
+}

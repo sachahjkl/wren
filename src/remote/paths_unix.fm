@@ -1,0 +1,11 @@
+#+build linux, darwin, freebsd, openbsd, netbsd
+#module remote
+
+filepath :: #import "std:path"
+#import "std:os"
+
+// The full path of `p` (relative to the current folder, `.` and `..` resolved), or `p` itself.
+full_path :: proc(p: string) -> string {
+	abs, err := os.path_abs(context.temp_allocator, p)
+	return err ? abs : p
+}

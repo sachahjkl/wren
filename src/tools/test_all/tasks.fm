@@ -1,0 +1,291 @@
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/builder"
+#import "std:collections"
+#import "std:memory"
+#import "std:threads"
+
+// The actions a program of their own would only wrap: done on a thread of this one.
+
+task_js_engine :: proc(t: ^Task_Run) -> bool {
+	return tooling.build_js_engine({log = t.log})
+}
+
+// build/wren.com, when a source is newer than it (a test that runs it holds the file: two steps must not both write it).
+task_launcher :: proc(t: ^Task_Run) -> bool {
+	return builder.launcher(t.log)
+}
+
+// Is the program of this variant newer than everything it is built from? (The build takes a minute even when nothing changed: Odin compiles the whole program every time.) The sources of the browser and of the
+// toolkit, not their tests; the libraries and the engine's image it links or embeds.
+browser_fresh :: proc(program: string) -> bool {
+	built, ok := tooling.modified(program)
+	if !ok { return false }
+	for f in ([]string{"flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib"}) {
+		t, has := tooling.modified(f)
+		if !has || time.time_diff(built, t) > 0 { return false }
+	}
+	keep :: proc(path: string) -> bool {
+		if !tooling.is_source_of_a_program(path) { return false }
+		p, _ := strings.replace_all(context.temp_allocator, path, "\\", "/")
+		return !strings.contains(p, "/src/tools/e2e/") && !strings.contains(p, "/src/e2e/") && !strings.has_prefix(p, "src/tools/e2e/") && !strings.has_prefix(p, "src/e2e/")
+	}
+	for dir in ([]string{"src", "ext/gui_toolkit", "api", "sdk"}) {
+		if tooling.any_newer(dir, built, keep) { return false }
+	}
+	return true
+}
+
+// The browser's build (wrentool build, package builder), done here: what the compilers say goes to the step's log.
+task_browser :: proc(t: ^Task_Run) -> bool {
+	o := builder.options_from_env(t.arg == "check" ? .Check : .Dev)
+	o.log = t.log
+	if browser_fresh(builder.program_of(o)) { return true }
+	return builder.browser(o)
+}
+
+// (nothing when the browser is newer than its sources, as the browser's step: a release build that the release workflow
+// tests must not get the dev profile of the native library under it, which would make the browser's step rebuild it as dev)
+// The generated web API too: the browser's build and the test program's compile read it, and run side by side (steps.odin), so it has
+// one writer that both wait for; the browser's build then finds it up to date.
+task_dependencies :: proc(t: ^Task_Run) -> bool {
+	o := builder.options_from_env(.Dev)
+	o.log = t.log
+	if browser_fresh(builder.program_of(o)) { return true }
+	return builder.dependencies(o) && builder.bindgen(o)
+}
+
+// The Octane files the cost gate measures (`arg`: its limits file, whose first word on a line is a benchmark), pinned (tooling.octane_fetch).
+task_octane :: proc(t: ^Task_Run) -> bool {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, t.arg)
+	if err != .None { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "cannot read %s\n", fmt.value(t.arg))); return false }
+	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		text := line
+		if k := strings.index_byte(text, '#'); k >= 0 { text = text[:k] }
+		if fields := strings.fields_alloc(context.temp_allocator, text); len(fields) > 0 { collections.array_alloc_append(&names, fields[0]) }
+	}
+	return tooling.octane_fetch(tooling.OCTANE_DIR, collections.array_alloc_slice(&names), t.log)
+}
+
+task_testserver :: proc(t: ^Task_Run) -> bool {
+	return tooling.ensure_testserver(t.log)
+}
+
+// A runner of the suites, its compile kept while nothing changed (-Quick: one module per package, seconds instead of a minute; the whole-program build pays off on a full run). `arg`: its folder of src/tools
+// (or folder=program, a program of another name in build), and "quick".
+// (No linker flag for the stack: a runner runs its scripts on threads it makes with the stack they need, tooling.JS_THREAD_STACK_BYTES. src/tools/jsengine is the exception: it calls Wasm on its main thread.)
+task_runner :: proc(t: ^Task_Run) -> bool {
+	fields := strings.fields_alloc(context.temp_allocator, t.arg)
+	name, program := fields[0], fields[0]
+	if k := strings.index_byte(name, '='); k >= 0 { name, program = fields[0][:k], fields[0][k + 1:] }
+	quick := len(fields) > 1
+	main_thread_wasm := name == "jsengine"
+	out := exe(fmt.printf_alloc(context.temp_allocator, "build/%s", fmt.value(program)))
+	flags := fmt.printf_alloc(context.temp_allocator, "%s %v %s", fmt.value(name), fmt.value(quick), fmt.value(main_thread_wasm ? "main-stack" : "own-stack"))
+	cmd := join({formula_program(), "build", fmt.printf_alloc(context.temp_allocator, "src/tools/%s", fmt.value(name))}, COMMON_COLLECTIONS, quick ? nil : []string{"--release"}, {"-o", out})
+	return tooling.build_if_stale(out, flags, cmd, t.log)
+}
+
+// No runtime.default_context / heap_allocator / default_allocator outside src/base/memory.fm.
+task_process_allocators :: proc(t: ^Task_Run) -> bool {
+	PATTERNS := []string{"runtime.default_context()", "runtime.heap_allocator()", "runtime.default_allocator()"}   // memcheck: what it looks for
+	hits := 0
+	walk_sources :: proc(dir: string, patterns: []string, t: ^Task_Run, hits: ^int) {
+		entries, err := os.read_directory_entries_err(context.allocator, dir)
+		if err != .None { return }
+		defer os.file_info_slice_delete(entries, context.allocator)
+		for e in entries {
+			if e.type == .Directory { walk_sources(e.fullpath, patterns, t, hits); continue }
+			if !strings.has_suffix(e.name, ".fm") || strings.has_suffix(e.name, "_test.fm") { continue }
+			path, _ := strings.replace_all(context.temp_allocator, e.fullpath, "\\", "/")
+			if strings.has_suffix(path, "src/base/memory.fm") { continue }
+			data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
+			if rerr != .None { continue }
+			text := string(data)
+			n := 0
+			for line in strings.split_lines_iterator(&text) {
+				n += 1
+				for p in patterns {
+					if strings.contains(line, p) && !strings.contains(line, "// memcheck: ") {
+						task_say(t, "%s:%d: %s", fmt.value(path), fmt.value(n), fmt.value(strings.trim_space(line)))
+						hits^ += 1
+						break
+					}
+				}
+			}
+			memory.allocator_free_all(context.temp_allocator)
+		}
+	}
+	walk_sources("src", PATTERNS, t, &hits)
+	return hits == 0
+}
+
+task_lint_globals :: proc(t: ^Task_Run) -> bool {
+	return lint_globals(log = t.log)
+}
+
+task_lint_address :: proc(t: ^Task_Run) -> bool {
+	return lint_address(log = t.log)
+}
+
+task_lint_sleeps :: proc(t: ^Task_Run) -> bool {
+	return lint_test_sleeps(log = t.log)
+}
+
+task_lint_test_inits :: proc(t: ^Task_Run) -> bool {
+	return lint_test_inits(log = t.log)
+}
+
+task_lint_unicode_case :: proc(t: ^Task_Run) -> bool {
+	return lint_unicode_case(log = t.log)
+}
+
+task_lint_prefs :: proc(t: ^Task_Run) -> bool {
+	return lint_prefs(log = t.log)
+}
+
+// A licence issued with the development pair verifies; an altered one and one of another key do not; keygen refuses a path inside the repository.
+task_license_tool :: proc(t: ^Task_Run) -> bool {
+	LICENSE_FILE :: "build/tmp/license_tool_test.wrenlicense"
+	PRIVATE_KEY :: "build/tmp/license_tool_private.key"
+	OTHER_KEY :: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	VERDICT :: "VALID: Patron licence of Test Name"
+	// (a byte of the signature, past the first dot)
+	ALTERED_AT :: 12
+	tool := exe("build/license")
+	_ = os.remove(LICENSE_FILE)
+	if task_exec(t, {tool, "licence", "issue", "-dev", "-name:Test Name", "-email:t@example.org", "-edition:patron", "-order:T-1", "-out:" + LICENSE_FILE}) != 0 { task_say(t, "issue failed"); return false }
+	text, code := tooling.capture({tool, "licence", "verify", LICENSE_FILE, "-dev"})
+	tooling.append_text(t.log, text)
+	if code != 0 || !strings.contains(text, VERDICT) { task_say(t, "verify failed"); return false }
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, LICENSE_FILE)
+	if err != .None { task_say(t, "the licence was not written"); return false }
+	body := strings.allocator_builder_make(context.temp_allocator)
+	rest := string(data)
+	for line in strings.split_lines_iterator(&rest) { if !strings.has_prefix(line, "#") { strings.allocator_builder_append_string(&body, strings.trim_right(line, "\r")) } }
+	line := strings.allocator_builder_to_bytes(&body)
+	dot := strings.index_byte(string(line), '.')
+	if dot < 0 || dot + ALTERED_AT >= len(line) { task_say(t, "not a licence: %s", fmt.value(string(line))); return false }
+	at := dot + ALTERED_AT
+	line[at] = line[at] == 'A' ? 'B' : 'A'
+	if task_exec(t, {tool, "licence", "verify", (strings.concatenate(context.temp_allocator, []string{"-text:", string(line)}) or_else ""), "-dev"}) == 0 { task_say(t, "an altered licence verified"); return false }
+	if task_exec(t, {tool, "licence", "verify", LICENSE_FILE, "-public:" + OTHER_KEY}) == 0 { task_say(t, "a licence verified with another key"); return false }
+	if task_exec(t, {tool, "licence", "keygen", "-private:" + PRIVATE_KEY}) == 0 { task_say(t, "keygen wrote a private key inside the repository"); _ = os.remove(PRIVATE_KEY); return false }
+	return true
+}
+
+// licence/worker with node 22.18+ or bun; SKIP without either.
+task_license_worker :: proc(t: ^Task_Run) -> bool {
+	NODE_MAJOR :: 22
+	NODE_MINOR :: 18
+	has_node := false
+	if text, code := tooling.capture({"node", "-p", "process.versions.node"}); code == 0 {
+		parts := strings.split_alloc(context.temp_allocator, strings.trim_space(text), ".")
+		if len(parts) >= 2 {
+			major, minor := parse_or_zero(parts[0]), parse_or_zero(parts[1])
+			has_node = major > NODE_MAJOR || (major == NODE_MAJOR && minor >= NODE_MINOR)
+		}
+	}
+	_, bun_code := tooling.capture({"bun", "--version"})
+	if !has_node && bun_code != 0 {
+		task_say(t, "SKIP: neither node 22.18+ nor bun is installed")
+		return true
+	}
+	env := []string{fmt.printf_alloc(context.temp_allocator, "WREN_LICENSE_EXE=%s", fmt.value(here(exe("build/license_worker"))))}
+	if has_node {
+		// (the shell expands nothing here: node's own --test takes the pattern)
+		return task_exec(t, {"node", "--test", "test/*.test.ts"}, env, "licence/worker") == 0
+	}
+	return task_exec(t, {"bun", "test", "test/"}, env, "licence/worker") == 0
+}
+
+parse_or_zero :: proc(s: string) -> int {
+	v := 0
+	for c in s { if c >= '0' && c <= '9' { v = v * 10 + int(c - '0') } }
+	return v
+}
+
+// build/fetch against build/testserver: what a slow consumer, a cancel and queued streams do to memory and to what is in flight, on real sockets.
+Stress_Case :: struct {
+	title:   string,
+	args:    []string,
+	expect:  string,   // a regular expression its output must match
+	peak_mb: int,      // the most its working set may reach (0: not checked)
+}
+
+// How long the server may take to listen.
+SERVER_LISTEN_LIMIT :: 60 * time.Second
+SERVER_POLL :: 20 * time.Millisecond
+// How long one case of build/fetch may take: the largest is 100 MB through a slow consumer, seconds on loopback.
+FETCH_CASE_LIMIT :: 120 * time.Second
+// The default first port the server tries when this run's block does not say otherwise.
+FLAT_MEMORY_MB :: 60
+QUEUED_MEMORY_MB :: 100
+BYTES_PER_MB :: 1048576
+
+task_net_stress :: proc(t: ^Task_Run) -> bool {
+	port_file := fmt.printf_alloc(context.temp_allocator, "%s/net_stress_%d.port", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+	_ = os.remove(port_file)
+	server, why := tooling.spawn({command = {tooling.TESTSERVER_EXE, "-scan", "-port-file", port_file, "-parent-pid", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(os.get_pid()))}, log = t.log})
+	if why != "" { task_say(t, "the test server cannot start: %s", fmt.value(why)); return false }
+	defer tooling.release(&server)
+	base := 0
+	began := os.tick_now()
+	for base <= 0 {
+		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, port_file); err == .None { base = parse_or_zero(string(data)) }
+		if done, _ := tooling.poll(&server); done { task_say(t, "the test server stopped at once"); return false }
+		if os.tick_since(began) > SERVER_LISTEN_LIMIT { task_say(t, "the test server did not listen"); return false }
+		if base <= 0 { threads.sleep_milliseconds(i64(SERVER_POLL) / 1_000_000) }
+	}
+	_ = os.remove(port_file)
+	h := fmt.printf_alloc(context.temp_allocator, "http://127.0.0.1:%d", fmt.value(base))
+	escaped := regex_escaped(h)
+	big := fmt.printf_alloc(context.temp_allocator, "%s/big?mb=%d", fmt.value(h), fmt.value(NET_STRESS_MB))
+	whole := fmt.printf_alloc(context.temp_allocator, "done: %d bytes", fmt.value(NET_STRESS_MB * BYTES_PER_MB))
+	cases := []Stress_Case{
+		{"hello over http", {fmt.printf_alloc(context.temp_allocator, "%s/", fmt.value(h)), "--print"}, "hello</h1>", 0},
+		{"gzip is decompressed", {fmt.printf_alloc(context.temp_allocator, "%s/gzip", fmt.value(h)), "--collect"}, "done: 130000 bytes", 0},
+		{"redirect chain is followed", {fmt.printf_alloc(context.temp_allocator, "%s/redirect?n=4", fmt.value(h))}, fmt.printf_alloc(context.temp_allocator, "final=%s/\\s", fmt.value(escaped)), 0},
+		{"404 is a response, not an error", {fmt.printf_alloc(context.temp_allocator, "%s/status/404", fmt.value(h))}, "404", 0},
+		{"POST with body and header", {fmt.printf_alloc(context.temp_allocator, "%s/echo", fmt.value(h)), "--method", "POST", "--body", "abcdef", "--header", "X-Test: yes", "--print"}, `POST 6 bytes, X-Test="yes"`, 0},
+		{"self-signed https is rejected", {fmt.printf_alloc(context.temp_allocator, "https://127.0.0.1:%d/", fmt.value(base + 1))}, "FAILED: secure connection failed", 0},
+		{"bad URL fails cleanly", {"http://"}, "invalid URL", 0},
+		{"unreachable port fails cleanly", {"http://127.0.0.1:12345/"}, "FAILED: could not connect", 0},
+		{"real https (example.com)", {"https://example.com/"}, "done:", 0},
+		{fmt.printf_alloc(context.temp_allocator, "stream %d MB with a slow consumer: memory stays flat", fmt.value(NET_STRESS_MB)), {"--slow-ms", "2", big}, whole, FLAT_MEMORY_MB},
+		{fmt.printf_alloc(context.temp_allocator, "collect %d MB", fmt.value(NET_STRESS_MB)), {"--collect", big}, whole, 0},
+		{"max-body 10 MB fails early", {"--max-body", "10000000", big}, "response body too large", FLAT_MEMORY_MB},
+		{"cancel mid-stream leaves nothing in flight", {"--cancel-ms", "50", fmt.printf_alloc(context.temp_allocator, "%s/slow", fmt.value(h))}, "cancel -> true, in flight now: 0", 0},
+		{"cancel a big download", {"--cancel-ms", "30", big}, "after scope close: in_flight=0", FLAT_MEMORY_MB},
+		{"200 concurrent requests", {"--many", "200", fmt.printf_alloc(context.temp_allocator, "%s/", fmt.value(h))}, "pending=0 in_flight=0 failures=0", 0},
+		{"24 queued 10 MB streams (6 per host at a time, none may time out)", {"--many", "24", "--slow-ms", "1", fmt.printf_alloc(context.temp_allocator, "%s/big?mb=10", fmt.value(h))}, "pending=0 in_flight=0 failures=0", QUEUED_MEMORY_MB},
+	}
+	failed := 0
+	for c in cases {
+		output := fmt.printf_alloc(context.temp_allocator, "%s/net_stress_%d.txt", fmt.value(TEMP_DIR), fmt.value(os.get_pid()))
+		_ = os.remove(output)
+		p, spawn_why := tooling.spawn({command = join({exe("build/fetch")}, c.args), log = output})
+		if spawn_why != "" { task_say(t, "build/fetch cannot start: %s", fmt.value(spawn_why)); return false }
+		code, _ := tooling.wait(&p, FETCH_CASE_LIMIT)
+		u := tooling.usage(&p)
+		tooling.release(&p)
+		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, output)
+		_ = os.remove(output)
+		good := true
+		r, err := pattern_compile(c.expect, context.temp_allocator)
+		if err != "" || !matches(&r, string(data)) { good = false }
+		peak := int(u.peak_bytes / BYTES_PER_MB)
+		if c.peak_mb > 0 && peak > c.peak_mb { good = false }
+		if !good { failed += 1 }
+		task_say(t, "%s %s  (exit %d, peak %d MB)", fmt.value(good ? "PASS" : "FAIL"), fmt.value(c.title), fmt.value(code), fmt.value(peak))
+		if !good { tooling.append_text(t.log, fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(string(data)))) }
+	}
+	task_say(t, "failed: %d", fmt.value(failed))
+	return failed == 0
+}

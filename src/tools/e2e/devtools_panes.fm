@@ -1,0 +1,143 @@
+#module e2e_scenarios
+
+// The developer tools' panels docked by the toolkit's dock (devtools_layout.odin), driven by the harness's input at the boxes a
+// screen reader is told of (their tabs, tab lists, tab panels and separators): the Styles tab dragged onto the square under
+// the middle of the DOM tree's stack (it splits it: Styles below the tree), the Console dragged out of its strip onto no square
+// (it floats over the panel), docked back by a double click on its strip, the layouts kept by the profile after the browser
+// starts again; the panel docked under the page dragged up to nearly the whole window; the Console's stack under the others
+// (the drawer of old) resized and folded by its separator.
+
+fmt :: #import "std:format"
+#import "std:strings"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:e2e"
+#import "std:os"
+
+@(private = "file") PANES_SIZE :: [2]int{1280, 800}
+@(private = "file") PANES_DPI :: 96
+@(private = "file") PANES_PAGE :: `<!doctype html><meta charset=utf-8><title>static</title><body style="margin:0;background:#fff"><h1 id=h>Nothing moves</h1>`
+// The square under the middle of a stack: its middle this far below the stack's (px): the toolkit's DOCK_MARKER_EM and
+// DOCK_MARKER_GAP_EM at the panel's text (2.35 em; any text from 9 to 20 px puts this point on the square).
+@(private = "file") MARKER_BELOW :: 28
+// A tab dropped this far into the Elements panel's body (px from its top left) is on no square: it floats there.
+@(private = "file") FLOAT_AT :: [2]f64{120, 60}
+// The empty part of a floating panel's strip: this far left of its end (its menu button is before it).
+@(private = "file") GRAB_FROM_END :: 40
+@(private = "file") DOCK_TOP_Y :: 120            // where the panel's bar is dragged to: the panel takes nearly all the window
+@(private = "file") DOCK_AT_LEAST :: 600         // its height then (px): more than the 70 % of the window it was held to
+@(private = "file") DRAWER_TALLER :: 50          // how far the Console stack's separator is dragged up (px)
+@(private = "file") WITHIN :: 4                  // px: a separator's own width, rounding
+@(private = "file") DRAWER_LAYOUT :: "dock1 y0.700([*elements,network,application,performance,memory] [*console])"
+
+@(private = "file")
+entry :: proc(s: ^e2e.Session, role: platform.A11y_Role, name: string, prefix: bool = false, loc := #caller_location) -> e2e.A11y_Entry {
+	Want :: struct { role: platform.A11y_Role, name: string, prefix: bool }
+	w := Want{role, name, prefix}
+	match :: proc(e: e2e.A11y_Entry, w: Want) -> bool { return e.role == w.role && (w.prefix ? strings.has_prefix(e.name, w.name) : e.name == w.name) }
+	e2e.wait_until(s, w, proc(s: ^e2e.Session, w: Want) -> bool {
+		for e in e2e.a11y_tree(s) { if match(e, w) { return true } }
+		return false
+	}, fmt.printf_alloc(context.temp_allocator, "a %v named %q", fmt.value((proc "contextless" (_v: platform.A11y_Role) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Text_Run: return "Text_Run"; case .Cell: return "Cell"; case .Label: return "Label"; case .Image: return "Image"; case .Link: return "Link"; case .Row: return "Row"; case .List_Item: return "List_Item"; case .List_Marker: return "List_Marker"; case .Tree_Item: return "Tree_Item"; case .List_Box_Option: return "List_Box_Option"; case .Menu_Item: return "Menu_Item"; case .Menu_List_Option: return "Menu_List_Option"; case .Paragraph: return "Paragraph"; case .Generic_Container: return "Generic_Container"; case .Check_Box: return "Check_Box"; case .Radio_Button: return "Radio_Button"; case .Text_Input: return "Text_Input"; case .Button: return "Button"; case .Default_Button: return "Default_Button"; case .Pane: return "Pane"; case .Row_Header: return "Row_Header"; case .Column_Header: return "Column_Header"; case .Row_Group: return "Row_Group"; case .List: return "List"; case .Table: return "Table"; case .Layout_Table_Cell: return "Layout_Table_Cell"; case .Layout_Table_Row: return "Layout_Table_Row"; case .Layout_Table: return "Layout_Table"; case .Switch: return "Switch"; case .Menu: return "Menu"; case .Multiline_Text_Input: return "Multiline_Text_Input"; case .Search_Input: return "Search_Input"; case .Date_Input: return "Date_Input"; case .Date_Time_Input: return "Date_Time_Input"; case .Week_Input: return "Week_Input"; case .Month_Input: return "Month_Input"; case .Time_Input: return "Time_Input"; case .Email_Input: return "Email_Input"; case .Number_Input: return "Number_Input"; case .Password_Input: return "Password_Input"; case .Phone_Number_Input: return "Phone_Number_Input"; case .Url_Input: return "Url_Input"; case .Abbr: return "Abbr"; case .Alert: return "Alert"; case .Alert_Dialog: return "Alert_Dialog"; case .Application: return "Application"; case .Article: return "Article"; case .Audio: return "Audio"; case .Banner: return "Banner"; case .Blockquote: return "Blockquote"; case .Canvas: return "Canvas"; case .Caption: return "Caption"; case .Caret: return "Caret"; case .Code: return "Code"; case .Color_Well: return "Color_Well"; case .Combo_Box: return "Combo_Box"; case .Editable_Combo_Box: return "Editable_Combo_Box"; case .Complementary: return "Complementary"; case .Comment: return "Comment"; case .Content_Deletion: return "Content_Deletion"; case .Content_Insertion: return "Content_Insertion"; case .Content_Info: return "Content_Info"; case .Definition: return "Definition"; case .Description_List: return "Description_List"; case .Details: return "Details"; case .Dialog: return "Dialog"; case .Disclosure_Triangle: return "Disclosure_Triangle"; case .Document: return "Document"; case .Embedded_Object: return "Embedded_Object"; case .Emphasis: return "Emphasis"; case .Feed: return "Feed"; case .Figure_Caption: return "Figure_Caption"; case .Figure: return "Figure"; case .Footer: return "Footer"; case .Form: return "Form"; case .Grid: return "Grid"; case .Grid_Cell: return "Grid_Cell"; case .Group: return "Group"; case .Header: return "Header"; case .Heading: return "Heading"; case .Iframe: return "Iframe"; case .Iframe_Presentational: return "Iframe_Presentational"; case .Ime_Candidate: return "Ime_Candidate"; case .Keyboard: return "Keyboard"; case .Legend: return "Legend"; case .Line_Break: return "Line_Break"; case .List_Box: return "List_Box"; case .Log: return "Log"; case .Main: return "Main"; case .Mark: return "Mark"; case .Marquee: return "Marquee"; case .Math: return "Math"; case .Menu_Bar: return "Menu_Bar"; case .Menu_Item_Check_Box: return "Menu_Item_Check_Box"; case .Menu_Item_Radio: return "Menu_Item_Radio"; case .Menu_List_Popup: return "Menu_List_Popup"; case .Meter: return "Meter"; case .Navigation: return "Navigation"; case .Note: return "Note"; case .Plugin_Object: return "Plugin_Object"; case .Progress_Indicator: return "Progress_Indicator"; case .Radio_Group: return "Radio_Group"; case .Region: return "Region"; case .Root_Web_Area: return "Root_Web_Area"; case .Ruby: return "Ruby"; case .Ruby_Annotation: return "Ruby_Annotation"; case .Scroll_Bar: return "Scroll_Bar"; case .Scroll_View: return "Scroll_View"; case .Search: return "Search"; case .Section: return "Section"; case .Section_Footer: return "Section_Footer"; case .Section_Header: return "Section_Header"; case .Slider: return "Slider"; case .Spin_Button: return "Spin_Button"; case .Splitter: return "Splitter"; case .Status: return "Status"; case .Strong: return "Strong"; case .Suggestion: return "Suggestion"; case .Svg_Root: return "Svg_Root"; case .Tab: return "Tab"; case .Tab_List: return "Tab_List"; case .Tab_Panel: return "Tab_Panel"; case .Term: return "Term"; case .Time: return "Time"; case .Timer: return "Timer"; case .Title_Bar: return "Title_Bar"; case .Toolbar: return "Toolbar"; case .Tooltip: return "Tooltip"; case .Tree: return "Tree"; case .Tree_Grid: return "Tree_Grid"; case .Video: return "Video"; case .Web_View: return "Web_View"; case .Window: return "Window"; case .Pdf_Actionable_Highlight: return "Pdf_Actionable_Highlight"; case .Pdf_Root: return "Pdf_Root"; case .Graphics_Document: return "Graphics_Document"; case .Graphics_Object: return "Graphics_Object"; case .Graphics_Symbol: return "Graphics_Symbol"; case .Doc_Abstract: return "Doc_Abstract"; case .Doc_Acknowledgements: return "Doc_Acknowledgements"; case .Doc_Afterword: return "Doc_Afterword"; case .Doc_Appendix: return "Doc_Appendix"; case .Doc_Back_Link: return "Doc_Back_Link"; case .Doc_Biblio_Entry: return "Doc_Biblio_Entry"; case .Doc_Bibliography: return "Doc_Bibliography"; case .Doc_Biblio_Ref: return "Doc_Biblio_Ref"; case .Doc_Chapter: return "Doc_Chapter"; case .Doc_Colophon: return "Doc_Colophon"; case .Doc_Conclusion: return "Doc_Conclusion"; case .Doc_Cover: return "Doc_Cover"; case .Doc_Credit: return "Doc_Credit"; case .Doc_Credits: return "Doc_Credits"; case .Doc_Dedication: return "Doc_Dedication"; case .Doc_Endnote: return "Doc_Endnote"; case .Doc_Endnotes: return "Doc_Endnotes"; case .Doc_Epigraph: return "Doc_Epigraph"; case .Doc_Epilogue: return "Doc_Epilogue"; case .Doc_Errata: return "Doc_Errata"; case .Doc_Example: return "Doc_Example"; case .Doc_Footnote: return "Doc_Footnote"; case .Doc_Foreword: return "Doc_Foreword"; case .Doc_Glossary: return "Doc_Glossary"; case .Doc_Gloss_Ref: return "Doc_Gloss_Ref"; case .Doc_Index: return "Doc_Index"; case .Doc_Introduction: return "Doc_Introduction"; case .Doc_Note_Ref: return "Doc_Note_Ref"; case .Doc_Notice: return "Doc_Notice"; case .Doc_Page_Break: return "Doc_Page_Break"; case .Doc_Page_Footer: return "Doc_Page_Footer"; case .Doc_Page_Header: return "Doc_Page_Header"; case .Doc_Page_List: return "Doc_Page_List"; case .Doc_Part: return "Doc_Part"; case .Doc_Preface: return "Doc_Preface"; case .Doc_Prologue: return "Doc_Prologue"; case .Doc_Pullquote: return "Doc_Pullquote"; case .Doc_Qna: return "Doc_Qna"; case .Doc_Subtitle: return "Doc_Subtitle"; case .Doc_Tip: return "Doc_Tip"; case .Doc_Toc: return "Doc_Toc"; case .List_Grid: return "List_Grid"; case .Terminal: return "Terminal"; }; return "" })(role)), fmt.value(name)), loc = loc)
+	for e in e2e.a11y_tree(s, loc) { if match(e, w) { return e } }
+	return {}
+}
+
+@(private = "file")
+middle :: proc(e: e2e.A11y_Entry) -> e2e.Point { return {(e.bounds[0] + e.bounds[2]) * 0.5, (e.bounds[1] + e.bounds[3]) * 0.5} }
+
+@(private = "file")
+drag :: proc(s: ^e2e.Session, from, to: e2e.Point, loc := #caller_location) {
+	e2e.hover(s, from, .Window, loc = loc)
+	e2e.press(s, from, .Window, loc = loc)
+	e2e.hover(s, {(from.x + to.x) * 0.5, (from.y + to.y) * 0.5}, .Window, loc = loc)
+	e2e.hover(s, to, .Window, loc = loc)
+	e2e.release(s, to, .Window, loc = loc)
+	e2e.wait_frames(s, 2, loc = loc)
+}
+
+@(private = "file")
+pref_has :: proc(s: ^e2e.Session, name, part: string, loc := #caller_location) -> bool { return strings.contains(e2e.pref_get(s, name, loc), part) }
+
+@(test)
+devtools_panels_docked_by_dragging_their_tabs :: proc(t: ^testing.T) {
+	page := e2e.file_page(e2e.temp_folder(t), "static.html", PANES_PAGE)
+	options := e2e.Options{size = PANES_SIZE, dpi = PANES_DPI, url = page, profile = e2e.temp_profile(t),
+		prefs = {"browser.devtools.visible=true", "browser.devtools.tab=elements"}}
+	s := e2e.start(t, options)
+	e2e.open_devtools(s, "elements", "bottom")   // (where they sit is the view's memory: the restart keeps it)
+	e2e.a11y_capture(s)
+	e2e.wait_chrome_still(s)
+
+	// the Styles tab onto the square under the middle of the tree's stack: Styles below the tree
+	strip := entry(s, .Tab_List, "DOM tree")
+	tree := entry(s, .Tab_Panel, "DOM tree")
+	stack := e2e.Point{(strip.bounds[0] + tree.bounds[2]) * 0.5, (strip.bounds[1] + tree.bounds[3]) * 0.5}
+	drag(s, middle(entry(s, .Tab, "Styles")), {stack.x, stack.y + MARKER_BELOW})
+	layout := e2e.pref_get(s, "browser.devtools.elements.layout")
+	testing.expectf(t, strings.contains(layout, "y0.500([*tree] [*styles])"), "Styles is below the tree: %s", fmt.value(layout))
+	styles := entry(s, .Tab_Panel, "Styles")
+	tree = entry(s, .Tab_Panel, "DOM tree")
+	testing.expectf(t, styles.bounds[1] >= tree.bounds[3] && styles.bounds[0] == tree.bounds[0], "Styles [%v,%v,%v,%v] is under the tree [%v,%v,%v,%v]", fmt.value(styles.bounds[0]), fmt.value(styles.bounds[1]), fmt.value(styles.bounds[2]), fmt.value(styles.bounds[3]), fmt.value(tree.bounds[0]), fmt.value(tree.bounds[1]), fmt.value(tree.bounds[2]), fmt.value(tree.bounds[3]))
+
+	// the Console out of its strip, onto no square: it floats over the panel
+	body := entry(s, .Tab_Panel, "Elements")
+	drag(s, middle(entry(s, .Tab, "Console")), {body.bounds[0] + FLOAT_AT.x, body.bounds[1] + FLOAT_AT.y})
+	main := e2e.pref_get(s, "browser.devtools.layout")
+	testing.expectf(t, strings.contains(main, "@") && strings.contains(main, " [*console]"), "the Console floats: %s", fmt.value(main))
+	float := entry(s, .Tab_List, "Console")
+	testing.expectf(t, float.bounds[0] >= body.bounds[0] && float.bounds[1] >= body.bounds[1], "over the panel: [%v,%v,%v,%v]", fmt.value(float.bounds[0]), fmt.value(float.bounds[1]), fmt.value(float.bounds[2]), fmt.value(float.bounds[3]))
+
+	// a double click on its strip: back into the stack it came from
+	e2e.forget_clicks(s)
+	e2e.click_at(s, {float.bounds[2] - GRAB_FROM_END, (float.bounds[1] + float.bounds[3]) * 0.5}, .Window, count = 2)
+	e2e.wait_frames(s, 2)
+	main = e2e.pref_get(s, "browser.devtools.layout")
+	testing.expectf(t, !strings.contains(main, "@") && strings.contains(main, "console") && strings.contains(main, "elements"), "the Console is docked back: %s", fmt.value(main))
+	testing.expectf(t, strings.count(main, "[") == 1, "in the stack it came from: %s", fmt.value(main))
+
+	// the profile keeps both layouts
+	s = e2e.restart(s, options)
+	e2e.a11y_capture(s)
+	e2e.wait_chrome_still(s)
+	testing.expect_value(t, e2e.pref_get(s, "browser.devtools.layout"), main)
+	testing.expect_value(t, e2e.pref_get(s, "browser.devtools.elements.layout"), layout)
+	styles = entry(s, .Tab_Panel, "Styles")
+	tree = entry(s, .Tab_Panel, "DOM tree")
+	testing.expectf(t, styles.bounds[1] >= tree.bounds[3], "after a restart, Styles [%v,%v,%v,%v] is still under the tree [%v,%v,%v,%v]", fmt.value(styles.bounds[0]), fmt.value(styles.bounds[1]), fmt.value(styles.bounds[2]), fmt.value(styles.bounds[3]), fmt.value(tree.bounds[0]), fmt.value(tree.bounds[1]), fmt.value(tree.bounds[2]), fmt.value(tree.bounds[3]))
+}
+
+@(test)
+devtools_dock_and_drawer_resize :: proc(t: ^testing.T) {
+	page := e2e.file_page(e2e.temp_folder(t), "static.html", PANES_PAGE)
+	s := e2e.start(t, {size = PANES_SIZE, dpi = PANES_DPI, url = page,
+		prefs = {"browser.devtools.visible=true", "browser.devtools.tab=elements"}})
+	e2e.open_devtools(s, "elements", "bottom")
+	e2e.pref_set(s, "browser.devtools.layout", DRAWER_LAYOUT)   // (the user's, as a drag sets it: one of the command line would stay over it)
+	e2e.a11y_capture(s)
+	e2e.wait_chrome_still(s)
+
+	// the panel under the page: its view's handle dragged up, it takes nearly the whole window
+	bar := e2e.devtools_state(s).handle
+	testing.expectf(t, bar.w > 0, "docked at the bottom, the view has a handle: x=%v y=%v w=%v h=%v", fmt.value(bar.x), fmt.value(bar.y), fmt.value(bar.w), fmt.value(bar.h))
+	from := e2e.Point{bar.x + bar.w * 0.5, bar.y + bar.h * 0.5}
+	drag(s, from, {from.x, DOCK_TOP_Y})
+	size := e2e.devtools_state(s).rect.h
+	testing.expectf(t, size >= DOCK_AT_LEAST, "the panel is %v px tall: more than %d of the window's %d", fmt.value(size), fmt.value(DOCK_AT_LEAST), fmt.value(PANES_SIZE.y))
+	page_h := e2e.window_bounds(s).page_rect.h
+	testing.expectf(t, page_h > 0 && page_h < f64(PANES_SIZE.y - DOCK_AT_LEAST), "the page keeps a strip: %v px", fmt.value(page_h))
+
+	// the Console's stack under the others: its separator resizes it, a double click folds it
+	console := entry(s, .Tab_Panel, "Console")
+	h0 := console.bounds[3] - console.bounds[1]
+	sep := entry(s, .Splitter, "Elements, Network, Application, Performance, Memory | Console")
+	drag(s, middle(sep), {middle(sep).x, middle(sep).y - DRAWER_TALLER})
+	console = entry(s, .Tab_Panel, "Console")
+	h1 := console.bounds[3] - console.bounds[1]
+	testing.expectf(t, abs(h1 - (h0 + DRAWER_TALLER)) <= WITHIN, "the Console's stack is %v px tall (%v dragged %d px up)", fmt.value(h1), fmt.value(h0), fmt.value(DRAWER_TALLER))
+	testing.expect(t, !pref_has(s, "browser.devtools.layout", "f("), "open")
+	sep = entry(s, .Splitter, "Elements, Network, Application, Performance, Memory | Console")
+	e2e.click_at(s, middle(sep), .Window, count = 2)
+	e2e.wait_frames(s, 2)
+	testing.expectf(t, pref_has(s, "browser.devtools.layout", "f("), "a double click folds the Console's stack: %s", fmt.value(e2e.pref_get(s, "browser.devtools.layout")))
+}

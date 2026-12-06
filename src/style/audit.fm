@@ -1,0 +1,110 @@
+#module style
+
+#import "base:runtime"
+#import "wb:base"
+#import "std:strings"
+#import "wb:css"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+// What a style sheet uses that this engine drops: rules whose selectors do not parse, unknown properties, values a
+// property rejects, @supports conditions that are false. For the console, for about: diagnostics and for the
+// web-compatibility tooling (src/tools/cssaudit). Values with var() are only known per element and are not checked.
+
+Audit_Kind :: enum u8 { Parse, Unknown_Property, Invalid_Value, Supports_False }
+
+Audit_Entry :: struct {
+	kind: Audit_Kind,
+	text: string,     // allocated with the caller's allocator
+}
+
+// Appends what `sheet` uses and the engine does not take. Every rule is visited, whatever its conditions.
+audit_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
+	for msg in collections.array_alloc_slice(&sheet.errors) { collections.array_alloc_append(out, Audit_Entry{.Parse, strings.clone_or_empty(allocator, msg)}) }
+	arena: base.Arena
+	_ = base.arena_init_growing(&arena)
+	defer base.arena_destroy(&arena)
+	a := base.arena_allocator(&arena)
+	cx := probe_context(e, a)
+	// var(): approximated by the last value each custom property gets anywhere in the sheet
+	customs := memory.allocator_new(a, Custom_Props)
+	customs.values = collections.map_alloc_make(a, string, string, 0)
+	collect :: proc(rules: []^css.Rule, m: ^collections.Map(string, string), a: Allocator) {
+		for r in rules {
+			for d in r.declarations {
+				if r.kind != .Style || !strings.has_prefix(d.name, "--") { continue }
+				if wide_keyword(d.value) != .None { collections.map_alloc_delete_key(m, d.name); continue }   // guaranteed-invalid, mostly
+				collections.map_alloc_set(m, d.name, css.serialize_values(d.value, a))
+			}
+			collect(r.nested, m, a)
+			collect(r.rules, m, a)
+		}
+	}
+	collect(sheet.rules, &customs.values, a)
+	audit_vars = Var_Env{engine = e, alloc = a, final = customs}
+	defer audit_vars = {}
+	for r in sheet.rules { audit_rule(e, &cx, r, out, allocator) }
+}
+
+@(private, thread_local)
+audit_vars: Var_Env
+
+@(private)
+value_ptr :: proc(vs: []css.Value) -> rawptr { return raw_data(vs) }
+
+@(private)
+audit_rule :: proc(e: ^Engine, cx: ^Cx, r: ^css.Rule, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
+	switch r.kind {
+	case .Style:
+		audit_declarations(e, cx, r.declarations, out, allocator)
+		for n in r.nested { audit_rule(e, cx, n, out, allocator) }
+	case .Media, .Container, .Layer_Block:
+		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
+	case .Supports:
+		if !supports_condition(e, r.supports) {
+			collections.array_alloc_append(out, Audit_Entry{.Supports_False, (strings.concatenate(allocator, []string{"@supports ", css.serialize_values(r.supports, context.temp_allocator)}) or_else "")})
+		}
+		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
+	case .Keyframes:
+		for k in r.keyframes { audit_declarations(e, cx, k.declarations, out, allocator) }
+	case .Import:
+		if len(r.supports) > 0 && !supports_condition(e, r.supports) {
+			collections.array_alloc_append(out, Audit_Entry{.Supports_False, (strings.concatenate(allocator, []string{"@import supports(", css.serialize_values(r.supports, context.temp_allocator), ")"}) or_else "")})
+		}
+	case .Font_Face, .Layer_Statement, .Namespace, .Page, .Margin, .Property, .Position_Try, .Unknown:
+	}
+}
+
+@(private)
+audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
+	for d in decls {
+		if strings.has_prefix(d.name, "--") { continue }
+		p, sh, known := lookup_property(d.name)
+		if !known {
+			collections.array_alloc_append(out, Audit_Entry{.Unknown_Property, strings.clone_or_empty(allocator, d.name)})
+			continue
+		}
+		value := d.value
+		if contains_var(value) {
+			audit_vars.budget = e.settings.max_var_bytes
+			sub, good := substitute(&audit_vars, value, 0)
+			if !good { continue }   // depends on a property this sheet never sets: unknown here
+			value = sub
+		}
+		if wide_keyword(value) != .None { continue }
+		ok := true
+		if sh == .None {
+			ok = apply_prop(cx, p, value)
+		} else if longs, good := expand_shorthand(sh, value, cx.alloc); !good {
+			ok = false
+		} else {
+			for l in longs { if wide_keyword(l.vals) == .None && !apply_prop(cx, l.prop, l.vals) { ok = false; break } }
+		}
+		if !ok {
+			text := css.serialize_values(d.value, context.temp_allocator)
+			if value_ptr(value) != value_ptr(d.value) { text = (strings.concatenate(context.temp_allocator, []string{text, "  =>  ", css.serialize_values(value, context.temp_allocator)}) or_else "") }
+			collections.array_alloc_append(out, Audit_Entry{.Invalid_Value, (strings.concatenate(allocator, []string{d.name, ": ", text}) or_else "")})
+		}
+	}
+}

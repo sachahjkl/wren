@@ -54,8 +54,8 @@ Whether the page is shown.
 
 | member | value | |
 |---|---:|---|
-| `Visible` | 0 |  |%!(EXTRA false)
-| `Hidden` | 1 |  |%!(EXTRA false)
+| `Visible` | 0 |  |
+| `Hidden` | 1 |  |
 
 ## Functions
 

@@ -1,0 +1,329 @@
+#module wpt
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:collections"
+#import "std:memory"
+#import "base:target"
+#import "std:threads"
+#import "std:sys/linux"
+
+// The parent's side of a pass over the tests: one queue of tests, children that take the next one as they finish one. A full run with a fixed list per child (25 tests in path
+// order) ended with one child alone for 20 minutes on html/cross-origin-opener-policy (25 long tests that time out at 60 s) while the others had ended: the tests now wait in
+// one queue, the costliest first, and a child is handed CHILD_AHEAD of them at a time on its standard input.
+//
+// Each child goes Free (no process) -> Taking (it is handed tests as it reports them) -> Draining (its input is closed: it ends after what it has) -> Free. One thread decides,
+// at each tick: what the children reported, which ended or hung, what each is handed, which start.
+
+// What a child holds at once: the test it runs and the next one, so that it never waits for this loop's tick between two tests; no more, so that what is left goes to
+// whichever child is free first.
+CHILD_AHEAD :: 2
+// How often the parent looks at its children (a test takes 60 ms at the least: a child never waits for it with CHILD_AHEAD).
+PARENT_TICK :: 50 * time.Millisecond
+// What a child that was killed is given to end: a process that a kill does not end in that time is let go (the run must end even then).
+CHILD_KILL_WAIT :: 30 * time.Second
+// How often a pass says how far it is, on its standard output (the log of test_all's step) as well as on a terminal.
+PROGRESS_EVERY :: 30 * time.Second
+// A child's exit code when JavaScript cannot start in it: every test would wait out its limit for nothing, the run stops at once.
+EXIT_NO_JAVASCRIPT :: 3
+// Each test's time in the last run, "path \t ms": the order of the next one.
+TIMES_FILE :: "build/wpt/times.txt"
+
+Child_Phase :: enum { Free, Taking, Draining }
+
+Child :: struct {
+	phase:     Child_Phase,
+	process:   os.Process,
+	feed:      ^os.File,          // its standard input; nil once closed
+	handed:    collections.Array(Test),     // handed to it, not reported yet, in order
+	given:     int,               // tests this process was handed (at most -chunk)
+	index:     int,               // its files: out_<index>.txt, log_<index>.txt
+	out, log:  string,
+	read_to:   i64,               // what of `out` has been read
+	last_grow: time.Tick,         // when it last reported a test, or was handed one with nothing in hand
+}
+
+Run_Queue :: struct {
+	waiting:   collections.Array(Test),     // the next test is the last one (the costliest)
+	children:  []Child,
+	results:   collections.Map(string, ^Result),
+	expected:  ^collections.Map(string, Expect),
+	tests:     collections.Map(string, Test),
+	total, done, regressed: int,
+	next_index: int,
+	hang_ms:   f64,
+	began, last_progress: time.Tick,
+	logs:      string,
+}
+
+// A test's whole limit, ms: what it gets with no history and on its second chance.
+full_limit :: proc(t: Test) -> int { return opts.timeout_ms * (t.long ? LONG_TIMEOUT_FACTOR : 1) }
+
+// What a child is told to give a test at most, ms: the least of its caps (0: its whole limit).
+test_cap :: proc(t: Test) -> int {
+	if t.cap_ms > 0 && t.short_ms > 0 { return min(t.cap_ms, t.short_ms) }
+	return max(t.cap_ms, t.short_ms)
+}
+
+// A test's limit from its time in the last run: HISTORY_LIMIT_FACTOR times it, at least HISTORY_LIMIT_FLOOR_MS; 0 when that is not shorter than its whole limit.
+history_limit :: proc(t: Test, last_ms: int) -> int {
+	short := max(HISTORY_LIMIT_FLOOR_MS, HISTORY_LIMIT_FACTOR * last_ms)
+	return short < full_limit(t) ? short : 0
+}
+
+// What a test is expected to cost, ms: its time in the last run, else its whole limit when it is expected to time out.
+test_cost :: proc(t: Test, times: collections.Map(string, int), expected: ^collections.Map(string, Expect)) -> int {
+	limit := full_limit(t)
+	if c := test_cap(t); c > 0 { limit = min(limit, c) }
+	if ms, known := collections.map_alloc_get(&times, t.path); known { return min(ms, limit) }
+	if e, found := collections.map_alloc_get(expected, t.path); found && strings.contains(e.status, "TIMEOUT") { return limit }
+	return 0
+}
+
+// `tests` get their limits from their times in the last run (opts.history_limits).
+queue_make :: proc(q: ^Run_Queue, tests: []Test, expected: ^collections.Map(string, Expect)) {
+	times := read_times()
+	if opts.history_limits {
+		for &t in tests { if ms, known := collections.map_alloc_get(&times, t.path); known { t.short_ms = history_limit(t, ms) } }
+	}
+	Costed :: struct { t: Test, cost: int }
+	costed := memory.allocator_make_slice(context.temp_allocator, Costed, len(tests))
+	for t, i in tests { costed[i] = {t, test_cost(t, times, expected)} }
+	slice.stable_sort_by(costed, proc(a, b: Costed) -> bool { return a.cost < b.cost })
+	q.waiting = collections.array_alloc_make(context.allocator, Test, len(tests))
+	for c in costed { collections.array_alloc_append(&q.waiting, c.t) }
+	q.tests = collections.map_alloc_make(context.allocator, string, Test, len(tests))
+	for t in tests { collections.map_alloc_set(&q.tests, t.path, t) }
+	q.results = collections.map_alloc_make(context.allocator, string, ^Result, 0)
+	q.expected = expected
+	q.total = len(tests)
+	q.children = memory.allocator_make_slice(context.allocator, Child, opts.jobs)
+	q.hang_ms = f64(opts.timeout_ms) * LONG_TIMEOUT_FACTOR + CHILD_HANG_MARGIN_MS   // longer than any one test may take
+	q.logs = strings.join(context.allocator, []string{filepath.parent(opts.md != "" ? opts.md : "build/wpt/x"), "children"}, "/") or_else "children"
+	_ = os.make_directory_all_err(q.logs)
+}
+
+read_times :: proc() -> collections.Map(string, int) {
+	times := collections.map_alloc_make(context.allocator, string, int, 0)
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, TIMES_FILE)
+	if err != .None { return times }
+	text := string(data)
+	for line in strings.split_lines_iterator(&text) {
+		tab := strings.index_byte(line, '\t')
+		if tab > 0 { collections.map_alloc_set(&times, line[:tab], atoi(line[tab + 1:])) }
+	}
+	return times
+}
+
+// This pass's times over those of the runs before (a pass of some tests keeps the others'): those of `only` when given, none of `skip`.
+write_times :: proc(results: collections.Map(string, ^Result), skip: collections.Map(string, bool) = nil, only: collections.Map(string, bool) = nil) {
+	times := read_times()
+	for _me0 in results.entries { if _me0.state != .Occupied do continue; path := _me0.key; r := _me0.value;
+		if collections.map_alloc_has(&skip, path) || ((only.entries != nil) && !collections.map_alloc_has(&only, path)) { continue }
+		collections.map_alloc_set(&times, path, r.ms)
+	}
+	paths := collections.array_alloc_make(context.temp_allocator, string, times.count)
+	for _me1 in times.entries { if _me1.state != .Occupied do continue; p := _me1.key; collections.array_alloc_append(&paths, p) }
+	slice.sort(collections.array_alloc_slice(&paths))
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for p in collections.array_alloc_slice(&paths) { fmt.printf_builder(&b, "%s\t%d\n", fmt.value(p), fmt.value(collections.map_alloc_get_or_zero(&times, p))) }
+	_ = os.write_entire_file(TIMES_FILE, transmute([]u8)(strings.allocator_builder_to_string(&b)))
+}
+
+// A child process, its input a pipe of its own. `with_tests`: false for the first child of a run, which only starts the engine (it compiles it and writes the disk cache alone,
+// the others read it) and says whether JavaScript starts at all.
+child_start :: proc(q: ^Run_Queue, c: ^Child, with_tests: bool) -> bool {
+	c^ = Child{index = q.next_index, handed = c.handed}
+	collections.array_alloc_clear(&c.handed)
+	q.next_index += 1
+	c.out = fmt.printf_alloc(context.allocator, "%s/out_%d.txt", fmt.value(q.logs), fmt.value(c.index))
+	c.log = fmt.printf_alloc(context.allocator, "%s/log_%d.txt", fmt.value(q.logs), fmt.value(c.index))
+	_ = os.write_entire_file(c.out, transmute([]u8)(""))
+	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
+	collections.array_alloc_append_slice(&cmd, []string{opts.self, "-child", c.out, "-server", opts.server, "-timeout", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(opts.timeout_ms)), "-idle", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(opts.idle_ms)), "-root", opts.root})
+	if opts.dump != "" { collections.array_alloc_append_slice(&cmd, []string{"-dump", opts.dump}) }
+	if opts.dump_all { collections.array_alloc_append(&cmd, "-dump-all") }
+	collections.array_alloc_append_slice(&cmd, collections.array_alloc_slice(&opts.prefs_args))
+	input, feed, perr := os.pipe()
+	if perr != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wpt: no pipe for a child: %v\n", fmt.value(int(perr)))); return false }
+	keep_from_children(feed)   // (else every later child would hold this input open, and this child would never see its end)
+	// (inheritable, or the child writes its standard error nowhere: os.create's handle is not)
+	logf, _ := os.open(c.log, {.Write, .Create, .Trunc, .Inheritable})
+	p, err := (proc(_desc: os.Process_Desc) -> (os.Process, os.Error) { if len(_desc.command) == 0 do return {}, .Invalid_Command; #if target.OS == .Linux { _a := context.allocator; _cstr :: proc(_al: Allocator, _s: string) -> [^]u8 { _b := memory.allocator_make_slice(_al, u8, len(_s) + 1); if len(_s) > 0 do copy(_b[:len(_s)], transmute([]u8)_s); _b[len(_s)] = 0; return raw_data(_b) }; _exe := _desc.command[0]; if strings.index_byte(_exe, '/') < 0 { _path_env := os.get_env(_a, "PATH"); for _dir in strings.split_alloc(_a, _path_env, ":") { if len(_dir) == 0 do continue; _cand := (strings.join(_a, []string{_dir, _exe}, "/") or_else ""); if os.path_exists(_cand) { _exe = _cand; break } } }; _argv := memory.allocator_make_slice(_a, [^]u8, len(_desc.command) + 1); for _arg, _i in _desc.command do _argv[_i] = _cstr(_a, _arg); _argv[len(_desc.command)] = nil; _env_src := _desc.env; if len(_env_src) == 0 { _env_src, _ = os.environ_list(_a) }; _envp := memory.allocator_make_slice(_a, [^]u8, len(_env_src) + 1); for _ev, _i in _env_src do _envp[_i] = _cstr(_a, _ev); _envp[len(_env_src)] = nil; _exe_c := _cstr(_a, _exe); _cwd_c: [^]u8 = len(_desc.working_dir) > 0 ? _cstr(_a, _desc.working_dir) : nil; _pid := linux.process_fork(); if _pid < 0 do return {}, .IO_Error; if _pid == 0 { if _desc.stdin != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdin)), 0) }; if _desc.stdout != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdout)), 1) }; if _desc.stderr != nil { _, _ = linux.dup2(i32(os.fd(_desc.stderr)), 2) }; if _cwd_c != nil && linux.working_directory_set(_cwd_c) != 0 { linux.process_exit(127) }; _ = linux.process_execute(_exe_c, raw_data(_argv), raw_data(_envp)); linux.process_exit(127) }; return os.Process{pid = i32(_pid), handle = rawptr(uintptr(_pid)), running = true}, .None } else { return {}, .Unsupported } })({command = collections.array_alloc_slice(&cmd), stdin = input, stdout = logf, stderr = logf})
+	if logf != nil { os.close(logf) }
+	os.close(input)
+	if err != .None {
+		os.close(feed)
+		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wpt: cannot start a child: %v\n", fmt.value(int(err))))
+		return false
+	}
+	c.process, c.feed = p, feed
+	c.phase = .Taking
+	c.last_grow = os.tick_now()
+	if !with_tests { child_close_feed(c) }
+	return true
+}
+
+child_close_feed :: proc(c: ^Child) {
+	if c.feed != nil { os.close(c.feed); c.feed = nil }
+	c.phase = .Draining
+}
+
+// The tests a child has reported since the last look: whole records only.
+child_read :: proc(q: ^Run_Queue, c: ^Child) {
+	fi, serr := os.stat(c.out, context.temp_allocator)
+	if serr != .None || fi.size <= c.read_to { return }
+	f, oerr := os.open(c.out, {.Read})
+	if oerr != .None { return }
+	defer os.close(f)
+	buf := memory.allocator_make_slice(context.temp_allocator, u8, int(fi.size - c.read_to))
+	n, _ := os.read_at(f, buf, c.read_to)
+	text := string(buf[:max(n, 0)])
+	RECORD_END :: "\nE\n"
+	end := strings.last_index_string(text, RECORD_END)
+	if end < 0 { return }
+	text = text[:end + len(RECORD_END)]
+	c.read_to += i64(len(text))
+	got := collections.array_alloc_make(context.temp_allocator, ^Result, 0)
+	parse_child_text(text, &got)
+	for r in collections.array_alloc_slice(&got) { record(q, c, r) }
+	c.last_grow = os.tick_now()
+}
+
+// A result: kept, counted, and the test is no longer the child's.
+record :: proc(q: ^Run_Queue, c: ^Child, r: ^Result) {
+	collections.map_alloc_set(&q.results, r.path, r)
+	q.done += 1
+	if t, found := collections.map_alloc_get(&q.tests, r.path); found {
+		if e, has := collections.map_alloc_get(q.expected, r.path); has && regressions_of(t, r, e) > 0 { q.regressed += 1 }
+	}
+	if c == nil { return }
+	for t, i in collections.array_alloc_slice(&c.handed) { if t.path == r.path { collections.array_alloc_ordered_remove(&c.handed, i); break } }
+}
+
+// A child that has ended or hung: what it reported, the test it was running when it died (a CRASH), the ones it was handed after back to the queue. A child that cannot start
+// JavaScript stops the run: `why`.
+child_ended :: proc(q: ^Run_Queue, c: ^Child, exit_code: int) -> (why: string) {
+	child_read(q, c)
+	if c.feed != nil { os.close(c.feed); c.feed = nil }
+	c.phase = .Free   // (os.process_wait has closed its handle)
+	if exit_code == EXIT_NO_JAVASCRIPT {
+		said, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, c.log)
+		return fmt.printf_alloc(context.allocator, "a test process cannot start JavaScript, every test would time out: the run stops (%s: %s)", fmt.value(c.log), fmt.value(strings.trim_space(string(said))))
+	}
+	for t, i in collections.array_alloc_slice(&c.handed) {
+		if i > 0 { collections.array_alloc_append(&q.waiting, t); continue }
+		r := memory.allocator_new(context.allocator, Result)
+		r.path, r.status = t.path, "CRASH"
+		r.message = fmt.printf_alloc(context.allocator, "the test process ended (exit code %d) or stopped answering", fmt.value(exit_code))
+		record(q, nil, r)
+	}
+	collections.array_alloc_clear(&c.handed)
+	return ""
+}
+
+// What a child is handed: up to CHILD_AHEAD tests in hand, at most -chunk in its life; its input closes when it will get no more.
+child_feed :: proc(q: ^Run_Queue, c: ^Child) {
+	for c.phase == .Taking && c.handed.count < CHILD_AHEAD && c.given < opts.chunk && q.waiting.count > 0 {
+		t := collections.array_alloc_pop_or_zero(&q.waiting)
+		line := fmt.printf_alloc(context.temp_allocator, "%s\t%d\t%d\t%d\t%d\n", fmt.value(t.path), fmt.value(t.long ? 1 : 0), fmt.value(t.is_reftest ? 1 : 0), fmt.value(test_cap(t)), fmt.value(t.driver ? 1 : 0))
+		if c.handed.count == 0 { c.last_grow = os.tick_now() }
+		if _, err := os.write_string(c.feed, line); err != .None {
+			collections.array_alloc_append(&q.waiting, t)   // (it has ended: its exit says why)
+			child_close_feed(c)
+			return
+		}
+		collections.array_alloc_append(&c.handed, t)
+		c.given += 1
+	}
+	if c.phase == .Taking && (c.given >= opts.chunk || q.waiting.count == 0) { child_close_feed(c) }
+}
+
+// The whole pass; `why` when the run must stop.
+queue_run :: proc(q: ^Run_Queue) -> (why: string) {
+	q.began = os.tick_now()
+	q.last_progress = q.began
+	// (a run that stops leaves no child behind)
+	defer {
+		for &c in q.children {
+			if c.phase == .Free { continue }
+			_ = os.process_kill(c.process)
+			_, _ = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(c.process, CHILD_KILL_WAIT)
+			if c.feed != nil { os.close(c.feed); c.feed = nil }
+			c.phase = .Free
+		}
+	}
+	// The first child alone: the engine compiled once for all, and a run that cannot start JavaScript stops here. It has the limit of
+	// the others: a first child that hangs would leave the run waiting for ever, and every child after it would hang the same way.
+	if opts.jobs > 1 && !opts.quiet {
+		first := &q.children[0]
+		if child_start(q, first, false) {
+			state: os.Process_State
+			for {
+				werr: os.Error
+				state, werr = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(first.process, PARENT_TICK)
+				if werr == .None && state.exited { break }
+				if time.duration_milliseconds(os.tick_since(first.last_grow)) > q.hang_ms {
+					_ = os.process_kill(first.process)
+					_, _ = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(first.process, CHILD_KILL_WAIT)
+					if first.feed != nil { os.close(first.feed); first.feed = nil }
+					first.phase = .Free
+					return fmt.printf_alloc(context.allocator, "the first test process (it compiles the engine for the others) did not end in %.0f s: the run stops (%s)", fmt.value(q.hang_ms / 1000), fmt.value(first.log))
+				}
+			}
+			if w := child_ended(q, first, state.exit_code); w != "" { return w }
+		}
+	}
+	show_terminal := false
+	for {
+		busy := false
+		for &c in q.children {
+			if c.phase != .Free {
+				child_read(q, &c)
+				state, werr := (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(c.process, 0)
+				ended := werr == .None && state.exited
+				if !ended && time.duration_milliseconds(os.tick_since(c.last_grow)) > q.hang_ms {
+					// no result for longer than a test may take: killed, the test in its hand is a CRASH. A child with nothing in hand (Draining,
+					// every test reported) that does not exit is killed too: its exit is no test's.
+					_ = os.process_kill(c.process)
+					state, _ = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(c.process, CHILD_KILL_WAIT)
+					ended = true
+				}
+				if ended {
+					if w := child_ended(q, &c, state.exit_code); w != "" { return w }
+				}
+			}
+			if c.phase == .Free && q.waiting.count > 0 {
+				if !child_start(q, &c, true) {
+					for q.waiting.count > 0 {
+						t := collections.array_alloc_pop_or_zero(&q.waiting)
+						r := memory.allocator_new(context.allocator, Result)
+						r.path, r.status, r.message = t.path, "CRASH", "the test process could not start"
+						record(q, nil, r)
+					}
+				}
+			}
+			child_feed(q, &c)
+			if c.phase != .Free { busy = true }
+		}
+		if !busy && q.waiting.count == 0 { break }
+		if show_terminal { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%d/%d, %d regressed\r", fmt.value(q.done), fmt.value(q.total), fmt.value(q.regressed))) }
+		if os.tick_since(q.last_progress) >= PROGRESS_EVERY {
+			q.last_progress = os.tick_now()
+			if !opts.quiet { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(progress_line(q)))) }
+		}
+		threads.sleep_milliseconds(i64(PARENT_TICK) / 1_000_000)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	return ""
+}
+
+progress_line :: proc(q: ^Run_Queue) -> string {
+	running := 0
+	for c in q.children { if c.phase != .Free { running += 1 } }
+	return fmt.printf_alloc(context.temp_allocator, "wpt: %d of %d tests done, %d regressed so far, %d waiting, %d children running, %.0f s", fmt.value(q.done), fmt.value(q.total), fmt.value(q.regressed), fmt.value(q.waiting.count), fmt.value(running), fmt.value(time.duration_seconds(os.tick_since(q.began))))
+}

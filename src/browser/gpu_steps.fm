@@ -1,0 +1,184 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "trame:draw"
+#import "trame:render"
+#import "trame:ui"
+#import "std:collections"
+
+// GPU time by step of the frame (render.set_gpu_profile: a timestamp after every run of draw calls, clear, copy and
+// filter pass): the "GPU steps" section of the frame statistics panel, and the profiler's per-step report and CSV
+// columns. Measured only while one of them is read (the panel open with GPU timing on, or the profiler recording).
+
+Gpu_Steps_Frame :: struct {
+	valid:   bool,
+	n:       [render.Gpu_Step]u16,
+	ms:      [render.Gpu_Step]f32,
+	px:      [render.Gpu_Step]f32,   // Mpx written
+	mb:      [render.Gpu_Step]f32,   // MB moved (estimate)
+	targets: u16,                    // render targets bound
+}
+
+// The App's last GPU profile (App.gpu_steps_state).
+Gpu_Steps_State :: struct {
+	last:    render.Gpu_Profile,
+	have:    bool,
+	cache:   draw.Layer_Cache_Stats,
+	env:     int,    // WREN_GPU_STEPS: 0 off, 1 the steps, 2 every draw call (read once: env_read)
+	env_read: bool,
+}
+
+@(private)
+gpu_steps_of :: proc(p: render.Gpu_Profile) -> Gpu_Steps_Frame {
+	g := Gpu_Steps_Frame{valid = true, targets = u16(min(p.target_changes, 65535))}
+	for k in render.Gpu_Step {
+		s := p.steps[k]
+		g.n[k], g.ms[k] = u16(min(s.count, 65535)), s.ms
+		g.px[k], g.mb[k] = f32(s.pixels) / 1e6, f32(s.bytes) / (1 << 20)
+	}
+	return g
+}
+
+// Each frame's end (prof_frame_end): measured while read (a timestamp per step serializes the GPU a little: the
+// profiler takes them only with WREN_GPU_STEPS=1, so that its frame times stay those of an unmeasured frame); the
+// latest profile and the cache's numbers for the panel.
+gpu_steps_frame :: proc(app: ^App) {
+	st := &app.gpu_steps_state
+	if !st.env_read {
+		v := os.get_env(context.temp_allocator, "WREN_GPU_STEPS")
+		st.env, st.env_read = v == "2" ? 2 : v == "1" ? 1 : 0, true
+	}
+	env := st.env
+	// WREN_GPU_STEPS=2: every draw call timed (the report lists the slowest)
+	render.set_gpu_profile(&app.r, (prof_on() && env >= 1) || (app.hud.panel_open && app.hud.cfg.gpu_timing), prof_on() && env == 2)
+	if p, ok := render.gpu_profile(&app.r); ok { app.gpu_steps_state.last, app.gpu_steps_state.have = p, true }
+	app.gpu_steps_state.cache = draw.layer_cache_stats(&app.dc)
+}
+
+// The per-step profile of a recorded frame, when it arrives (a few frames late): matched by its timed submit.
+gpu_steps_attach :: proc(app: ^App, frames: []Frame_Rec) {
+	cs := draw.layer_cache_stats(&app.dc)   // the frame just recorded
+	collections.array_alloc_append(&app.gpu_kept, [3]i32{i32(cs.hits), i32(cs.misses), i32(cs.stored)})
+	p, ok := render.gpu_profile(&app.r)
+	if !ok { return }
+	for k := len(frames) - 1; k >= max(0, len(frames) - 16); k -= 1 {
+		if frames[k].gpu_index == p.frame {
+			if !frames[k].gpu_steps.valid { gpu_steps_slowest(app, p) }
+			frames[k].gpu_steps = gpu_steps_of(p)
+			break
+		}
+	}
+}
+
+GPU_STEP_NAMES := [render.Gpu_Step]string{
+	.Draw_Frame = "draw frame", .Draw_Layer = "draw layers", .Clear = "clears", .Copy = "copies",
+	.Color = "color passes", .Blur = "blur passes", .Downsample = "reductions", .Shadow = "shadow passes",
+	.Mask = "mask passes", .Upload = "uploads", .Acquire = "back buffer", .Present = "present", .Idle = "idle before",
+}
+
+// CSV columns (prof.odin): per step, the count and the milliseconds; then the targets bound.
+gpu_steps_csv_header :: proc(sb: ^strings.Allocator_Builder) {
+	for k in render.Gpu_Step { fmt.printf_builder(sb, ",gpu_%v_n,gpu_%v_ms", fmt.value((proc "contextless" (_v: render.Gpu_Step) -> string { #partial switch _v { case .Draw_Frame: return "Draw_Frame"; case .Draw_Layer: return "Draw_Layer"; case .Clear: return "Clear"; case .Copy: return "Copy"; case .Color: return "Color"; case .Blur: return "Blur"; case .Downsample: return "Downsample"; case .Shadow: return "Shadow"; case .Mask: return "Mask"; case .Upload: return "Upload"; case .Acquire: return "Acquire"; case .Present: return "Present"; case .Idle: return "Idle"; }; return "" })(k)), fmt.value((proc "contextless" (_v: render.Gpu_Step) -> string { #partial switch _v { case .Draw_Frame: return "Draw_Frame"; case .Draw_Layer: return "Draw_Layer"; case .Clear: return "Clear"; case .Copy: return "Copy"; case .Color: return "Color"; case .Blur: return "Blur"; case .Downsample: return "Downsample"; case .Shadow: return "Shadow"; case .Mask: return "Mask"; case .Upload: return "Upload"; case .Acquire: return "Acquire"; case .Present: return "Present"; case .Idle: return "Idle"; }; return "" })(k))) }
+	strings.allocator_builder_append_string(sb, ",gpu_targets")
+}
+
+gpu_steps_csv_row :: proc(sb: ^strings.Allocator_Builder, g: Gpu_Steps_Frame) {
+	for k in render.Gpu_Step {
+		if g.valid { fmt.printf_builder(sb, ",%d,%.4f", fmt.value(g.n[k]), fmt.value(g.ms[k])) } else { strings.allocator_builder_append_string(sb, ",,") }
+	}
+	if g.valid { fmt.printf_builder(sb, ",%d", fmt.value(g.targets)) } else { strings.allocator_builder_append_string(sb, ",") }
+}
+
+// The slowest steps of the detailed profile, by batch, summed over the frames.
+@(private)
+Slow_Step :: struct { ms: f64, n: int, rec: render.Gpu_Step_Rec }
+
+@(private)
+gpu_steps_slowest :: proc(app: ^App, p: render.Gpu_Profile) {
+	if !render.gpu_profile_enabled(&app.r) { return }
+	app.gpu_slow_frames += 1
+	for i in 0 ..< p.n_slowest {
+		s := p.slowest[i]
+		if s.batch < 0 { continue }
+		e := collections.map_alloc_get_or_zero(&app.gpu_slow, s.batch)
+		e.ms += f64(s.ms)
+		e.n += 1
+		e.rec = s
+		collections.map_alloc_set(&app.gpu_slow, s.batch, e)
+	}
+}
+
+#if PROFILE {
+
+// The profiler's report: per step, frames profiled, mean count, mean / p95 / max milliseconds, written pixels and
+// estimated traffic.
+gpu_steps_report :: proc(app: ^App, sb: ^strings.Allocator_Builder, frames: []Frame_Rec) {
+	if app.gpu_kept.count > 0 {
+		k: [3]f64
+		for v in collections.array_alloc_slice(&app.gpu_kept) { k += {f64(v[0]), f64(v[1]), f64(v[2])} }
+		fmt.printf_builder(sb, "\n-- kept effect results per frame: reused %.2f, redrawn %.2f, kept anew %.3f\n", fmt.value(k[0] / f64(app.gpu_kept.count)), fmt.value(k[1] / f64(app.gpu_kept.count)), fmt.value(k[2] / f64(app.gpu_kept.count)))
+	}
+	n := 0
+	for f in frames { if f.gpu_steps.valid { n += 1 } }
+	if n == 0 { return }
+	fmt.printf_builder(sb, "\n-- GPU steps (%d frames profiled; per frame)\n", fmt.value(n))
+	fmt.printf_builder(sb, "  %-14s %7s %8s %8s %8s %8s %9s\n", fmt.value("step"), fmt.value("count"), fmt.value("mean ms"), fmt.value("p95 ms"), fmt.value("max ms"), fmt.value("Mpx"), fmt.value("MB"))
+	targets: f64
+	for f in frames { if f.gpu_steps.valid { targets += f64(f.gpu_steps.targets) } }
+	for k in render.Gpu_Step {
+		v := collections.array_alloc_make(context.temp_allocator, f64, int(n))
+		cnt, px, mb: f64
+		for f in frames {
+			g := f.gpu_steps
+			if !g.valid { continue }
+			collections.array_alloc_append(&v, f64(g.ms[k]))
+			cnt += f64(g.n[k]); px += f64(g.px[k]); mb += f64(g.mb[k])
+		}
+		if cnt == 0 { continue }
+		s := stat_of(collections.array_alloc_slice(&v))
+		fmt.printf_builder(sb, "  %-14s %7.1f %8.3f %8.3f %8.3f %8.3f %9.2f\n", fmt.value(GPU_STEP_NAMES[k]), fmt.value(cnt / f64(n)), fmt.value(s.mean), fmt.value(s.p95), fmt.value(s.max), fmt.value(px / f64(n)), fmt.value(mb / f64(n)))
+	}
+	fmt.printf_builder(sb, "  render targets bound per frame: %.1f\n", fmt.value(targets / f64(n)))
+	if app.gpu_slow.count == 0 { return }
+	// detailed profile: the draw calls that were among the slowest of their frame, by batch index
+	Row :: struct { batch: i32, s: Slow_Step }
+	rows := collections.array_alloc_make(context.temp_allocator, Row, app.gpu_slow.count)
+	for _me0 in app.gpu_slow.entries { if _me0.state != .Occupied do continue; b := _me0.key; s := _me0.value; collections.array_alloc_append(&rows, Row{b, s}) }
+	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.s.ms > b.s.ms })
+	fmt.printf_builder(sb, "  slowest draw calls (ms per profiled frame, %d frames): batch, insts, kinds (bit k = KIND k, 31 = picture), flags, scissor\n", fmt.value(app.gpu_slow_frames))
+	for r, i in collections.array_alloc_slice(&rows) {
+		if i >= 25 { break }
+		x := r.s.rec
+		fmt.printf_builder(sb, "    %8.4f  %-11v batch %4d  insts %5d  kinds %08x  flags %08x  scissor %v\n", fmt.value(r.s.ms / f64(max(app.gpu_slow_frames, 1))), fmt.value((proc "contextless" (_v: render.Gpu_Step) -> string { #partial switch _v { case .Draw_Frame: return "Draw_Frame"; case .Draw_Layer: return "Draw_Layer"; case .Clear: return "Clear"; case .Copy: return "Copy"; case .Color: return "Color"; case .Blur: return "Blur"; case .Downsample: return "Downsample"; case .Shadow: return "Shadow"; case .Mask: return "Mask"; case .Upload: return "Upload"; case .Acquire: return "Acquire"; case .Present: return "Present"; case .Idle: return "Idle"; }; return "" })(x.kind)), fmt.value(r.batch), fmt.value(x.insts), fmt.value(x.kinds), fmt.value(x.flags), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(x.scissor[0]), fmt.value(x.scissor[1]), fmt.value(x.scissor[2]), fmt.value(x.scissor[3]))))
+	}
+}
+
+} else {
+
+gpu_steps_report :: proc(app: ^App, sb: ^strings.Allocator_Builder, frames: []Frame_Rec) {}
+
+}
+
+// The panel's section: the last profile read back (a line per step, run or not: the panel keeps its size), and the
+// kept effect results.
+panel_gpu_steps :: proc(out: ^collections.Array(Stat_Line), src: ^Panel_Source) {
+	c := src.comma
+	collections.array_alloc_append(out, Stat_Line{id = "gpusteps", label = "GPU STEPS, LAST FRAME MS", heading = true})
+	measured := src.gpu_timing && src.gpu_have
+	state := !src.gpu_timing ? "not measured" : !src.gpu_have ? STAT_NONE : "measured"
+	collections.array_alloc_append(out, Stat_Line{id = "gs_none", label = "Steps", value = state, mono = false})
+	p := src.gpu_last
+	for k in render.Gpu_Step {
+		s := p.steps[k]
+		ran := measured && s.count > 0
+		label := ran ? fmt.printf_alloc(context.temp_allocator, "%s (%d)", fmt.value(GPU_STEP_NAMES[k]), fmt.value(s.count)) : GPU_STEP_NAMES[k]
+		collections.array_alloc_append(out, Stat_Line{id = fmt.printf_alloc(context.temp_allocator, "gs_%d", fmt.value(int(k))), label = label, value = ran ? fmt_ms(s.ms, c) : STAT_NONE, mono = true})
+	}
+	collections.array_alloc_append(out, Stat_Line{id = "gs_targets", label = "Targets bound", value = measured ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(p.target_changes)) : STAT_NONE, mono = true})
+	cs := src.gpu_cache
+	collections.array_alloc_append(out, Stat_Line{id = "gs_kept", label = "Kept effects", value = fmt.printf_alloc(context.temp_allocator, "%d, %s", fmt.value(cs.entries), fmt.value(fmt_bytes(cs.bytes, c))), mono = true})
+	collections.array_alloc_append(out, Stat_Line{id = "gs_hits", label = "Reused / redrawn", value = fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(cs.hits), fmt.value(cs.misses)), mono = true})
+}

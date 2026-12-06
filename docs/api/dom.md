@@ -29,10 +29,10 @@ A rectangle (DOMRect).
 
 | field | type | |
 |---|---|---|
-| `x` | `f64` |  |%!(EXTRA false)
-| `y` | `f64` |  |%!(EXTRA false)
-| `width` | `f64` |  |%!(EXTRA false)
-| `height` | `f64` |  |%!(EXTRA false)
+| `x` | `f64` |  |
+| `y` | `f64` |  |
+| `width` | `f64` |  |
+| `height` | `f64` |  |
 
 ### struct `SelectionState`
 
@@ -40,11 +40,11 @@ The document's selection.
 
 | field | type | |
 |---|---|---|
-| `anchor` | `u64` |  |%!(EXTRA false)
-| `anchor_offset` | `u32` |  |%!(EXTRA false)
-| `focus` | `u64` |  |%!(EXTRA false)
-| `focus_offset` | `u32` |  |%!(EXTRA false)
-| `kind` | `u32` | 0 none, 1 caret (collapsed), 2 range |%!(EXTRA false)
+| `anchor` | `u64` |  |
+| `anchor_offset` | `u32` |  |
+| `focus` | `u64` |  |
+| `focus_offset` | `u32` |  |
+| `kind` | `u32` | 0 none, 1 caret (collapsed), 2 range |
 
 ## Functions
 

@@ -1,0 +1,68 @@
+#module api
+
+// One request at a time over the channel: the line is written, then lines are read until the answer to its id (events
+// that arrive meanwhile are dropped). The transport is the system's (conn_<os>.odin: Conn, connect, disconnect,
+// write_line, read_line): every wait there has a limit.
+
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:remote"
+#import "std:collections"
+#import "std:os"
+
+// What a call of this package ended in (why: last_failure). Server: the browser answered with an error; Script: a script threw.
+Error :: enum u8 { None, No_Server, Timeout, Closed, Server, Script, Bad_Answer }
+
+Reply :: struct {
+	result:  string,   // JSON text of the result
+	message: string,   // an error's message
+	data:    string,   // an error's data (JSON text)
+	code:    int,
+}
+
+// The next complete line of `pending` (without its newline), removed from it.
+@(private)
+take_line :: proc(pending: ^collections.Array(byte)) -> (string, bool) {
+	for b, i in collections.array_alloc_slice(pending) {
+		if b == '\n' {
+			l := strings.clone_or_empty(context.temp_allocator, string(collections.array_alloc_slice(pending)[:i]))
+			collections.array_alloc_remove_range(pending, 0, i + 1)
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// Sends a request and waits for its answer. `params` is JSON text ("" = none). The wait is `timeout_ms` (the server's own
+// wait limits are shorter or equal: its timeout error comes first).
+call :: proc(c: ^Conn, method, params: string, timeout_ms: int) -> (Reply, Error) {
+	c.next_id += 1
+	id := c.next_id
+	req := fmt.printf_alloc(context.temp_allocator, `{"id":%d,"method":%s,"params":%s}`, fmt.value(id), fmt.value(base.json_quote(method)), fmt.value(params == "" ? "{}" : params))
+	if e := write_line(c, req, timeout_ms); e != .None { return {}, e }
+	deadline := time.tick_add(os.tick_now(), time.Duration(timeout_ms) * time.Millisecond)
+	for {
+		line, e := read_line(c, deadline)
+		if e != .None { return {}, e }
+		v, perr := json.parse_value(context.temp_allocator, transmute([]byte)line)
+		obj, ok := v.(json.Object)
+		if perr.kind != .None || !ok { continue }
+		if got, has := remote.param_int(obj, "id"); !has || got != id { continue }
+		if errobj, is_err := remote.param_object(obj, "error"); is_err {
+			r := Reply{code = 0}
+			r.code, _ = remote.param_int(errobj, "code")
+			r.message, _ = remote.param_string(errobj, "message")
+			if at := strings.index_string(line, `"data":`); at >= 0 && strings.has_suffix(line, "}}") { r.data = line[at + len(`"data":`):len(line) - 2] }
+			return r, .Server
+		}
+		// the result as the server wrote it (re-writing it would change its numbers): from "result": to the closing brace
+		if at := strings.index_string(line, `"result":`); at >= 0 && strings.has_suffix(line, "}") { return Reply{result = line[at + len(`"result":`):len(line) - 1]}, .None }
+		res, _ := json.object_get(&obj, "result")
+		s, merr := json.marshal_value(res, context.temp_allocator)
+		if merr.kind != .None { return {}, .Closed }
+		return Reply{result = string(s)}, .None
+	}
+}

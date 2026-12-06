@@ -1,0 +1,37 @@
+#+build linux
+#module e2e
+
+#import "std:os"
+#import "std:strings"
+#import "std:memory"
+
+@(private = "file")
+Rlimit :: struct {
+	rlim_cur: u64,
+	rlim_max: u64,
+}
+
+@(private = "file") RLIMIT_STACK :: i32(3)
+@(private = "file") RLIM_INFINITY :: ~u64(0)
+
+@(private = "file", default_calling_convention = "c")
+#foreign {
+	getrlimit :: proc "c" (resource: i32, rlim: ^Rlimit) -> i32 ---
+	setrlimit :: proc "c" (resource: i32, rlim: ^Rlimit) -> i32 ---
+	execv :: proc "c" (path: cstring, argv: [^]cstring) -> i32 ---
+}
+
+// Linux: a test runs on a thread of the runner's, whose stack the C library sized from the limit it saw when the program started
+// (no link option does it, as /STACK does on Windows). So the limit is raised and the program started again, once, at its very start.
+@(private)
+ensure_stack :: proc() {
+	lim: Rlimit
+	if getrlimit(RLIMIT_STACK, &lim) != 0 { return }
+	if lim.rlim_cur == RLIM_INFINITY || lim.rlim_cur >= u64(STACK_BYTES) { return }
+	if lim.rlim_max != RLIM_INFINITY && lim.rlim_max < u64(STACK_BYTES) { return }
+	lim.rlim_cur = u64(STACK_BYTES)
+	if setrlimit(RLIMIT_STACK, &lim) != 0 { return }
+	argv := memory.allocator_make_slice(context.temp_allocator, cstring, len(os.args) + 1)
+	for a, i in os.args { argv[i] = strings.clone_to_cstring(context.temp_allocator, a) }
+	execv("/proc/self/exe", raw_data(argv))
+}

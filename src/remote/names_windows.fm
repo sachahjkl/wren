@@ -1,0 +1,12 @@
+#+build windows
+#module remote
+
+#import "std:strings"
+#import "std:os"
+
+PIPE_PREFIX :: `\\.\pipe\wren-remote-`
+
+// The named pipe of instance `name`.
+pipe_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
+	return (strings.concatenate(allocator, []string{PIPE_PREFIX, name}) or_else "")
+}

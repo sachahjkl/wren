@@ -1,0 +1,37 @@
+#+build linux
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+
+// What the steps of Linux run has no window: no desktop of its own.
+on_own_desktop :: proc(code: ^int) -> bool { return false }
+
+process_stacks_text :: proc(pid: int) -> string { return fmt.printf_alloc(context.temp_allocator, "process %d: no stacks on this system\n", fmt.value(pid)) }
+
+warn_programs_running :: proc() {}
+
+fetch_emoji_when_missing :: proc() {}
+
+fetch_d3d12_when_missing :: proc() {}
+
+copy_d3d12_test_dlls :: proc(dest: string) {}
+
+// Package js_image #loads build/js/wren_js.wasm, which ./build.sh deps makes (buildjs): an empty file lets odin check go through, and the tests that run the JS engine (page, blocker) are skipped while it
+// is a stub. Package browser #loads the third-party licence texts bundled into the executable: the build fetches them with ./build.sh deps, empty stubs let the check go through when they are absent. True: the engine is a stub.
+linux_prepare_stubs :: proc() -> (js_stub: bool) {
+	_ = os.make_directory_all_err("build/linux")
+	_ = os.make_directory_all_err("build/js")
+	fi, err := os.stat("build/js/wren_js.wasm", context.temp_allocator)
+	if err != .None || fi.size == 0 {
+		_ = os.write_entire_file("build/js/wren_js.wasm", transmute([]u8)(""))
+		js_stub = true
+	}
+	for f in ([]string{"build/wasmtime/LICENSE", "ext/lexbor/LICENSE", "ext/lexbor/NOTICE"}) {
+		if os.path_exists(f) { continue }
+		_ = os.make_directory_all_err(f[:strings.last_index_byte(f, '/')])
+		_ = os.write_entire_file(f, transmute([]u8)(""))
+	}
+	return
+}

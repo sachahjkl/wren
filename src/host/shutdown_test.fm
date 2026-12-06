@@ -1,0 +1,91 @@
+#module host
+
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "std:collections"
+
+@(private = "file") WATCHDOG_WARN_MS :: 1
+@(private = "file") WATCHDOG_TICK :: time.Millisecond
+// Rounds of two teardowns ending at the same moment.
+@(private = "file") TEARDOWNS_AT_ONCE :: 50
+
+@(test)
+shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
+	path := "build/shutdown_test.log"
+	_ = os.make_directory_all_err("build")
+	_ = os.remove(path)
+	stop: sync.Sema
+	th := thread_start(proc(data: rawptr) { sync.sema_wait((^sync.Sema)(data)) }, &stop, name = "test-stuck-thread")
+	testing.expect(t, th != nil)
+
+	shutdown_begin(path, warn_ms = WATCHDOG_WARN_MS, force_ms = 0, tick = WATCHDOG_TICK)
+	shutdown_step("test step")
+	before := shutdown_reports()
+	testing.expect(t, base.await(&before, proc(b: ^int) -> bool { return shutdown_reports() > b^ }), "the watchdog reported")
+	sync.sema_post(&stop)
+	thread_join(th)
+	shutdown_end()
+
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	testing.expect(t, err == .None, "the log file was written")
+	text := string(data)
+	testing.expect(t, strings.contains(text, `step "test step"`), text)
+	testing.expect(t, strings.contains(text, "test-stuck-thread"), text)
+	testing.expect(t, strings.contains(text, "finished after"), text)
+	_ = os.remove(path)
+
+	// Apps of the process that tear down at once share one watchdog, stopped and freed by the last of them: both ending
+	// together joined it twice (the tracking allocator of the test says a second free)
+	together: _Odin2fm_Barrier
+	for _ in 0 ..< TEARDOWNS_AT_ONCE {
+		_odin2fm_barrier_init(&together, 2)
+		other := thread_start(proc(data: rawptr) {
+			shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
+			_odin2fm_barrier_wait((^_Odin2fm_Barrier)(data))
+			shutdown_end()
+		}, &together, name = "test-second-app")
+		shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
+		_odin2fm_barrier_wait(&together)
+		shutdown_end()
+		thread_join(other)
+	}
+	shutdown_end()   // (none under way: nothing happens)
+}
+
+@(private = "file")
+_Odin2fm_Barrier :: struct {
+	mutex:         sync.Mutex,
+	cond:          sync.Cond,
+	index:         int,
+	generation_id: int,
+	thread_count:  int,
+}
+
+@(private = "file")
+_odin2fm_barrier_init :: proc(b: ^_Odin2fm_Barrier, thread_count: int) {
+	b.index = 0
+	b.generation_id = 0
+	b.thread_count = thread_count
+}
+
+@(private = "file")
+_odin2fm_barrier_wait :: proc(b: ^_Odin2fm_Barrier) -> bool {
+	sync.mutex_lock(&b.mutex)
+	defer sync.mutex_unlock(&b.mutex)
+	local_gen := b.generation_id
+	b.index += 1
+	if b.index < b.thread_count {
+		for local_gen == b.generation_id {
+			sync.cond_wait(&b.cond, &b.mutex)
+		}
+		return false
+	}
+	b.index = 0
+	b.generation_id += 1
+	sync.cond_broadcast(&b.cond)
+	return true
+}

@@ -42,7 +42,7 @@ builtin the wrappers call. A function's page says its Odin name when it differs.
 | `out bytes` | address, capacity | `[]u8` to fill | `[]u8` |
 | `optional string` / `bytes` | address, length = all ones when absent | `Maybe(...)` | `Maybe(...)` |
 | `T[]` (numbers, handles) | address, element count | `[]T` (handles: `[]u64`) | `[]T` |
-| handle (`Node`, `URL`, ...) | i64 (0 = null) | `Api_<Handle>%!(MISSING ARGUMENT)%!(MISSING CLOSE BRACE)andle, data}` when the API checks it, else `u64` | distinct `u64` |
+| handle (`Node`, `URL`, ...) | i64 (0 = null) | `Api_<Handle>{handle, data}` when the API checks it, else `u64` | distinct `u64` |
 | `enum` / `flags` | i32 or u32 | `Api_<Enum>` / `bit_set` (out of range = an error) | enum / bit_set |
 | `struct` | one wasm value per field, in order | `Api_<Struct>` | struct |
 | callback | i32: index in the module's function table | `u32` | procedure value |

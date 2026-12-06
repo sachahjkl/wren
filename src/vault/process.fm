@@ -1,0 +1,184 @@
+#module vault
+
+// The helper as a child process with two anonymous pipes: its standard input carries the requests, its standard output
+// the answers (no socket, no named pipe: no other process can connect). Its standard error goes nowhere.
+//
+// Two threads per helper, so the loop thread never waits on it:
+//   - the reader starts the process, then reads frames, decodes each into an Answer and posts it; at the end of the
+//     output it waits for the process and posts Exited;
+//   - the writer writes the queued frames in order, zeroes each, and closes the helper's input when the transport closes.
+
+mem :: #import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "wb:base"
+#import "wb:host"
+#import "std:collections"
+#import "base:target"
+#import "std:temporal"
+
+@(private = "file")
+read_full_file :: proc(f: ^os.File, buf: []u8) -> (total: int, err: os.Error) {
+	for total < len(buf) {
+		n, e := os.read(f, buf[total:])
+		if e != .None { return total, e }
+		if n == 0 { return total, .EOF }
+		total += n
+	}
+	return total, .None
+}
+
+@(private)
+Proc_Transport :: struct {
+	using tr:  Transport,   // (first: a ^Transport is a ^Proc_Transport)
+	path:      string,          // owned
+	mu:        sync.Mutex,
+	cond:      sync.Cond,
+	queue:     collections.Array([]u8),   // frames to write, owned
+	closing:   bool,            // close asked: write what is queued, then close the input
+	started:   bool,            // the start of the process is decided (`failed`: it did not start)
+	failed:    bool,
+	reaping:   bool,            // the reader waits for the process from now on: nobody kills it any more (its pid may be reused)
+	input:     ^os.File,        // the write end of the helper's standard input (the writer's)
+	process:   os.Process,
+	reader, writer: ^host.Thread,
+}
+
+// Spawn_Proc of the real helper.
+process_spawn :: proc(v: ^Vault, path: string) -> ^Transport {
+	p := mem.allocator_new(base.process_allocator(), Proc_Transport)
+	p.send, p.close, p.destroy = process_send, process_close, process_destroy
+	p.vault, p.loop = v, v.loop
+	p.path = strings.clone_or_empty(base.process_allocator(), path)
+	p.queue = collections.array_alloc_make(base.process_allocator(), []u8, 0)
+	p.reader = host.thread_start(process_reader, p, name = "wren-vault-read")
+	p.writer = host.thread_start(process_writer, p, name = "wren-vault-write")
+	return &p.tr
+}
+
+@(private = "file")
+process_send :: proc(t: ^Transport, frame: []u8) {
+	p := (^Proc_Transport)(t)
+	sync.mutex_lock(&p.mu)
+	if p.closing || p.failed {
+		sync.mutex_unlock(&p.mu)
+		frame_free(frame)
+		return
+	}
+	collections.array_alloc_append(&p.queue, frame)
+	sync.cond_broadcast(&p.cond)
+	sync.mutex_unlock(&p.mu)
+}
+
+@(private = "file")
+process_close :: proc(t: ^Transport) {
+	p := (^Proc_Transport)(t)
+	sync.mutex_lock(&p.mu)
+	p.closing = true
+	sync.cond_broadcast(&p.cond)
+	sync.mutex_unlock(&p.mu)
+}
+
+// Any thread. After Exited (on the blocking pool), or when the Vault ends while the helper still works on a request: it
+// is killed then (it holds keys; it must not outlive the browser). Both threads are joined: nothing is posted after this.
+@(private = "file")
+process_destroy :: proc(t: ^Transport) {
+	p := (^Proc_Transport)(t)
+	sync.mutex_lock(&p.mu)
+	p.closing = true
+	sync.cond_broadcast(&p.cond)
+	if p.started && !p.failed && !p.reaping { _ = os.process_kill(p.process) }   // (under the lock: not reaped yet)
+	sync.mutex_unlock(&p.mu)
+	if p.writer != nil { host.thread_join(p.writer) }
+	if p.reader != nil { host.thread_join(p.reader) }
+	for f in collections.array_alloc_slice(&p.queue) { frame_free(f) }
+	collections.array_alloc_destroy(&p.queue)
+	mem.allocator_free_string(base.process_allocator(), p.path)
+	mem.allocator_free_ptr(base.process_allocator(), p)
+}
+
+@(private = "file")
+process_reader :: proc(data: rawptr) {
+	p := (^Proc_Transport)(data)
+	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+	in_r, in_w, err1 := os.pipe()
+	out_r, out_w, err2 := os.pipe()
+	process: os.Process
+	start_err: os.Error = err1 != .None ? err1 : err2
+	if start_err == .None {
+		process, start_err = helper_start(p.path, in_r, out_w)   // helper_start_<os>.odin
+	}
+	// (the child has its ends now; ours of them go, so that its exit closes our read end)
+	if in_r != nil { _ = os.close(in_r) }
+	if out_w != nil { _ = os.close(out_w) }
+	sync.mutex_lock(&p.mu)
+	p.started = true
+	p.failed = start_err != .None
+	p.process = process
+	if p.failed { p.closing = true } else { p.input = in_w }
+	sync.cond_broadcast(&p.cond)
+	sync.mutex_unlock(&p.mu)
+	if start_err != .None {
+		if in_w != nil { _ = os.close(in_w) }
+		if out_r != nil { _ = os.close(out_r) }
+		transport_post(&p.tr, nil, exited = true)
+		return
+	}
+	broken := false
+	for {
+		head: [FRAME_HEAD]u8
+		if n, e := read_full_file(out_r, head[:]); e != .None || n != FRAME_HEAD { break }
+		size, size_ok := frame_length(head)
+		if !size_ok { broken = true; break }
+		body := mem.allocator_make_slice(context.allocator, u8, size)
+		n, e := read_full_file(out_r, body)
+		if e != .None || n != size {
+			mem.zero_explicit(raw_data(body), len(body))
+			mem.allocator_free_slice(context.allocator, body)
+			break
+		}
+		answer, ok := answer_decode(body)
+		mem.zero_explicit(raw_data(body), len(body))
+		mem.allocator_free_slice(context.allocator, body)
+		if !ok { broken = true; break }
+		transport_post(&p.tr, answer)
+	}
+	_ = os.close(out_r)
+	sync.mutex_lock(&p.mu)
+	if broken { _ = os.process_kill(process) }   // (a helper that breaks the protocol is not trusted to exit)
+	p.reaping = true
+	p.closing = true   // (the writer stops too)
+	sync.cond_broadcast(&p.cond)
+	sync.mutex_unlock(&p.mu)
+	_, _ = (proc(_p: os.Process, _t: temporal.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(process, -1)
+	transport_post(&p.tr, nil, exited = true, broken = broken)
+}
+
+@(private = "file")
+process_writer :: proc(data: rawptr) {
+	p := (^Proc_Transport)(data)
+	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+	writer_thread_signals()
+	sync.mutex_lock(&p.mu)
+	for !p.started { sync.cond_wait(&p.cond, &p.mu) }
+	input := p.input
+	for {
+		for p.queue.count == 0 && !p.closing { sync.cond_wait(&p.cond, &p.mu) }
+		if p.queue.count == 0 { break }   // closing, all written
+		frame := p.queue.data[0]
+		collections.array_alloc_ordered_remove(&p.queue, 0)
+		sync.mutex_unlock(&p.mu)
+		written := 0
+		for input != nil && written < len(frame) {
+			n, e := os.write(input, frame[written:])
+			if e != .None || n <= 0 { break }
+			written += n
+		}
+		frame_free(frame)
+		sync.mutex_lock(&p.mu)
+	}
+	sync.mutex_unlock(&p.mu)
+	// the helper reads the end of its input and exits: lock is the exit of the process
+	if input != nil { _ = os.close(input) }
+}

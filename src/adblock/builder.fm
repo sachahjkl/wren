@@ -1,0 +1,686 @@
+#module adblock
+
+#import "base:runtime"
+mem :: #import "std:memory"
+#import "std:slice"
+#import "std:strings"
+#import "wb:base"
+#import "std:collections"
+#import "std:os"
+
+// Names that conditions of `!#if` may use. The defaults describe a uBlock-compatible content blocker that evaluates
+// procedural cosmetic filters and scriptlets itself.
+Env :: struct {
+	defs: []string,
+}
+
+DEFAULT_ENV_DEFS := [9]string{
+	"ext_ublock", "cap_html_filtering", "cap_user_stylesheet", "cap_ipaddress", "env_chromium", "env_mobile_false",
+	"adguard", "adguard_ext_chromium", "ext_abp_false",
+}
+
+// Resolves `!#include path` of the list called `from`; the returned text must outlive the build.
+Include_Proc :: proc(user: rawptr, from, path: string) -> (id: u8, name, text: string, ok: bool)
+
+Source_Stat :: struct {
+	id:      u8,
+	name:    string,
+	net:     u32,
+	cosmetic: u32,
+	invalid: u32,
+	text:    string,    // the list's text (the caller keeps it alive until the build is over)
+}
+
+Builder :: struct {
+	arena:        base.Arena,
+	alloc:        Allocator,
+	env:          Env,
+	include:      Include_Proc,
+	include_user: rawptr,
+	net:          collections.Array(Net_Draft),
+	cos:          collections.Array(Cos_Draft),
+	sources:      collections.Array(Source_Stat),
+	texts:        collections.Array(string),
+}
+
+builder_init :: proc(b: ^Builder, env: Env = Env{}) {
+	_ = base.arena_init_growing(&b.arena)
+	b.alloc = base.arena_allocator(&b.arena)
+	b.env = env
+	if b.env.defs == nil { b.env.defs = DEFAULT_ENV_DEFS[:] }
+	b.net = collections.array_alloc_make(context.allocator, Net_Draft, 1024)
+	b.cos = collections.array_alloc_make(context.allocator, Cos_Draft, 1024)
+	b.sources = collections.array_alloc_make(context.allocator, Source_Stat, 0)
+}
+
+builder_destroy :: proc(b: ^Builder) {
+	collections.array_alloc_destroy(&b.net); collections.array_alloc_destroy(&b.cos); collections.array_alloc_destroy(&b.sources); collections.array_alloc_destroy(&b.texts)
+	base.arena_destroy(&b.arena)
+	b^ = {}
+}
+
+////////////////////////////////
+// Preprocessor
+
+@(private)
+Cond :: struct { s: string, pos: int, defs: []string }
+
+@(private)
+cond_skip :: proc(c: ^Cond) { for c.pos < len(c.s) && (c.s[c.pos] == ' ' || c.s[c.pos] == '\t') { c.pos += 1 } }
+
+@(private)
+cond_or :: proc(c: ^Cond, depth: int) -> bool {
+	v := cond_and(c, depth)
+	for {
+		cond_skip(c)
+		if c.pos + 1 < len(c.s) && c.s[c.pos] == '|' && c.s[c.pos + 1] == '|' { c.pos += 2; r := cond_and(c, depth); v = v || r } else { break }
+	}
+	return v
+}
+
+@(private)
+cond_and :: proc(c: ^Cond, depth: int) -> bool {
+	v := cond_not(c, depth)
+	for {
+		cond_skip(c)
+		if c.pos + 1 < len(c.s) && c.s[c.pos] == '&' && c.s[c.pos + 1] == '&' { c.pos += 2; r := cond_not(c, depth); v = v && r } else { break }
+	}
+	return v
+}
+
+@(private)
+cond_not :: proc(c: ^Cond, depth: int) -> bool {
+	cond_skip(c)
+	if depth > 32 || c.pos >= len(c.s) { return false }
+	switch c.s[c.pos] {
+	case '!': c.pos += 1; return !cond_not(c, depth + 1)
+	case '(':
+		c.pos += 1
+		v := cond_or(c, depth + 1)
+		cond_skip(c)
+		if c.pos < len(c.s) && c.s[c.pos] == ')' { c.pos += 1 }
+		return v
+	}
+	st := c.pos
+	for c.pos < len(c.s) && (is_alnum(c.s[c.pos]) || c.s[c.pos] == '_') { c.pos += 1 }
+	if st == c.pos { c.pos += 1; return false }
+	id := c.s[st:c.pos]
+	for d in c.defs { if d == id { return true } }
+	return false
+}
+
+eval_condition :: proc(expr: string, env: Env) -> bool {
+	c := Cond{s = expr, defs = env.defs}
+	return cond_or(&c, 0)
+}
+
+////////////////////////////////
+// Adding lists
+
+// Adds the text of a list. `id` identifies it in the results (Filter.list); `name` is shown to the user.
+builder_add :: proc(b: ^Builder, id: u8, name, text: string) {
+	builder_add_depth(b, id, name, text, 0)
+}
+
+@(private)
+builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
+	si := -1
+	for s, i in collections.array_alloc_slice(&b.sources) { if s.id == id { si = i; break } }
+	if si < 0 {
+		collections.array_alloc_append(&b.sources, Source_Stat{id = id, name = strings.clone_or_empty(b.alloc, name), text = text})
+		si = b.sources.count - 1
+	}
+	Frame :: struct { active, taken, parent_active: bool }
+	stack := collections.array_alloc_make(context.temp_allocator, Frame, 8)
+	active := true
+	rest := text
+	base_ptr := uintptr(raw_data(text))
+	for len(rest) > 0 {
+		nl := strings.index_byte(rest, '\n')
+		line: string
+		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
+		if len(line) > 0 && line[len(line) - 1] == '\r' { line = line[:len(line) - 1] }
+		if len(line) == 0 { continue }
+		if line[0] == '!' {
+			if strings.has_prefix(line, "!#") {
+				d := line[2:]
+				switch {
+				case strings.has_prefix(d, "if "):
+					parent := active
+					cond := parent && eval_condition(d[3:], b.env)
+					collections.array_alloc_append(&stack, Frame{active = cond, taken = cond, parent_active = parent})
+					active = cond
+				case d == "else":
+					if stack.count > 0 {
+						f := &stack.data[stack.count - 1]
+						f.active = f.parent_active && !f.taken
+						f.taken = f.taken || f.active
+						active = f.active
+					}
+				case d == "endif":
+					if stack.count > 0 {
+						f := collections.array_alloc_pop_or_zero(&stack)
+						active = f.parent_active
+					}
+				case strings.has_prefix(d, "include "):
+					if active && b.include != nil && depth < 8 {
+						path := strings.trim_space(d[len("include "):])
+						if iid, iname, itext, ok := b.include(b.include_user, name, path); ok {
+							collections.array_alloc_append(&b.texts, itext)
+							builder_add_depth(b, iid, iname, itext, depth + 1)
+						}
+					}
+				}
+			}
+			continue
+		}
+		if !active { continue }
+		off := u32(uintptr(raw_data(line)) - base_ptr)
+		p := parse_line(line, id, off, b.alloc)
+		switch p.kind {
+		case .None:
+			if !is_comment_line(line) { b.sources.data[si].invalid += 1 }
+		case .Net:
+			collections.array_alloc_append(&b.net, p.net)
+			b.sources.data[si].net += 1
+		case .Cos:
+			collections.array_alloc_append(&b.cos, p.cos)
+			b.sources.data[si].cosmetic += 1
+		}
+	}
+}
+
+@(private)
+is_comment_line :: proc(l: string) -> bool {
+	t := strings.trim_space(l)
+	return len(t) == 0 || t[0] == '!' || (t[0] == '[' && strings.has_prefix(t, "[")) || (t[0] == '#' && len(t) > 1 && (t[1] == ' ' || t[1] == '\t'))
+}
+
+////////////////////////////////
+// Building
+
+@(private)
+Pair :: struct { key, id, meta: u32 }
+
+@(private)
+Out :: struct {
+	buf: collections.Array(u8),
+}
+
+@(private)
+out_align :: proc(o: ^Out) { for o.buf.count % 8 != 0 { collections.array_alloc_append(&o.buf, 0) } }
+
+@(private)
+out_put :: proc(o: ^Out, s: []$T) -> Sec {
+	out_align(o)
+	off := o.buf.count
+	if len(s) > 0 { collections.array_alloc_append_slice(&o.buf, slice.to_bytes(s)) }
+	return Sec{u32(off), u32(len(s))}
+}
+
+// Builds the open-addressed table of the grouped pairs; the lists go to `items`.
+@(private)
+build_multi :: proc(pairs: []Pair, items: ^collections.Array(Item)) -> []Slot {
+	if len(pairs) == 0 { return nil }
+	slice.sort_by(pairs, proc(a, b: Pair) -> bool { return a.key != b.key ? a.key < b.key : a.id < b.id })
+	groups := 0
+	for i in 0 ..< len(pairs) { if i == 0 || pairs[i].key != pairs[i - 1].key { groups += 1 } }
+	capn := 4
+	for capn < groups * 2 { capn *= 2 }
+	tab := mem.allocator_make_slice(context.allocator, Slot, int(capn))
+	mask := u32(capn - 1)
+	i := 0
+	for i < len(pairs) {
+		j := i
+		start := u32(items.count)
+		for j < len(pairs) && pairs[j].key == pairs[i].key {
+			// (the same filter twice under one key would only cost time)
+			if j == i || pairs[j].id != pairs[j - 1].id {
+				id := pairs[j].id
+				collections.array_alloc_append(items, Item{id, pairs[j].meta})
+			}
+			j += 1
+		}
+		items.data[items.count - 1].id |= LAST_BIT
+		k := slot_index(pairs[i].key, mask)
+		for tab[k].key != 0 { k = (k + 1) & mask }
+		tab[k] = Slot{pairs[i].key, start}
+		i = j
+	}
+	return tab
+}
+
+// What an Item remembers of a filter: the types it applies to and the party it needs.
+@(private)
+filter_meta :: proc(f: Filter) -> u32 {
+	m := transmute(u32)f.types & 0x1FFFFF
+	if .Third_Party in f.flags { m |= META_THIRD_PARTY }
+	if .First_Party in f.flags { m |= META_FIRST_PARTY }
+	return m
+}
+
+// The 4-byte windows (as little-endian words) of a literal run, lower-cased.
+@(private)
+add_run_grams :: proc(run: string, out: ^collections.Array(u32)) {
+	for i in 0 ..< max(len(run) - 3, 0) {
+		w := u32(base.ascii_lower_byte(run[i])) | u32(base.ascii_lower_byte(run[i + 1])) << 8 | u32(base.ascii_lower_byte(run[i + 2])) << 16 | u32(base.ascii_lower_byte(run[i + 3])) << 24
+		collections.array_alloc_append(out, w)
+	}
+}
+
+@(private)
+Tok_Cand :: struct { hash: u32, len: u8 }
+
+// Tokens of a plain pattern that every URL it matches must contain as whole tokens.
+@(private)
+pattern_tokens :: proc(p: string, flags: Filter_Flags, out: ^collections.Array(Tok_Cand)) {
+	n := len(p)
+	i := 0
+	for i < n {
+		if !is_token_char(p[i]) { i += 1; continue }
+		j := i
+		for j < n && is_token_char(p[j]) { j += 1 }
+		left := i == 0 ? (flags & {.Left_Anchor, .Host_Anchor} != {}) : p[i - 1] != '*'
+		right := j == n ? (.Right_Anchor in flags) : p[j] != '*'
+		if left && right { collections.array_alloc_append(out, Tok_Cand{hash_str(p[i:j]), u8(min(j - i, 255))}) }
+		i = j
+	}
+}
+
+// Tokens of a regular expression, only when it is simple enough to be sure (no alternation, no groups).
+@(private)
+regex_tokens :: proc(p: string, icase: bool, out: ^collections.Array(Tok_Cand)) {
+	for k in 0 ..< len(p) { if p[k] == '|' || p[k] == '(' || p[k] == '[' || p[k] == '{' { return } }
+	n := len(p)
+	i := 0
+	for i < n {
+		c := p[i]
+		if c == '\\' { i += 2; continue }
+		if !is_alnum(c) { i += 1; continue }
+		j := i
+		for j < n && is_alnum(p[j]) { j += 1 }
+		// a delimiter must follow and precede: a literal non-token character, or an anchor
+		before_ok := i == 0 ? false : (p[i - 1] == '/' || p[i - 1] == '.' && i >= 2 && p[i - 2] == '\\' || p[i - 1] == '_' || p[i - 1] == '-' || p[i - 1] == '=' || p[i - 1] == '&' || p[i - 1] == ':' || (p[i - 1] == '^' && i == 1))
+		if i >= 2 && p[i - 2] == '\\' && !is_alnum(p[i - 1]) { before_ok = true }
+		after_ok := false
+		if j >= n { after_ok = p[n - 1] == '$' ? true : false } else {
+			d := p[j]
+			after_ok = d == '/' || d == '_' || d == '-' || d == '=' || d == '&' || d == ':' || d == '$'
+			if d == '\\' && j + 1 < n && !is_alnum(p[j + 1]) { after_ok = true }
+			if d == '.' || d == '*' || d == '+' { after_ok = false }
+		}
+		if before_ok && after_ok {
+			buf: [64]u8
+			if j - i <= len(buf) {
+				for k in 0 ..< j - i { buf[k] = icase ? base.ascii_lower_byte(p[i + k]) : p[i + k] }
+				collections.array_alloc_append(out, Tok_Cand{hash_str(string(buf[:j - i])), u8(j - i)})
+			}
+		}
+		i = j
+	}
+}
+
+@(private)
+BAD_TOKENS := [27]string{"http", "https", "www", "com", "net", "org", "js", "html", "php", "png", "jpg", "gif", "css", "co", "io", "de", "fr", "cdn", "static", "assets", "image", "images", "img", "ads", "ad", "api", "json"}
+
+@(private)
+Pool :: struct {
+	data:   collections.Array(u8),
+	interned: collections.Map(string, u32),
+}
+
+@(private)
+pool_add :: proc(p: ^Pool, s: string) -> u32 {
+	off := u32(p.data.count)
+	collections.array_alloc_append_slice(&p.data, transmute([]u8)(s))
+	return off
+}
+
+@(private)
+pool_add_z :: proc(p: ^Pool, s: string) -> u32 {
+	if o, ok := collections.map_alloc_get(&p.interned, s); ok { return o }
+	off := u32(p.data.count)
+	collections.array_alloc_append_slice(&p.data, transmute([]u8)(s))
+	collections.array_alloc_append(&p.data, 0)
+	collections.map_alloc_set(&p.interned, strings.clone_or_empty(context.temp_allocator, s), off)
+	return off
+}
+
+@(private)
+Domains :: struct {
+	data:   collections.Array(u32),
+	interned: collections.Map(u64, u32),
+}
+
+// Stores a domain list ([n_inc | n_exc << 16][inc...][exc...]); 0 = no list.
+@(private)
+domains_add :: proc(d: ^Domains, s: Domain_Spec) -> u32 {
+	if s.inc.count == 0 && s.exc.count == 0 { return 0 }
+	h := u64(14695981039346656037)
+	for v in collections.array_alloc_slice(&s.inc) { h = (h ~ u64(v)) * 1099511628211 }
+	h = (h ~ 0xdeadbeef) * 1099511628211
+	for v in collections.array_alloc_slice(&s.exc) { h = (h ~ u64(v)) * 1099511628211 }
+	if o, ok := collections.map_alloc_get(&d.interned, h); ok { return o }
+	off := u32(d.data.count)
+	collections.array_alloc_append(&d.data, u32(min(s.inc.count, 65535)) | u32(min(s.exc.count, 65535)) << 16)
+	collections.array_alloc_append_slice(&d.data, collections.array_alloc_slice(&s.inc)[:min(s.inc.count, 65535)])
+	collections.array_alloc_append_slice(&d.data, collections.array_alloc_slice(&s.exc)[:min(s.exc.count, 65535)])
+	collections.map_alloc_set(&d.interned, h, off)
+	return off
+}
+
+// Compiles everything added so far to an index blob (allocated with `allocator`, 8-byte aligned).
+builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> []byte {
+	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
+	tmp := context.temp_allocator
+
+	////// 1. $badfilter and duplicates
+	bad := collections.map_alloc_make(tmp, u64, struct{}, 16)
+	for d in collections.array_alloc_slice(&b.net) { if d.bad { collections.map_alloc_set(&bad, d.key, {}) } }
+	seen := collections.map_alloc_make(tmp, u64, struct{}, b.net.count)
+	keep := collections.array_alloc_make(tmp, int, b.net.count)
+	for d, i in collections.array_alloc_slice(&b.net) {
+		if d.bad { continue }
+		if collections.map_alloc_has(&bad, d.key) { continue }
+		if collections.map_alloc_has(&seen, d.key) { continue }
+		collections.map_alloc_set(&seen, d.key, {})
+		collections.array_alloc_append(&keep, i)
+	}
+
+	////// 2. records
+	pool := Pool{data = collections.array_alloc_make(tmp, u8, 1 << 20), interned = collections.map_alloc_make(tmp, string, u32, 64)}
+	collections.array_alloc_append(&pool.data, 0)   // offset 0 = "no string"
+	doms := Domains{data = collections.array_alloc_make(tmp, u32, 1024), interned = collections.map_alloc_make(tmp, u64, u32, 64)}
+	collections.array_alloc_append(&doms.data, 0)   // offset 0 = "no list"
+
+	filters := collections.array_alloc_make(tmp, Filter, keep.count + 64)
+	fclass := collections.array_alloc_make(tmp, Class, keep.count + 64)
+	fdraft := collections.array_alloc_make(tmp, int, keep.count + 64)
+
+	add_filter :: proc(filters: ^collections.Array(Filter), fclass: ^collections.Array(Class), fdraft: ^collections.Array(int), pool: ^Pool, doms: ^Domains, d: ^Net_Draft, di: int, class: Class, types: Resource_Set, flags: Filter_Flags) {
+		f := Filter{
+			pat_off = pool_add(pool, d.pattern), pat_len = u16(min(len(d.pattern), 65535)), flags = flags, types = types,
+			methods = d.methods, list = d.list, src_off = domains_add(doms, d.src), to_off = domains_add(doms, d.to),
+			arg_off = d.arg == "" ? 0 : pool_add_z(pool, d.arg), text_off = d.text_off,
+		}
+		collections.array_alloc_append(filters, f)
+		collections.array_alloc_append(fclass, class)
+		collections.array_alloc_append(fdraft, di)
+	}
+
+	for di in collections.array_alloc_slice(&keep) {
+		d := &b.net.data[di]
+		flags := d.flags
+		switch d.class {
+		case .Allow:
+			if d.types & (PAGE_SWITCHES + {.Document}) != {} {
+				add_filter(&filters, &fclass, &fdraft, &pool, &doms, d, di, .Page, d.types & (PAGE_SWITCHES + {.Document}), flags)
+			}
+			if t := d.types - PAGE_SWITCHES; t != {} {
+				add_filter(&filters, &fclass, &fdraft, &pool, &doms, d, di, .Allow, t, flags)
+			}
+		case .Redirect:
+			add_filter(&filters, &fclass, &fdraft, &pool, &doms, d, di, .Redirect, d.types, flags)
+			if d.redirect_blocks { add_filter(&filters, &fclass, &fdraft, &pool, &doms, d, di, .Block, d.types, flags) }
+		case .Block, .Redirect_Allow, .Removeparam, .Removeparam_Allow, .Csp, .Csp_Allow, .Header, .Header_Allow, .Page, .Replace, .Replace_Allow:
+			add_filter(&filters, &fclass, &fdraft, &pool, &doms, d, di, d.class, d.types, flags)
+		}
+	}
+
+	////// 3. tokens: frequency over all candidates, then the rarest per filter
+	cands := collections.array_alloc_make(tmp, Tok_Cand, 16)
+	freq := collections.map_alloc_make(tmp, u32, u32, filters.count)
+	for f, i in collections.array_alloc_slice(&filters) {
+		if .Host_Only in f.flags || .Empty_Pattern in f.flags { continue }
+		collections.array_alloc_clear(&cands)
+		pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
+		if .Regex in f.flags { regex_tokens(pat, .Match_Case not_in f.flags, &cands) } else { pattern_tokens(pat, f.flags, &cands) }
+		for c in collections.array_alloc_slice(&cands) { _mk_0 := (c.hash); _ = collections.map_alloc_set(&freq, _mk_0, collections.map_alloc_get_or_zero(&freq, _mk_0) + (1)) }
+		_ = i
+	}
+	bad_hash := collections.map_alloc_make(tmp, u32, struct{}, 32)
+	for t in BAD_TOKENS { collections.map_alloc_set(&bad_hash, hash_str(t), {}) }
+
+	idx_host: [CLASS_COUNT]collections.Array(Pair)
+	idx_tok:  [CLASS_COUNT]collections.Array(Pair)
+	idx_gram: [CLASS_COUNT]collections.Array(Pair)
+	idx_src:  [CLASS_COUNT]collections.Array(Pair)
+	idx_none: [CLASS_COUNT]collections.Array(Item)
+	for c in 0 ..< CLASS_COUNT {
+		idx_host[c] = collections.array_alloc_make(tmp, Pair, 64)
+		idx_tok[c] = collections.array_alloc_make(tmp, Pair, 64)
+		idx_gram[c] = collections.array_alloc_make(tmp, Pair, 16)
+		idx_src[c] = collections.array_alloc_make(tmp, Pair, 16)
+		idx_none[c] = collections.array_alloc_make(tmp, Item, 16)
+	}
+	tokenless := collections.array_alloc_make(tmp, u32, 1024)
+	for f, i in collections.array_alloc_slice(&filters) {
+		c := int(fclass.data[i])
+		id := u32(i)
+		meta := filter_meta(f)
+		if .Host_Only in f.flags {
+			pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
+			collections.array_alloc_append(&idx_host[c], Pair{hash_str(pat), id, meta})
+			continue
+		}
+		best := Tok_Cand{}
+		best_score := max(u64)
+		if .Empty_Pattern not_in f.flags {
+			collections.array_alloc_clear(&cands)
+			pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
+			if .Regex in f.flags { regex_tokens(pat, .Match_Case not_in f.flags, &cands) } else { pattern_tokens(pat, f.flags, &cands) }
+			for cd in collections.array_alloc_slice(&cands) {
+				score := u64(collections.map_alloc_get_or_zero(&freq, cd.hash)) * 8
+				if cd.len == 1 { score += 1 << 40 }
+				if cd.len == 2 { score += 1 << 20 }
+				if collections.map_alloc_has(&bad_hash, cd.hash) { score += 1 << 30 }
+				score = score * 4 + u64(255 - cd.len) / 64
+				if score < best_score { best_score, best = score, cd }
+			}
+		}
+		if best.hash != 0 {
+			collections.array_alloc_append(&idx_tok[c], Pair{best.hash, id, meta})
+			continue
+		}
+		collections.array_alloc_append(&tokenless, id)
+	}
+
+	// Filters without a token are filed under the rarest 4-byte window of a literal part of their pattern; those
+	// without one (short patterns, nothing literal), under their source domains; the rest are checked every time.
+	gram_freq := collections.map_alloc_make(tmp, u32, u32, tokenless.count * 8)
+	grams := collections.array_alloc_make(tmp, u32, 32)
+	filter_grams :: proc(f: Filter, pool: []u8, out: ^collections.Array(u32)) {
+		collections.array_alloc_clear(out)
+		if .Empty_Pattern in f.flags { return }
+		pat := string_at_n(pool, f.pat_off, int(f.pat_len))
+		if .Regex in f.flags {
+			re, ok := regex_compile(pat, .Match_Case not_in f.flags)
+			if !ok { return }
+			defer regex_destroy(&re)
+			add_run_grams(re.literal, out)
+			return
+		}
+		start := 0
+		for i in 0 ..= len(pat) {
+			if i == len(pat) || pat[i] == '*' || pat[i] == '^' {
+				add_run_grams(pat[start:i], out)
+				start = i + 1
+			}
+		}
+	}
+	for id in collections.array_alloc_slice(&tokenless) {
+		filter_grams(filters.data[id], collections.array_alloc_slice(&pool.data), &grams)
+		for g in collections.array_alloc_slice(&grams) { _mk_1 := (g); _ = collections.map_alloc_set(&gram_freq, _mk_1, collections.map_alloc_get_or_zero(&gram_freq, _mk_1) + (1)) }
+	}
+	for id in collections.array_alloc_slice(&tokenless) {
+		f := filters.data[id]
+		c := int(fclass.data[id])
+		meta := filter_meta(f)
+		filter_grams(f, collections.array_alloc_slice(&pool.data), &grams)
+		if grams.count > 0 {
+			best := grams.data[0]
+			for g in collections.array_alloc_slice(&grams) { if collections.map_alloc_get_or_zero(&gram_freq, g) < collections.map_alloc_get_or_zero(&gram_freq, best) { best = g } }
+			collections.array_alloc_append(&idx_gram[c], Pair{best, id, meta})
+			continue
+		}
+		if f.src_off != 0 {
+			n_inc := int(doms.data.data[f.src_off] & 0xFFFF)
+			if n_inc > 0 {
+				for k in 0 ..< n_inc { collections.array_alloc_append(&idx_src[c], Pair{doms.data.data[int(f.src_off) + 1 + k], id, meta}) }
+				continue
+			}
+		}
+		collections.array_alloc_append(&idx_none[c], Item{id, meta})
+	}
+
+	////// 4. cosmetic filters
+	cos_records := collections.array_alloc_make(tmp, Cos_Filter, b.cos.count)
+	cos_key_pairs := collections.array_alloc_make(tmp, Pair, 1024)
+	cos_host_pairs := collections.array_alloc_make(tmp, Pair, 1024)
+	cos_generic := collections.array_alloc_make(tmp, u32, 64)
+	cos_generic_exc := collections.array_alloc_make(tmp, u32, 64)
+	cos_seen := collections.map_alloc_make(tmp, u64, struct{}, b.cos.count)
+	for d in collections.array_alloc_slice(&b.cos) {
+		// duplicates (the same selector, flags and domains from several lists)
+		h := u64(14695981039346656037)
+		for i in 0 ..< len(d.selector) { h = (h ~ u64(d.selector[i])) * 1099511628211 }
+		h = (h ~ u64(transmute(u16)d.flags)) * 1099511628211
+		for v in collections.array_alloc_slice(&d.src.inc) { h = (h ~ u64(v)) * 1099511628211 }
+		h = (h ~ 0xabcd) * 1099511628211
+		for v in collections.array_alloc_slice(&d.src.exc) { h = (h ~ u64(v)) * 1099511628211 }
+		if collections.map_alloc_has(&cos_seen, h) { continue }
+		collections.map_alloc_set(&cos_seen, h, {})
+		cf := Cos_Filter{
+			sel_off = pool_add(&pool, d.selector), sel_len = u32(len(d.selector)), flags = d.flags, list = d.list,
+			src_off = domains_add(&doms, d.src), sel_hash = hash_str(d.selector), key = d.key, text_off = d.text_off,
+		}
+		collections.array_alloc_append(&cos_records, cf)
+		id := u32(cos_records.count - 1)
+		if d.src.inc.count > 0 {
+			// specific: filed under each included domain; entity hashes (`google.*`) share the table, their key space
+			// cannot collide with a host name's (a host has no '*')
+			for v in collections.array_alloc_slice(&d.src.inc) { collections.array_alloc_append(&cos_host_pairs, Pair{v, id, 0}) }
+		} else if .Exception in d.flags {
+			collections.array_alloc_append(&cos_generic_exc, id)
+		} else if .Keyed in d.flags {
+			collections.array_alloc_append(&cos_key_pairs, Pair{d.key, id, 0})
+		} else {
+			collections.array_alloc_append(&cos_generic, id)
+		}
+	}
+
+	////// 5. write
+	o := Out{buf = collections.array_alloc_make(context.allocator, u8, 1 << 20)}
+	defer collections.array_alloc_destroy(&o.buf)
+	hdr := Header{magic = MAGIC, version = VERSION, n_filters = u32(filters.count), n_cos = u32(cos_records.count)}
+	collections.array_alloc_append_slice(&o.buf, ([^]u8)(&hdr)[:size_of(hdr)])
+	hdr.secs[SEC_STRINGS] = out_put(&o, collections.array_alloc_slice(&pool.data))
+	hdr.secs[SEC_FILTERS] = out_put(&o, collections.array_alloc_slice(&filters))
+	hdr.secs[SEC_DOMAINS] = out_put(&o, collections.array_alloc_slice(&doms.data))
+	hdr.secs[SEC_COS] = out_put(&o, collections.array_alloc_slice(&cos_records))
+
+	cos_items := collections.array_alloc_make(tmp, Item, 1024)
+	ck := build_multi(collections.array_alloc_slice(&cos_key_pairs), &cos_items)
+	ch := build_multi(collections.array_alloc_slice(&cos_host_pairs), &cos_items)
+	hdr.cos_generic = NO_LIST
+	if cos_generic.count > 0 {
+		hdr.cos_generic = u32(cos_items.count)
+		for g in collections.array_alloc_slice(&cos_generic) { collections.array_alloc_append(&cos_items, Item{g, 0}) }
+		cos_items.data[cos_items.count - 1].id |= LAST_BIT
+	}
+	hdr.cos_generic_exc = NO_LIST
+	if cos_generic_exc.count > 0 {
+		hdr.cos_generic_exc = u32(cos_items.count)
+		for g in collections.array_alloc_slice(&cos_generic_exc) { collections.array_alloc_append(&cos_items, Item{g, 0}) }
+		cos_items.data[cos_items.count - 1].id |= LAST_BIT
+	}
+	hdr.secs[SEC_COS_KEY] = out_put(&o, ck)
+	hdr.secs[SEC_COS_HOST] = out_put(&o, ch)
+	hdr.secs[SEC_COS_ITEMS] = out_put(&o, collections.array_alloc_slice(&cos_items))
+
+	// sources
+	name_blob := collections.array_alloc_make(tmp, u8, 256)
+	ents := collections.array_alloc_make(tmp, Source_Entry, b.sources.count)
+	base: u32
+	for s in collections.array_alloc_slice(&b.sources) {
+		collections.array_alloc_append(&ents, Source_Entry{name_off = u32(name_blob.count), name_len = u32(len(s.name)), id = s.id, net = s.net, cosmetic = s.cosmetic, invalid = s.invalid, text_base = base, text_len = u32(len(s.text))})
+		base += u32(len(s.text))
+		collections.array_alloc_append_slice(&name_blob, transmute([]u8)(s.name))
+	}
+	hdr.secs[SEC_SOURCES] = out_put(&o, collections.array_alloc_slice(&ents))
+	hdr.secs[SEC_SOURCE_NAMES] = out_put(&o, collections.array_alloc_slice(&name_blob))
+
+	for c in 0 ..< CLASS_COUNT {
+		items := collections.array_alloc_make(tmp, Item, 1024)
+		th := build_multi(collections.array_alloc_slice(&idx_host[c]), &items)
+		tt := build_multi(collections.array_alloc_slice(&idx_tok[c]), &items)
+		ts := build_multi(collections.array_alloc_slice(&idx_src[c]), &items)
+		tg := build_multi(collections.array_alloc_slice(&idx_gram[c]), &items)
+		hdr.notoken[c] = NO_LIST
+		if idx_none[c].count > 0 {
+			hdr.notoken[c] = u32(items.count)
+			collections.array_alloc_append_slice(&items, collections.array_alloc_slice(&idx_none[c]))
+			items.data[items.count - 1].id |= LAST_BIT
+		}
+		base_s := SEC_CLASS_BASE + c * SEC_CLASS_SECS
+		hdr.secs[base_s + 0] = out_put(&o, th)
+		hdr.secs[base_s + 1] = out_put(&o, tt)
+		hdr.secs[base_s + 2] = out_put(&o, ts)
+		hdr.secs[base_s + 3] = out_put(&o, tg)
+		hdr.secs[base_s + 4] = out_put(&o, collections.array_alloc_slice(&items))
+		mem.allocator_free_slice(context.allocator, th); mem.allocator_free_slice(context.allocator, tt); mem.allocator_free_slice(context.allocator, ts); mem.allocator_free_slice(context.allocator, tg)
+	}
+	mem.allocator_free_slice(context.allocator, ck); mem.allocator_free_slice(context.allocator, ch)
+
+	out_align(&o)
+	hdr.total = u64(o.buf.count)
+	hdr.checksum = checksum_bytes(collections.array_alloc_slice(&o.buf)[size_of(Header):])
+	mem.copy_mem(o.buf.data, &hdr, size_of(Header))
+
+	// 8-byte aligned, so that the records can be read in place
+	words := mem.allocator_make_slice(context.allocator, u64, (o.buf.count + 7) / 8)
+	mem.copy_mem(raw_data(words), o.buf.data, o.buf.count)
+	return ([^]byte)(raw_data(words))[:o.buf.count]
+}
+
+
+@(private)
+string_at_n :: proc(data: []u8, off: u32, n: int) -> string {
+	return string(data[off:int(off) + n])
+}
+
+_ :: runtime
+
+// How many lines of a downloaded list are filters (and how many are not understood): a body that is not a list
+// (an error page, a login wall) has none, and replaces nothing.
+validate_list :: proc(text: string) -> (valid, invalid: int) {
+	arena: base.Arena
+	_ = base.arena_init_growing(&arena)
+	defer base.arena_destroy(&arena)
+	alloc := base.arena_allocator(&arena)
+	rest := text
+	n := 0
+	for len(rest) > 0 {
+		nl := strings.index_byte(rest, '\n')
+		line: string
+		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
+		t := strings.trim_space(line)
+		if len(t) == 0 || t[0] == '!' { continue }
+		p := parse_line(t, 0, 0, alloc)
+		if p.kind == .None { if !is_comment_line(t) { invalid += 1 } } else { valid += 1 }
+		n += 1
+		if n % 4096 == 0 { base.arena_free_all(&arena) }
+	}
+	return
+}
+
+// The line that starts at `offset` of a list's text (what Filter_Ref points to).
+line_at :: proc(text: string, offset: u32) -> string {
+	if int(offset) >= len(text) { return "" }
+	s := text[offset:]
+	if nl := strings.index_byte(s, '\n'); nl >= 0 { s = s[:nl] }
+	return strings.trim_right_space(s)
+}
+
+// The lists added so far, in order (their texts are what the .src file next to an index is made of).
+builder_sources :: proc(b: ^Builder) -> []Source_Stat { return collections.array_alloc_slice(&b.sources) }

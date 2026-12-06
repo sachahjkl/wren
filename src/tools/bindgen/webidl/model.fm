@@ -1,0 +1,266 @@
+#module webidl
+
+fmt :: #import "std:format"
+#import "std:slice"
+#import "std:strings"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+
+// The merged view of all the IDL fragments: one Interface per interface / namespace / callback interface name, its
+// members gathered from every partial definition and every mixin it includes, with the exposure each member actually
+// has; dictionaries with their inherited chain; typedefs, enums and callbacks by name.
+
+Exposure :: enum u8 { Window, Dedicated_Worker, Shared_Worker, Service_Worker }
+Exposures :: bit_set[Exposure; u8]
+
+Interface :: struct {
+	name:        string,
+	kind:        Def_Kind,          // Interface, Namespace or Callback_Interface
+	parent:      string,
+	parent_ref:  ^Interface,
+	children:    collections.Array(^Interface),
+	members:     collections.Array(^Member),
+	exposed:     Exposures,
+	attrs:       []Ext_Attr,        // of the main (non-partial) definition
+	file:        string,            // where the main definition is
+	declared:    bool,              // a non-partial definition exists
+	index:       int,               // pre-order position (parents first, a subtree is contiguous)
+	subtree_end: int,
+	member_exposed: collections.Map(^Member, Exposures),
+}
+
+Dictionary :: struct {
+	name:       string,
+	parent:     string,
+	parent_ref: ^Dictionary,
+	members:    collections.Array(Dict_Member),   // own members (partials included), sorted by name as Web IDL orders them
+	file:       string,
+}
+
+Model :: struct {
+	interfaces: collections.Map(string, ^Interface),
+	ordered:    collections.Array(^Interface),     // pre-order
+	dictionaries: collections.Map(string, ^Dictionary),
+	enums:      collections.Map(string, ^Definition),
+	callbacks:  collections.Map(string, ^Definition),
+	typedefs:   collections.Map(string, ^Definition),
+	mixins:     collections.Map(string, ^Definition),
+	mixin_parts: collections.Map(string, collections.Array(^Definition)),   // the mixin's definition and its partials
+	diags:      collections.Array(Diag),
+}
+
+Source :: struct {
+	name: string,
+	text: string,
+}
+
+// Exposure names of [Exposed] this browser has realms for. Worklets have none. Each kind of worker is a realm of its
+// own: what is [Exposed=ServiceWorker] (FetchEvent, Clients...) exists in service workers only, [Exposed=SharedWorker]
+// (SharedWorkerGlobalScope) in shared workers only, [Exposed=Worker] in all three.
+@(private)
+exposure_of :: proc(names: []string) -> Exposures {
+	out: Exposures
+	for n in names {
+		switch n {
+		case "*": out += {.Window, .Dedicated_Worker, .Shared_Worker, .Service_Worker}
+		case "Window": out += {.Window}
+		case "Worker": out += WORKERS
+		case "DedicatedWorker": out += {.Dedicated_Worker}
+		case "SharedWorker": out += {.Shared_Worker}
+		case "ServiceWorker": out += {.Service_Worker}
+		}
+	}
+	return out
+}
+
+// Every kind of worker realm.
+WORKERS :: Exposures{.Dedicated_Worker, .Shared_Worker, .Service_Worker}
+
+@(private)
+exposed_attr :: proc(attrs: []Ext_Attr) -> (Exposures, bool) {
+	a, ok := attr_get(attrs, "Exposed")
+	if !ok { return {}, false }
+	if a.ident != "" { return exposure_of({a.ident}), true }
+	return exposure_of(a.list), true
+}
+
+load :: proc(sources: []Source) -> ^Model {
+	m := memory.allocator_new(context.allocator, Model)
+	m.interfaces = collections.map_alloc_make(context.allocator, string, ^Interface, 0)
+	m.ordered = collections.array_alloc_make(context.allocator, ^Interface, 0)
+	m.dictionaries = collections.map_alloc_make(context.allocator, string, ^Dictionary, 0)
+	m.enums = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
+	m.callbacks = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
+	m.typedefs = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
+	m.mixins = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
+	m.mixin_parts = collections.map_alloc_make(context.allocator, string, collections.Array(^Definition), 0)
+	m.diags = collections.array_alloc_make(context.allocator, Diag, 0)
+	defs := collections.array_alloc_make(context.allocator, ^Definition, 0)
+	dict_members := collections.map_alloc_make(context.allocator, ^Definition, collections.Array(Dict_Member), 0)
+	for s in sources { parse_file(s.name, s.text, &defs, &dict_members, &m.diags) }
+
+	get_iface :: proc(m: ^Model, name: string, kind: Def_Kind) -> ^Interface {
+		if it, ok := collections.map_alloc_get(&m.interfaces, name); ok { return it }
+		it := memory.allocator_new(context.allocator, Interface)
+		it.name = name
+		it.kind = kind
+		it.children = collections.array_alloc_make(context.allocator, ^Interface, 0)
+		it.members = collections.array_alloc_make(context.allocator, ^Member, 0)
+		it.member_exposed = collections.map_alloc_make(context.allocator, ^Member, Exposures, 0)
+		collections.map_alloc_set(&m.interfaces, name, it)
+		return it
+	}
+
+	// definitions by kind
+	for d in collections.array_alloc_slice(&defs) {
+		switch d.kind {
+		case .Interface, .Namespace, .Callback_Interface:
+			it := get_iface(m, d.name, d.kind)
+			if !d.partial {
+				it.declared = true
+				it.parent = d.parent
+				it.attrs = d.attrs
+				it.file = d.pos.file
+				it.kind = d.kind
+				it.exposed, _ = exposed_attr(d.attrs)
+			}
+		case .Interface_Mixin:
+			if !d.partial { collections.map_alloc_set(&m.mixins, d.name, d) }
+			if _, ok := collections.map_alloc_get(&m.mixin_parts, d.name); !ok { collections.map_alloc_set(&m.mixin_parts, d.name, collections.array_alloc_make(context.allocator, ^Definition, 0)) }
+			collections.array_alloc_append((collections.map_alloc_get_ptr(&m.mixin_parts, d.name) or_else nil), d)
+		case .Dictionary:
+			dd, ok := collections.map_alloc_get(&m.dictionaries, d.name)
+			if !ok {
+				dd = memory.allocator_new(context.allocator, Dictionary)
+				dd.name = d.name
+				dd.members = collections.array_alloc_make(context.allocator, Dict_Member, 0)
+				collections.map_alloc_set(&m.dictionaries, d.name, dd)
+			}
+			if !d.partial { dd.parent = d.parent; dd.file = d.pos.file }
+			for mb in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&dict_members, d)) { collections.array_alloc_append(&dd.members, mb) }
+		case .Enum: collections.map_alloc_set(&m.enums, d.name, d)
+		case .Callback: collections.map_alloc_set(&m.callbacks, d.name, d)
+		case .Typedef: collections.map_alloc_set(&m.typedefs, d.name, d)
+		case .Includes:
+		}
+	}
+
+	// members: the interface's own and its partials' (with the partial's [Exposed] when the member has none)
+	for d in collections.array_alloc_slice(&defs) {
+		if d.kind != .Interface && d.kind != .Namespace && d.kind != .Callback_Interface { continue }
+		it := collections.map_alloc_get_or_zero(&m.interfaces, d.name)
+		pe, has_pe := exposed_attr(d.attrs)
+		for mb in collections.array_alloc_slice(&d.members) {
+			collections.array_alloc_append(&it.members, mb)
+			e, has := exposed_attr(mb.attrs)
+			if !has && has_pe && d.partial { e, has = pe, true }
+			if has { collections.map_alloc_set(&it.member_exposed, mb, e) }
+		}
+	}
+	// mixins: `A includes B` copies B's members into A, with B's exposure (and the member's own) applied
+	for d in collections.array_alloc_slice(&defs) {
+		if d.kind != .Includes { continue }
+		it, ok := collections.map_alloc_get(&m.interfaces, d.name)
+		mx, ok2 := collections.map_alloc_get(&m.mixins, d.parent)
+		if !ok || !ok2 {
+			collections.array_alloc_append(&m.diags, Diag{d.pos, fmt.printf_alloc(context.allocator, "%s includes %s: unknown interface or mixin", fmt.value(d.name), fmt.value(d.parent))})
+			continue
+		}
+		me, has_me := exposed_attr(mx.attrs)
+		for part in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&m.mixin_parts, d.parent)) {
+			pe, has_pe := exposed_attr(part.attrs)
+			for mb in collections.array_alloc_slice(&part.members) {
+				c := memory.allocator_new(context.allocator, Member)
+				c^ = mb^
+				c.from_mixin = mx.name
+				collections.array_alloc_append(&it.members, c)
+				e, has := exposed_attr(mb.attrs)
+				if !has && has_pe { e, has = pe, true }
+				if !has && has_me { e, has = me, true }
+				if has { collections.map_alloc_set(&it.member_exposed, c, e) }
+			}
+		}
+	}
+
+	// inheritance and pre-order numbering (roots sorted by name, children by name: stable output)
+	roots := collections.array_alloc_make(context.temp_allocator, ^Interface, 0)
+	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for _me0 in m.interfaces.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_alloc_append(&names, name) }
+	slice.sort(collections.array_alloc_slice(&names))
+	for name in collections.array_alloc_slice(&names) {
+		it := collections.map_alloc_get_or_zero(&m.interfaces, name)
+		if !it.declared {
+			collections.array_alloc_append(&m.diags, Diag{Pos{"", 0}, fmt.printf_alloc(context.allocator, "interface %s has partial definitions only", fmt.value(name))})
+			it.declared = true
+		}
+		if it.parent != "" {
+			p, ok := collections.map_alloc_get(&m.interfaces, it.parent)
+			if ok { it.parent_ref = p; collections.array_alloc_append(&p.children, it); continue }
+			collections.array_alloc_append(&m.diags, Diag{Pos{it.file, 0}, fmt.printf_alloc(context.allocator, "%s inherits from unknown %s", fmt.value(name), fmt.value(it.parent))})
+		}
+		collections.array_alloc_append(&roots, it)
+	}
+	number :: proc(m: ^Model, it: ^Interface) {
+		it.index = m.ordered.count
+		collections.array_alloc_append(&m.ordered, it)
+		slice.sort_by(collections.array_alloc_slice(&it.children), proc(a, b: ^Interface) -> bool { return a.name < b.name })
+		for c in collections.array_alloc_slice(&it.children) { number(m, c) }
+		it.subtree_end = m.ordered.count
+	}
+	for r in collections.array_alloc_slice(&roots) { number(m, r) }
+
+	for _me1 in m.dictionaries.entries { if _me1.state != .Occupied do continue; dd := _me1.value;
+		if dd.parent != "" { dd.parent_ref = collections.map_alloc_get_or_zero(&m.dictionaries, dd.parent) }
+		slice.sort_by(collections.array_alloc_slice(&dd.members), proc(a, b: Dict_Member) -> bool { return a.name < b.name })
+	}
+	return m
+}
+
+// The exposure of a member of `it` (its own [Exposed], its partial's or mixin's, within the interface's).
+member_exposure :: proc(it: ^Interface, mb: ^Member) -> Exposures {
+	if e, ok := collections.map_alloc_get(&it.member_exposed, mb); ok { return e & it.exposed }
+	return it.exposed
+}
+
+// Follows typedefs (keeping nullability of the outer type).
+resolve :: proc(m: ^Model, t: ^Type) -> ^Type {
+	cur := t
+	for depth := 0; cur != nil && cur.kind == .Named && depth < 16; depth += 1 {
+		td, ok := collections.map_alloc_get(&m.typedefs, cur.name)
+		if !ok { break }
+		r := memory.allocator_new(context.allocator, Type)
+		r^ = td.type^
+		r.nullable = r.nullable || cur.nullable
+		if len(cur.attrs) > 0 { r.attrs = cur.attrs }
+		cur = r
+	}
+	return cur
+}
+
+// Whether `name` is `ancestor` or inherits from it.
+inherits :: proc(m: ^Model, name, ancestor: string) -> bool {
+	for it := collections.map_alloc_get_or_zero(&m.interfaces, name); it != nil; it = it.parent_ref {
+		if it.name == ancestor { return true }
+	}
+	return false
+}
+
+type_text :: proc(t: ^Type, allocator: Allocator = context.temp_allocator) -> string {
+	if t == nil { return "undefined" }
+	b := strings.allocator_builder_make(allocator)
+	switch t.kind {
+	case .Named: strings.allocator_builder_append_string(&b, t.name)
+	case .Union:
+		strings.allocator_builder_append_byte(&b, '(')
+		for a, i in t.args {
+			if i > 0 { strings.allocator_builder_append_string(&b, " or ") }
+			strings.allocator_builder_append_string(&b, type_text(a, allocator))
+		}
+		strings.allocator_builder_append_byte(&b, ')')
+	case .Record: fmt.printf_builder(&b, "record<%s, %s>", fmt.value(type_text(t.args[0], allocator)), fmt.value(type_text(t.args[1], allocator)))
+	case .Sequence, .Frozen_Array, .Observable_Array, .Promise: fmt.printf_builder(&b, "%s<%s>", fmt.value(t.name), fmt.value(type_text(t.args[0], allocator)))
+	}
+	if t.nullable { strings.allocator_builder_append_byte(&b, '?') }
+	return strings.allocator_builder_to_string(&b)
+}

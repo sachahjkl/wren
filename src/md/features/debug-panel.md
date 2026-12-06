@@ -76,7 +76,7 @@ user's layer as for any other change. The switches:
 ## Builds
 
 Since `gui_toolkit` v0.368.0, the debug window is compiled in when `TOOLKIT_DEBUG_WINDOW` is true (the default in
-every build, releases included). The remote endpoint (`tk cdp debug`) stays behind `TOOLKIT_DEVTOOLS`.
+every build, releases included). The remote endpoint (`tk cdp debug`) stays behind `TRAME_DEVTOOLS`.
 
 ## Refused
 

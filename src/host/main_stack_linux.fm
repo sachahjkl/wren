@@ -1,0 +1,16 @@
+#+build linux
+#module host
+
+#import "base:intrinsics"
+#import "std:sys/linux"
+
+// The main thread's stack, what /STACK:67108864 is on Windows (twice wasm.wasmtime.max_stack_bytes). The kernel checks the limit when the stack grows, and leaves at least
+// 128 MiB free below it whatever the limit was at exec, so raising it here is enough: no ulimit from whoever started Wren, no second exec.
+main_stack_ensure :: proc() {
+	WANT :: u64(64 * 1024 * 1024)
+	lim: linux.RLimit
+	if i64(intrinsics.syscall(uintptr(97), uintptr(i64(i32(linux.RLimit_Resource.STACK))), uintptr(&lim))) < 0 { return }
+	if lim.cur == max(u64) || lim.cur >= WANT { return }
+	lim.cur = lim.max == max(u64) ? WANT : min(WANT, lim.max)
+	_ = linux.setrlimit(.STACK, &lim)
+}

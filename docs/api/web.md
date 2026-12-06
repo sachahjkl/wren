@@ -17,34 +17,34 @@ The status of a function that raises: 0, or what went wrong. Promise rejections 
 
 | member | value | |
 |---|---:|---|
-| `None` | 0 |  |%!(EXTRA false)
-| `Invalid_Handle` | -1 | A handle that is not live, or not of the kind the function takes. |%!(EXTRA false)
-| `Hierarchy` | -2 | HierarchyRequestError: the node cannot go there. |%!(EXTRA false)
-| `Not_Found` | -3 | NotFoundError, or a null result ("no such attribute", "no such entry"). |%!(EXTRA false)
-| `Invalid_Argument` | -4 | An argument out of its range (an enum, an index, a size). |%!(EXTRA false)
-| `Attached` | -5 | A node that is still in the tree cannot be released. |%!(EXTRA false)
-| `Type` | -10 | TypeError. |%!(EXTRA false)
-| `Range` | -11 | RangeError. |%!(EXTRA false)
-| `Security` | -12 | SecurityError. |%!(EXTRA false)
-| `Quota` | -13 | QuotaExceededError. |%!(EXTRA false)
-| `Not_Supported` | -14 | NotSupportedError. |%!(EXTRA false)
-| `Syntax` | -15 | SyntaxError. |%!(EXTRA false)
-| `Abort` | -16 | AbortError. |%!(EXTRA false)
-| `Timeout` | -17 | TimeoutError. |%!(EXTRA false)
-| `Invalid_State` | -18 | InvalidStateError. |%!(EXTRA false)
-| `Data_Clone` | -19 | DataCloneError. |%!(EXTRA false)
-| `Network` | -20 | NetworkError (fetch failures; the message says why). |%!(EXTRA false)
-| `Encoding` | -21 | EncodingError. |%!(EXTRA false)
-| `Index_Size` | -22 | IndexSizeError. |%!(EXTRA false)
-| `Not_Allowed` | -23 | NotAllowedError. |%!(EXTRA false)
-| `Invalid_Access` | -24 | InvalidAccessError. |%!(EXTRA false)
-| `Invalid_Character` | -40 | InvalidCharacterError (a name that is not a valid XML name, a token with spaces...). |%!(EXTRA false)
-| `Namespace` | -41 | NamespaceError. |%!(EXTRA false)
-| `In_Use_Attribute` | -42 | InUseAttributeError. |%!(EXTRA false)
-| `Wrong_Document` | -43 | WrongDocumentError. |%!(EXTRA false)
-| `Invalid_Node_Type` | -44 | InvalidNodeTypeError. |%!(EXTRA false)
-| `Invalid_Modification` | -45 | InvalidModificationError. |%!(EXTRA false)
-| `No_Modification_Allowed` | -46 | NoModificationAllowedError. |%!(EXTRA false)
+| `None` | 0 |  |
+| `Invalid_Handle` | -1 | A handle that is not live, or not of the kind the function takes. |
+| `Hierarchy` | -2 | HierarchyRequestError: the node cannot go there. |
+| `Not_Found` | -3 | NotFoundError, or a null result ("no such attribute", "no such entry"). |
+| `Invalid_Argument` | -4 | An argument out of its range (an enum, an index, a size). |
+| `Attached` | -5 | A node that is still in the tree cannot be released. |
+| `Type` | -10 | TypeError. |
+| `Range` | -11 | RangeError. |
+| `Security` | -12 | SecurityError. |
+| `Quota` | -13 | QuotaExceededError. |
+| `Not_Supported` | -14 | NotSupportedError. |
+| `Syntax` | -15 | SyntaxError. |
+| `Abort` | -16 | AbortError. |
+| `Timeout` | -17 | TimeoutError. |
+| `Invalid_State` | -18 | InvalidStateError. |
+| `Data_Clone` | -19 | DataCloneError. |
+| `Network` | -20 | NetworkError (fetch failures; the message says why). |
+| `Encoding` | -21 | EncodingError. |
+| `Index_Size` | -22 | IndexSizeError. |
+| `Not_Allowed` | -23 | NotAllowedError. |
+| `Invalid_Access` | -24 | InvalidAccessError. |
+| `Invalid_Character` | -40 | InvalidCharacterError (a name that is not a valid XML name, a token with spaces...). |
+| `Namespace` | -41 | NamespaceError. |
+| `In_Use_Attribute` | -42 | InUseAttributeError. |
+| `Wrong_Document` | -43 | WrongDocumentError. |
+| `Invalid_Node_Type` | -44 | InvalidNodeTypeError. |
+| `Invalid_Modification` | -45 | InvalidModificationError. |
+| `No_Modification_Allowed` | -46 | NoModificationAllowedError. |
 
 ### export `wb_main`
 

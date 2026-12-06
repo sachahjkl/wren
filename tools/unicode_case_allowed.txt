@@ -1,56 +1,58 @@
-# The calls of strings.to_lower, to_upper, equal_fold and unicode.to_lower, to_upper that are meant to fold by Unicode, in src (not src\tools) and native:
-# src\tools\test_all\lint_unicode_case.odin fails on any other (the web platform's case is ASCII: base.ascii_lower, ascii_equal_fold...) and on an entry here
+# The calls of strings.to_lower, to_upper, to_lower_alloc, to_upper_alloc, equal_fold and unicode.to_lower, to_upper that are meant to fold by Unicode, in src (not src\tools) and native:
+# src\tools\test_all\lint_unicode_case.fm fails on any other (the web platform's case is ASCII: base.ascii_lower, ascii_equal_fold...) and on an entry here
 # that matches no line. "<path> <code>  # why": the line of <path> that holds <code>.
-src/blocker/jsre.odin lo, up := unicode.to_lower(r), unicode.to_upper(r)  # a JavaScript regular expression's i flag
-src/blocker/jsre.odin re.icase && strings.equal_fold(  # a JavaScript regular expression's i flag
-src/blocker/jsre.odin return unicode.to_lower(r)  # a JavaScript regular expression's i flag: Unicode simple case folding (ECMA-262 Canonicalize)
-src/browser/blocker_dashboard.odin !strings.contains(strings.to_lower(e.url  # user text: the dashboard's search
-src/browser/blocker_dashboard.odin q := strings.to_lower(query  # user text: the dashboard's search
-src/browser/blocker_dashboard.odin strings.to_upper(text, context.temp_allocator), id  # display text: a section's title in capitals
-src/browser/bookmarks_ui.odin if strings.contains(strings.to_lower(b.title  # user text: about:bookmarks' search
-src/browser/bookmarks_ui.odin q := strings.to_lower(query  # user text: about:bookmarks' search
-src/browser/config_ui.odin query := strings.to_lower(  # user text: the settings' search
-src/browser/console_eval.odin strings.has_prefix(strings.to_lower(name  # user text: the Console's completion of what is typed
-src/browser/context_menu.odin strings.to_upper(ext[1:]  # display text: "PNG file"
-src/browser/desktop_shell.odin strings.replace_all(strings.to_lower(s  # a Windows path (the file system folds by Unicode)
-src/browser/desktop_shell_test.odin strings.to_upper(tmp  # a Windows path in another case
-src/browser/devtools_application.odin fmt.tprintf("No %s", strings.to_lower(area_title  # display text
-src/browser/devtools_net_model.odin case .Name:     return cmp(strings.to_lower(  # display order of names
-src/browser/download.odin strings.to_upper(ext[1:]  # display text: "PNG file"
-src/browser/downloads_ui.odin ext := strings.to_upper(  # display text: the extension on a download's icon
-src/browser/downloads_ui.odin query := strings.to_lower(  # user text: the downloads' search
-src/browser/downloads_ui.odin return strings.contains(strings.to_lower(x.name  # user text: the downloads' search
-src/browser/ext_toolbar.odin d.letter = strings.to_upper(  # user text: the first letter of an extension's name, drawn when it has no icon
-src/browser/find_bar.odin utf8.encode_rune(unicode.to_lower(r))  # user text: find in page
-src/browser/http_cache_ui.odin !strings.contains(strings.to_lower(e.key  # user text: the cache page's filter
-src/browser/http_cache_ui.odin needle := strings.to_lower(filter  # user text: the cache page's filter
-src/browser/site_data_ui.odin needle := strings.to_lower(filter  # user text: the site data page's filter
-src/browser/urlbar.odin low := strings.to_lower(text  # user text: the address bar's highlights
-src/browser/urlbar.odin lt, lu := strings.to_lower(b.title  # user text: the address bar's bookmarks
-src/browser/urlbar.odin lt, lu := strings.to_lower(x.title  # user text: the address bar's search
-src/browser/urlbar.odin terms := strings.fields(strings.to_lower(q  # user text: the address bar's search
-src/browser/urlbar_index.odin e.low_title = strings.to_lower(v.title)  # user text: the address bar's index
-src/browser/urlbar_index.odin low := strings.to_lower(rest, allocator)  # user text: the address bar's index
-src/browser/urlbar_index.odin low := strings.to_lower(typed  # user text: the address bar's index
-src/browser/urlbar_index.odin low_title = strings.to_lower(v.title), visits  # user text: the address bar's index
-src/browser/urlbar_index.odin q := strings.to_lower(strings.trim_space(query)  # user text: the address bar's index
-src/extensions/archive.odin lower := strings.to_lower(name  # a Windows path (the file system folds by Unicode)
-src/fetch/directory.odin html_text(&sb, strings.to_upper(ext  # display text: a folder listing's file type
-src/fetch/directory.odin strings.compare(strings.to_lower(ea  # display order of a folder's listing
-src/layout/build.odin case .Lowercase: out = unicode.to_lower(r)  # text-transform: Unicode by CSS Text
-src/layout/build.odin case .Uppercase: out = unicode.to_upper(r)  # text-transform: Unicode by CSS Text
-src/layout/selection.odin case .Lowercase: out = unicode.to_lower(r)  # text-transform: Unicode by CSS Text
-src/layout/selection.odin case .Uppercase: out = unicode.to_upper(r)  # text-transform: Unicode by CSS Text
-src/page/fs_store.odin when ODIN_OS == .Windows { return strings.equal_fold(a, b) }  # a Windows path of the disk
-src/page/fs_store.odin return strings.has_prefix(strings.to_lower(path  # a Windows path of the disk
-src/profile/global_history.odin q := strings.to_lower(  # user text: the history's search
-src/profile/global_history.odin v.low = strings.concatenate({strings.to_lower(v.url  # user text: the history's search (its lower-case copy)
-src/profile/search_engines.odin return strings.to_upper(e.name[i:]  # display text: a search engine's initial
-src/profile/search_engines.odin strings.equal_fold(e.keyword, kw)  # user text: a search engine's keyword
-src/profile/search_engines.odin strings.equal_fold(e.name, n)  # user text: a search engine's name
-src/remote/api/process_windows.odin return strings.equal_fold(a, b)  # a Windows path
-src/remote/api/process_windows.odin strings.equal_fold(name_of(v)  # a Windows program's name
-src/remote/client/commands.odin filter := len(args) > 0 ? strings.to_lower(  # user text: a filter typed at the command line
-src/remote/client/commands.odin strings.contains(strings.to_lower(line  # user text: a filter typed at the command line
-src/remote/names.odin p = strings.to_lower(p, context.temp_allocator)  # a Windows path
-src/testserver/testserver.odin lower := strings.to_lower(strings.trim_right(root  # a Windows path
+src/blocker/jsre.fm lo, up := unicode.to_lower(r), unicode.to_upper(r)  # a JavaScript regular expression's i flag
+src/blocker/jsre.fm re.icase && strings.equal_fold(  # a JavaScript regular expression's i flag
+src/blocker/jsre.fm return unicode.to_lower(r)  # a JavaScript regular expression's i flag: Unicode simple case folding (ECMA-262 Canonicalize)
+src/browser/blocker_dashboard.fm !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.url  # user text: the dashboard's search
+src/browser/blocker_dashboard.fm q := strings.to_lower_alloc(context.temp_allocator, query  # user text: the dashboard's search
+src/browser/blocker_dashboard.fm strings.to_upper_alloc(context.temp_allocator, text)  # display text: a section's title in capitals
+src/browser/bookmarks_ui.fm if strings.contains(strings.to_lower_alloc(context.temp_allocator, b.title  # user text: about:bookmarks' search
+src/browser/bookmarks_ui.fm q := strings.to_lower_alloc(context.temp_allocator, query  # user text: about:bookmarks' search
+src/browser/browser_suite_1_test.fm strings.to_upper_alloc(context.temp_allocator, tmp  # a Windows path in another case
+src/browser/config_ui.fm query := strings.to_lower_alloc(  # user text: the settings' search
+src/browser/console_eval.fm strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, name  # user text: the Console's completion of what is typed
+src/browser/context_menu.fm strings.to_upper_alloc(context.temp_allocator, ext[1:]  # display text: "PNG file"
+src/browser/desktop_shell.fm strings.replace_all(context.temp_allocator, strings.to_lower_alloc(context.temp_allocator, s  # a Windows path (the file system folds by Unicode)
+src/browser/devtools_application.fm fmt.value(strings.to_lower_alloc(context.temp_allocator, area_title  # display text
+src/browser/devtools_net_model.fm case .Name:     return cmp(strings.to_lower_alloc(  # display order of names
+src/browser/download.fm strings.to_upper_alloc(context.temp_allocator, ext[1:]  # display text: "PNG file"
+src/browser/downloads_ui.fm ext := strings.to_upper_alloc(  # display text: the extension on a download's icon
+src/browser/downloads_ui.fm query := strings.to_lower_alloc(  # user text: the downloads' search
+src/browser/downloads_ui.fm return strings.contains(strings.to_lower_alloc(context.temp_allocator, x.name  # user text: the downloads' search
+src/browser/ext_toolbar.fm d.letter = strings.to_upper_alloc(  # user text: the first letter of an extension's name, drawn when it has no icon
+src/browser/find_bar.fm utf8.encode_rune(unicode.to_lower(r))  # user text: find in page
+src/browser/http_cache_ui.fm !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.key  # user text: the cache page's filter
+src/browser/http_cache_ui.fm needle := strings.to_lower_alloc(context.temp_allocator, filter  # user text: the cache page's filter
+src/browser/site_data_ui.fm needle := strings.to_lower_alloc(context.temp_allocator, filter  # user text: the site data page's filter
+src/browser/urlbar.fm low := strings.to_lower_alloc(context.temp_allocator, text  # user text: the address bar's highlights
+src/browser/urlbar.fm lt, lu := strings.to_lower_alloc(context.temp_allocator, b.title  # user text: the address bar's bookmarks
+src/browser/urlbar.fm lt, lu := strings.to_lower_alloc(context.temp_allocator, x.title  # user text: the address bar's search
+src/browser/urlbar.fm terms := strings.fields_alloc(context.temp_allocator, strings.to_lower_alloc(context.temp_allocator, q  # user text: the address bar's search
+src/browser/urlbar_index.fm e.low_title = strings.to_lower_alloc(context.allocator, v.title)  # user text: the address bar's index
+src/browser/urlbar_index.fm low := strings.to_lower_alloc(allocator, rest)  # user text: the address bar's index
+src/browser/urlbar_index.fm low := strings.to_lower_alloc(context.temp_allocator, typed  # user text: the address bar's index
+src/browser/urlbar_index.fm low_title = strings.to_lower_alloc(context.allocator, v.title), visits  # user text: the address bar's index
+src/browser/urlbar_index.fm q := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(query)  # user text: the address bar's index
+src/extensions/archive.fm lower := strings.to_lower_alloc(context.temp_allocator, name  # a Windows path (the file system folds by Unicode)
+src/fetch/directory.fm html_text(&sb, strings.to_upper_alloc(context.temp_allocator, ext  # display text: a folder listing's file type
+src/fetch/directory.fm strings.to_lower_alloc(context.temp_allocator, ea  # display order of a folder's listing
+src/layout/build.fm case .Lowercase: out = unicode.to_lower(r)  # text-transform: Unicode by CSS Text
+src/layout/build.fm case .Uppercase: out = unicode.to_upper(r)  # text-transform: Unicode by CSS Text
+src/layout/build.fm if !prev_letter^ && unicode.is_letter(r) { out = unicode.to_upper(r) }  # text-transform: Unicode capitalize by CSS Text
+src/layout/selection.fm case .Lowercase: out = unicode.to_lower(r)  # text-transform: Unicode by CSS Text
+src/layout/selection.fm case .Uppercase: out = unicode.to_upper(r)  # text-transform: Unicode by CSS Text
+src/layout/selection.fm case .Capitalize: if !prev_letter^ && unicode.is_letter(r) { out = unicode.to_upper(r) }  # text-transform: Unicode capitalize by CSS Text
+src/page/fs_store.fm #if fm_target.OS == .Windows { return strings.equal_fold(a, b) }  # a Windows path of the disk
+src/page/fs_store.fm return strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, path  # a Windows path of the disk
+src/profile/global_history.fm q := strings.to_lower_alloc(  # user text: the history's search
+src/profile/global_history.fm v.low = (strings.concatenate(context.allocator, []string{strings.to_lower_alloc(context.temp_allocator, v.url  # user text: the history's search (its lower-case copy)
+src/profile/search_engines.fm return strings.to_upper_alloc(context.temp_allocator, e.name[i:]  # display text: a search engine's initial
+src/profile/search_engines.fm strings.equal_fold(e.keyword, kw)  # user text: a search engine's keyword
+src/profile/search_engines.fm strings.equal_fold(e.name, n)  # user text: a search engine's name
+src/remote/api/process_windows.fm return strings.equal_fold(a, b)  # a Windows path
+src/remote/api/process_windows.fm strings.equal_fold(name_of(v)  # a Windows program's name
+src/remote/client/commands.fm filter := len(args) > 0 ? strings.to_lower_alloc(  # user text: a filter typed at the command line
+src/remote/client/commands.fm strings.contains(strings.to_lower_alloc(context.temp_allocator, line  # user text: a filter typed at the command line
+src/remote/names.fm p = strings.to_lower_alloc(context.temp_allocator, p)  # a Windows path
+src/testserver/testserver.fm lower := strings.to_lower_alloc(context.temp_allocator, strings.trim_right(root  # a Windows path

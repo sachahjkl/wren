@@ -1,0 +1,1266 @@
+#+build windows
+#module browser
+
+#import "std:collections"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:canvas2d"
+#import "wb:host"
+#import "wb:images"
+fmt :: #import "std:format"
+thread :: #import "std:threads"
+time :: #import "std:temporal"
+win :: #import "std:sys/windows"
+
+// ======== canvas_gpu_test_windows.fm ========
+// The GPU canvas against the software rasterizer (the reference): the same drawing calls on a software context and on a GPU
+// one, on an offscreen renderer (WARP), compared pixel by pixel. Antialiasing differs a little (the GPU takes 16 samples on
+// the pixels an edge touches, the rasterizer 16 sub-scanlines with exact coverage along them), so a few edge pixels may differ
+// by up to a few percent of the range; what must not differ is any interior pixel. A failing comparison writes the two
+// pictures and their difference to build\tmp\canvas_gpu_<name>_*.png.
+
+@(private = "file")
+Env :: struct {
+	r:    render.Renderer,
+	host: ^canvas2d.Gpu_Host,
+}
+
+@(private = "file")
+env_open :: proc(e: ^Env) -> bool {
+	if !render.init_offscreen(&e.r, {16, 16}, software = true, space = .Srgb) { return false }
+	e.host = canvas_gpu_setup(&e.r, 1 << 28, the_app)
+	return e.host != nil
+}
+
+@(private = "file")
+env_close :: proc(e: ^Env) {
+	canvas_gpu_teardown(the_app)
+	render.destroy(&e.r)
+	for p in ([2]^^canvas2d.Path{&test_glyph_a, &test_glyph_o}) {
+		if p^ != nil { canvas2d.path_destroy(p^); memory.allocator_free_ptr(context.allocator, p^); p^ = nil }
+	}
+}
+
+Scenario :: proc(c: ^canvas2d.Context)
+
+@(private = "file")
+Diff :: struct {
+	max_diff:  int,
+	mean:      f64,
+	bad:       int,         // pixels with a channel off by more than `tol`
+	worst:     [2]int,
+}
+
+// The picture a scenario makes in software and on the GPU.
+@(private = "file")
+render_both :: proc(e: ^Env, w, h: int, sc: Scenario, opaque: bool = false) -> (sw, gpu: []u8, ok: bool) {
+	opts := canvas2d.DEFAULT_OPTIONS
+	sb, bok := canvas2d.bitmap_create(w, h)
+	if !bok { return }
+	defer canvas2d.bitmap_destroy(&sb)
+	sb.opaque = opaque
+	canvas2d.bitmap_reset_contents(&sb)
+	sc_ctx: canvas2d.Context
+	canvas2d.context_init(&sc_ctx, &sb, opts)
+	sc_ctx.text = test_text_engine()
+	sc(&sc_ctx)
+	sw = memory.allocator_make_slice(context.allocator, u8, len(sb.pix))
+	copy(sw, sb.pix)
+	canvas2d.context_destroy(&sc_ctx)
+
+	gb, gok := canvas2d.bitmap_virtual(w, h, 0)
+	if !gok { return }
+	gb.opaque = opaque
+	g_ctx: canvas2d.Context
+	canvas2d.context_init(&g_ctx, &gb, opts)
+	canvas2d.context_enable_gpu(&g_ctx, e.host)
+	g_ctx.text = test_text_engine()
+	sc(&g_ctx)
+	bm := canvas2d.gpu_bitmap(&g_ctx)
+	if bm == nil { canvas2d.context_destroy(&g_ctx); canvas2d.bitmap_destroy(&gb); return }
+	gpu = memory.allocator_make_slice(context.allocator, u8, len(bm.pix))
+	copy(gpu, bm.pix)
+	canvas2d.context_destroy(&g_ctx)
+	canvas2d.bitmap_destroy(&gb)
+	return sw, gpu, true
+}
+
+@(private = "file")
+diff_of :: proc(a, b: []u8, w, h: int, tol: int) -> (d: Diff) {
+	sum := 0
+	for i in 0 ..< w * h {
+		m := 0
+		for k in 0 ..< 4 { m = max(m, abs(int(a[i * 4 + k]) - int(b[i * 4 + k]))) }
+		sum += m
+		if m > d.max_diff { d.max_diff, d.worst = m, {i % w, i / w} }
+		if m > tol { d.bad += 1 }
+	}
+	d.mean = f64(sum) / f64(w * h)
+	return
+}
+
+@(private = "file")
+write_png :: proc(path: string, pix: []u8, w, h: int) {
+	// premultiplied over black is what the canvas shows over a black page: encode as is (straight conversion for the encoder)
+	bytes, ok := images.encode_rgba(pix, w, h, .Png, 1, true)
+	if !ok { return }
+	defer memory.allocator_free_slice(context.allocator, bytes)
+	_ = os.write_entire_file(path, bytes)
+}
+
+// Compares the two renderings; `tol`: a pixel counts as bad when a channel differs by more; `bad_frac`: the share of bad pixels
+// that is allowed (edges); `mean`: the mean of the worst channel difference that is allowed.
+@(private = "file")
+test_lock: sync.Mutex   // the canvas host is one per process: the comparisons run one at a time
+
+@(private = "file")
+compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int = 40, bad_frac: f64 = 0.015, mean: f64 = 1.2, opaque: bool = false) {
+	sync.mutex_lock(&test_lock)
+	defer sync.mutex_unlock(&test_lock)
+	e: Env
+	if !env_open(&e) { testing.fail_now(t, "no Direct3D 12 device (WARP)") }
+	defer env_close(&e)
+	sw, gpu, ok := render_both(&e, w, h, sc, opaque)
+	if !ok { testing.fail_now(t, "the contexts could not be made") }
+	defer memory.allocator_free_slice(context.allocator, sw)
+	defer memory.allocator_free_slice(context.allocator, gpu)
+	d := diff_of(sw, gpu, w, h, tol)
+	frac := f64(d.bad) / f64(w * h)
+	pass := frac <= bad_frac && d.mean <= mean
+	if !pass {
+		dir := "build/tmp"
+		os.make_directory_err(dir)
+		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_sw.png", fmt.value(dir), fmt.value(name)), sw, w, h)
+		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_gpu.png", fmt.value(dir), fmt.value(name)), gpu, w, h)
+		df := memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+		for i in 0 ..< w * h {
+			m := 0
+			for k in 0 ..< 4 { m = max(m, abs(int(sw[i * 4 + k]) - int(gpu[i * 4 + k]))) }
+			v := u8(min(m * 4, 255))
+			df[i * 4], df[i * 4 + 1], df[i * 4 + 2], df[i * 4 + 3] = v, v, v, 255
+		}
+		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_diff.png", fmt.value(dir), fmt.value(name)), df, w, h)
+	}
+	testing.expectf(t, pass, "%s: %.2f%% of the pixels differ by more than %d (allowed %.2f%%), mean %.2f (allowed %.2f), worst %d at %v", fmt.value(name), fmt.value(frac * 100), fmt.value(tol), fmt.value(bad_frac * 100), fmt.value(d.mean), fmt.value(mean), fmt.value(d.max_diff), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(d.worst[0]), fmt.value(d.worst[1]))))
+}
+
+////////////////////////////////
+// Helpers of the scenarios
+
+@(private = "file")
+fill :: proc(c: ^canvas2d.Context, r, g, b: f32, a: f32 = 1) { canvas2d.style_set_color(&c.state.fill, {r, g, b, a}) }
+@(private = "file")
+stroke_style :: proc(c: ^canvas2d.Context, r, g, b: f32, a: f32 = 1) { canvas2d.style_set_color(&c.state.stroke, {r, g, b, a}) }
+@(private = "file")
+begin :: proc(c: ^canvas2d.Context) { canvas2d.path_clear(&c.path) }
+@(private = "file")
+move :: proc(c: ^canvas2d.Context, x, y: f64) { canvas2d.path_move_to(&c.path, c.state.ctm, x, y) }
+@(private = "file")
+line :: proc(c: ^canvas2d.Context, x, y: f64) { canvas2d.path_line_to(&c.path, c.state.ctm, x, y) }
+@(private = "file")
+close :: proc(c: ^canvas2d.Context) { canvas2d.path_close(&c.path) }
+@(private = "file")
+arc :: proc(c: ^canvas2d.Context, x, y, r, a0, a1: f64, ccw: bool = false) { canvas2d.path_arc(&c.path, c.state.ctm, x, y, r, a0, a1, ccw) }
+@(private = "file")
+rect_path :: proc(c: ^canvas2d.Context, x, y, w, h: f64) { canvas2d.path_rect(&c.path, c.state.ctm, x, y, w, h) }
+@(private = "file")
+cubic :: proc(c: ^canvas2d.Context, a, b, d, e, x, y: f64) { canvas2d.path_cubic_to(&c.path, c.state.ctm, a, b, d, e, x, y) }
+@(private = "file")
+nonzero :: proc(c: ^canvas2d.Context) { canvas2d.ctx_fill(c, .Nonzero) }
+@(private = "file")
+stroke_path :: proc(c: ^canvas2d.Context) { canvas2d.ctx_stroke(c) }
+
+// A 32 x 32 picture with a transparent corner: red/blue quadrants, a green diagonal.
+@(private = "file")
+make_picture :: proc() -> canvas2d.Bitmap {
+	b, _ := canvas2d.bitmap_create(32, 32)
+	for y in 0 ..< 32 {
+		for x in 0 ..< 32 {
+			p := b.pix[(y * 32 + x) * 4:][:4]
+			a := u8(255)
+			if x + y < 8 { a = 0 }
+			r, g, bl := u8(x < 16 ? 220 : 20), u8(abs(x - y) < 3 ? 200 : 40), u8(x >= 16 ? 230 : 30)
+			p[0], p[1], p[2], p[3] = u8(u32(r) * u32(a) / 255), u8(u32(g) * u32(a) / 255), u8(u32(bl) * u32(a) / 255), a
+		}
+	}
+	canvas2d.bitmap_touch_all(&b)
+	return b
+}
+
+////////////////////////////////
+// Scenarios
+
+@(test)
+canvas_gpu_rects :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "rects", 128, 96, proc(c: ^canvas2d.Context) {
+		fill(c, 0.9, 0.2, 0.1)
+		canvas2d.ctx_fill_rect(c, 10, 10, 50, 30)
+		fill(c, 0.1, 0.5, 0.9, 0.5)
+		canvas2d.ctx_fill_rect(c, 30.5, 20.25, 60.5, 40.5)
+		fill(c, 0.2, 0.9, 0.3)
+		canvas2d.ctx_fill_rect(c, 100, 5, -20, 12)
+		c.state.alpha = 0.4
+		fill(c, 1, 1, 1)
+		canvas2d.ctx_fill_rect(c, 0, 60, 128, 20)
+		c.state.alpha = 1
+		canvas2d.ctx_clear_rect(c, 40, 50, 20, 10)
+		canvas2d.ctx_clear_rect(c, 70.3, 25.7, 10.2, 8.4)
+	})
+}
+
+@(test)
+canvas_gpu_transformed_rects :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "transformed_rects", 128, 128, proc(c: ^canvas2d.Context) {
+		fill(c, 0.9, 0.5, 0.1)
+		canvas2d.ctx_translate(c, 64, 64)
+		canvas2d.ctx_rotate(c, 0.5)
+		canvas2d.ctx_fill_rect(c, -30, -15, 60, 30)
+		canvas2d.ctx_scale(c, 1.5, 0.7)
+		fill(c, 0.2, 0.5, 0.9, 0.7)
+		canvas2d.ctx_fill_rect(c, -20, -20, 40, 40)
+		canvas2d.ctx_set_transform(c, 1, 0.3, 0.2, 1, 10, 80)   // skewed: a polygon
+		fill(c, 0.3, 0.8, 0.3)
+		canvas2d.ctx_fill_rect(c, 0, 0, 40, 30)
+	}, bad_frac = 0.02)
+}
+
+@(test)
+canvas_gpu_circles_and_arcs :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "arcs", 160, 120, proc(c: ^canvas2d.Context) {
+		fill(c, 0.9, 0.7, 0.2)
+		begin(c); arc(c, 40, 40, 25, 0, 2 * 3.14159265358979323846); nonzero(c)
+		fill(c, 0.2, 0.7, 0.9)
+		begin(c); arc(c, 100, 40, 20, 0.3, 4.1); close(c); nonzero(c)
+		fill(c, 0.9, 0.3, 0.5)
+		begin(c); canvas2d.path_ellipse(&c.path, c.state.ctm, 40, 90, 30, 14, 0.4, 0, 2 * 3.14159265358979323846, false); nonzero(c)
+		stroke_style(c, 1, 1, 1)
+		c.state.line_width = 3
+		begin(c); arc(c, 110, 90, 16, 0, 5); stroke_path(c)
+		begin(c); arc(c, 40, 40, 31, 0, 2 * 3.14159265358979323846); c.state.line_width = 1.5; stroke_path(c)
+	})
+}
+
+@(test)
+canvas_gpu_strokes :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "strokes", 200, 140, proc(c: ^canvas2d.Context) {
+		stroke_style(c, 0.95, 0.9, 0.2)
+		c.state.line_width = 10
+		for join, i in ([3]canvas2d.Line_Join{.Miter, .Round, .Bevel}) {
+			c.state.join = join
+			c.state.cap = canvas2d.Line_Cap(i)
+			begin(c)
+			move(c, 15 + f64(i) * 62, 40); line(c, 40 + f64(i) * 62, 10); line(c, 55 + f64(i) * 62, 45)
+			stroke_path(c)
+		}
+		c.state.line_width = 2
+		c.state.cap = .Butt
+		dash := memory.allocator_make_slice(context.allocator, f64, 2)
+		dash[0], dash[1] = 6, 4
+		c.state.dash = dash
+		stroke_style(c, 0.4, 0.9, 1)
+		begin(c); move(c, 10, 70); line(c, 190, 80); stroke_path(c)
+		memory.allocator_free_slice(context.allocator, c.state.dash)
+		c.state.dash = nil
+		c.state.line_width = 1
+		stroke_style(c, 1, 0.5, 0.5)
+		for i in 0 ..< 8 {
+			begin(c); move(c, 10, 95 + f64(i) * 5.5); line(c, 190, 95.5 + f64(i) * 5.5); stroke_path(c)
+		}
+		c.state.line_width = 6
+		stroke_style(c, 0.6, 1, 0.6, 0.6)
+		begin(c); move(c, 10, 135); cubic(c, 60, 90, 120, 180, 190, 130); stroke_path(c)
+	}, bad_frac = 0.02)
+}
+
+@(test)
+canvas_gpu_fill_rules :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "fill_rules", 128, 64, proc(c: ^canvas2d.Context) {
+		fill(c, 0.3, 0.8, 0.9)
+		star :: proc(c: ^canvas2d.Context, cx, cy: f64) {
+			begin(c)
+			for i in 0 ..< 5 {
+				a := f64(i) * 4 * 3.14159265358979323846 / 5 - 3.14159265358979323846 / 2
+				if i == 0 { move(c, cx + 25 * math.cos(a), cy + 25 * math.sin(a)) } else { line(c, cx + 25 * math.cos(a), cy + 25 * math.sin(a)) }
+			}
+			close(c)
+		}
+		star(c, 32, 32); canvas2d.ctx_fill(c, .Nonzero)
+		fill(c, 0.9, 0.5, 0.3)
+		star(c, 96, 32); canvas2d.ctx_fill(c, .Evenodd)
+	}, bad_frac = 0.02)
+}
+
+@(test)
+canvas_gpu_gradients :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "gradients", 192, 128, proc(c: ^canvas2d.Context) {
+		lin := canvas2d.gradient_linear(0, 0, 96, 0)
+		canvas2d.gradient_add_stop(lin, 0, {1, 0, 0, 1})
+		canvas2d.gradient_add_stop(lin, 0.5, {1, 1, 0, 1})
+		canvas2d.gradient_add_stop(lin, 1, {0, 0.3, 1, 0.5})
+		canvas2d.style_set_gradient(&c.state.fill, lin)
+		canvas2d.gradient_release(lin)
+		canvas2d.ctx_fill_rect(c, 0, 0, 96, 64)
+		rad := canvas2d.gradient_radial(144, 32, 4, 150, 36, 30)
+		canvas2d.gradient_add_stop(rad, 0, {1, 1, 1, 1})
+		canvas2d.gradient_add_stop(rad, 1, {0, 0, 0.6, 1})
+		canvas2d.style_set_gradient(&c.state.fill, rad)
+		canvas2d.gradient_release(rad)
+		canvas2d.ctx_fill_rect(c, 96, 0, 96, 64)
+		con := canvas2d.gradient_conic(0.5, 48, 96)
+		for i in 0 ..< 6 { canvas2d.gradient_add_stop(con, f64(i) / 5, {f32(i % 2), f32((i + 1) % 3) / 2, f32(i) / 5, 1}) }
+		canvas2d.style_set_gradient(&c.state.fill, con)
+		canvas2d.gradient_release(con)
+		canvas2d.ctx_fill_rect(c, 0, 64, 96, 64)
+		canvas2d.ctx_translate(c, 96, 64)
+		canvas2d.ctx_rotate(c, 0.7)
+		lin2 := canvas2d.gradient_linear(0, 0, 60, 60)
+		canvas2d.gradient_add_stop(lin2, 0.2, {0, 1, 0, 1})
+		canvas2d.gradient_add_stop(lin2, 0.8, {1, 0, 1, 1})
+		canvas2d.style_set_gradient(&c.state.fill, lin2)
+		canvas2d.gradient_release(lin2)
+		begin(c); arc(c, 40, 20, 28, 0, 2 * 3.14159265358979323846); nonzero(c)
+	}, tol = 24, bad_frac = 0.02)
+}
+
+@(test)
+canvas_gpu_patterns_and_images :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "images", 192, 128, proc(c: ^canvas2d.Context) {
+		pic := make_picture()
+		defer canvas2d.bitmap_destroy(&pic)
+		pat := canvas2d.pattern_create(&pic, true, true)
+		canvas2d.style_set_pattern(&c.state.fill, pat)
+		canvas2d.pattern_release(pat)
+		canvas2d.ctx_fill_rect(c, 0, 0, 64, 64)
+		pat2 := canvas2d.pattern_create(&pic, true, false)
+		pat2.transform = canvas2d.matrix_mul(canvas2d.matrix_translate(5, 70), canvas2d.matrix_scale(1.5, 1.5))
+		canvas2d.style_set_pattern(&c.state.fill, pat2)
+		canvas2d.pattern_release(pat2)
+		canvas2d.ctx_fill_rect(c, 0, 64, 64, 64)
+		// drawImage: scaled up, smoothing off, shrunk, a source rectangle, rotated (the GPU list keeps the picture's address to
+		// find it again in the list: its texture is made at the first draw)
+		src := (^canvas2d.Bitmap)(rawptr(&pic))
+		c.state.smoothing = true
+		canvas2d.ctx_draw_image(c, src, 0, 0, 32, 32, 70, 4, 56, 56)
+		c.state.smoothing = false
+		canvas2d.ctx_draw_image(c, src, 0, 0, 32, 32, 130, 4, 56, 56)
+		c.state.smoothing = true
+		canvas2d.ctx_draw_image(c, src, 0, 0, 32, 32, 70, 68, 12, 12)
+		canvas2d.ctx_draw_image(c, src, 8, 8, 16, 16, 90, 68, 32, 32)
+		canvas2d.ctx_translate(c, 160, 100)
+		canvas2d.ctx_rotate(c, 0.6)
+		canvas2d.ctx_draw_image(c, src, 0, 0, 32, 32, -20, -20, 40, 40)
+	}, tol = 48, bad_frac = 0.04, mean = 2.5)
+}
+
+@(test)
+canvas_gpu_operators :: proc(t: ^testing.T) {
+	test_app(t)
+	for op in canvas2d.Composite_Op {
+		name := fmt.printf_alloc(context.temp_allocator, "op_%s", fmt.value(canvas2d.OP_NAMES[op]))
+		compare_op(t, name, op)
+	}
+}
+
+@(private = "file")
+op_global: canvas2d.Composite_Op
+
+@(private = "file")
+compare_op :: proc(t: ^testing.T, name: string, op: canvas2d.Composite_Op) {
+	op_global = op
+	compare(t, name, 80, 60, proc(c: ^canvas2d.Context) {
+		fill(c, 0.9, 0.2, 0.2)
+		canvas2d.ctx_fill_rect(c, 5, 5, 40, 40)
+		fill(c, 0.2, 0.3, 0.9, 0.8)
+		canvas2d.ctx_fill_rect(c, 25, 15, 40, 35)
+		c.state.op = op_global
+		fill(c, 0.3, 0.9, 0.4, 0.7)
+		begin(c); arc(c, 40, 30, 18, 0, 2 * 3.14159265358979323846); nonzero(c)
+	}, tol = 6, bad_frac = 0.005, mean = 0.5)
+}
+
+@(test)
+canvas_gpu_clip :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "clip", 128, 96, proc(c: ^canvas2d.Context) {
+		canvas2d.context_save(c)
+		begin(c); arc(c, 40, 40, 30, 0, 2 * 3.14159265358979323846); canvas2d.ctx_clip(c, .Nonzero)
+		fill(c, 0.9, 0.6, 0.1)
+		canvas2d.ctx_fill_rect(c, 0, 0, 128, 96)
+		canvas2d.context_save(c)
+		begin(c); rect_path(c, 40, 20, 60, 40); canvas2d.ctx_clip(c, .Nonzero)
+		fill(c, 0.1, 0.6, 0.9)
+		canvas2d.ctx_fill_rect(c, 0, 0, 128, 96)
+		canvas2d.context_restore(c)
+		canvas2d.context_restore(c)
+		begin(c); rect_path(c, 80, 10, 30, 30); canvas2d.ctx_clip(c, .Nonzero)
+		fill(c, 0.9, 0.2, 0.6)
+		canvas2d.ctx_fill_rect(c, 70, 0, 60, 96)
+		begin(c); rect_path(c, 70.5, 60.5, 40, 25); canvas2d.ctx_clip(c, .Nonzero)
+		fill(c, 0.4, 0.9, 0.2)
+		canvas2d.ctx_fill_rect(c, 0, 50, 128, 46)
+	}, bad_frac = 0.02)
+}
+
+@(test)
+canvas_gpu_shadows_and_filters :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "shadows", 160, 100, proc(c: ^canvas2d.Context) {
+		fill(c, 0.95, 0.95, 0.9)
+		canvas2d.ctx_fill_rect(c, 0, 0, 160, 100)
+		c.state.shadow = canvas2d.Shadow{color = {0, 0, 0, 0.6}, blur = 8, ox = 4, oy = 5}
+		fill(c, 0.2, 0.5, 0.9)
+		canvas2d.ctx_fill_rect(c, 10, 10, 40, 30)
+		c.state.shadow = {}
+		canvas2d.ctx_set_filter(c, "blur(2px)")
+		fill(c, 0.9, 0.3, 0.2)
+		begin(c); arc(c, 90, 30, 18, 0, 2 * 3.14159265358979323846); nonzero(c)
+		canvas2d.ctx_set_filter(c, "grayscale(1) brightness(1.2)")
+		fill(c, 0.2, 0.8, 0.3)
+		canvas2d.ctx_fill_rect(c, 120, 10, 30, 30)
+		canvas2d.ctx_set_filter(c, "sepia(0.8) contrast(1.4)")
+		fill(c, 0.9, 0.6, 0.2)
+		canvas2d.ctx_fill_rect(c, 10, 60, 40, 30)
+		canvas2d.ctx_set_filter(c, "hue-rotate(90deg) saturate(2)")
+		fill(c, 0.9, 0.2, 0.2)
+		canvas2d.ctx_fill_rect(c, 60, 60, 30, 30)
+		canvas2d.ctx_set_filter(c, "invert(1) opacity(0.5)")
+		fill(c, 0.1, 0.1, 0.1)
+		canvas2d.ctx_fill_rect(c, 105, 60, 30, 30)
+	}, tol = 30, bad_frac = 0.02, mean = 1.6)
+}
+
+@(test)
+canvas_gpu_pixels :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "pixels", 64, 48, proc(c: ^canvas2d.Context) {
+		data := memory.allocator_make_slice(context.temp_allocator, u8, 16 * 12 * 4)
+		for i in 0 ..< 16 * 12 {
+			data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3] = u8(i * 7), u8(255 - i), u8(i * 3), u8(60 + i)
+		}
+		fill(c, 0.2, 0.4, 0.8)
+		canvas2d.ctx_fill_rect(c, 0, 0, 64, 48)
+		canvas2d.ctx_put_image_data(c, data, 16, 12, 5, 5, 0, 0, 16, 12)
+		canvas2d.ctx_put_image_data(c, data, 16, 12, 50, 40, 2, 2, 10, 10)    // cut by the edge of the canvas
+		canvas2d.ctx_put_image_data(c, data, 16, 12, -4, 20, 0, 0, 16, 12)
+		out: [4 * 4 * 4]u8
+		canvas2d.ctx_get_image_data(c, 6, 6, 4, 4, out[:])
+		canvas2d.style_set_color(&c.state.fill, {f32(out[0]) / 255, f32(out[1]) / 255, f32(out[2]) / 255, 1})
+		canvas2d.ctx_fill_rect(c, 30, 30, 10, 10)
+	}, tol = 3, bad_frac = 0.0, mean = 0.1)
+}
+
+@(test)
+canvas_gpu_opaque :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "opaque", 64, 48, proc(c: ^canvas2d.Context) {
+		fill(c, 0.9, 0.2, 0.2, 0.5)
+		canvas2d.ctx_fill_rect(c, 5, 5, 30, 30)
+		canvas2d.ctx_clear_rect(c, 10, 10, 10, 10)
+		c.state.op = .Destination_Out
+		canvas2d.ctx_fill_rect(c, 30, 20, 20, 20)
+	}, opaque = true)
+}
+
+@(private = "file")
+test_glyph_a: ^canvas2d.Path
+@(private = "file")
+test_glyph_o: ^canvas2d.Path
+
+@(private = "file")
+test_text_engine :: proc() -> canvas2d.Text_Engine {
+	if test_glyph_a == nil {
+		test_glyph_a = memory.allocator_new(context.allocator, canvas2d.Path)
+		a := test_glyph_a
+		canvas2d.path_move_to(a, canvas2d.IDENTITY, 0.05, 0)
+		canvas2d.path_line_to(a, canvas2d.IDENTITY, 0.55, 0)
+		canvas2d.path_quad_to(a, canvas2d.IDENTITY, 0.3, 1.0, 0.05, 0)
+		canvas2d.path_close(a)
+		test_glyph_o = memory.allocator_new(context.allocator, canvas2d.Path)
+		o := test_glyph_o
+		canvas2d.path_move_to(o, canvas2d.IDENTITY, 0.05, 0)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.55, 0)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.55, 0.7)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.05, 0.7)
+		canvas2d.path_close(o)
+		canvas2d.path_move_to(o, canvas2d.IDENTITY, 0.15, 0.1)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.15, 0.6)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.45, 0.6)
+		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.45, 0.1)
+		canvas2d.path_close(o)
+	}
+	return canvas2d.Text_Engine{
+		font = proc(user: rawptr, spec: ^canvas2d.Font_Spec) -> u64 { return 1 },
+		shape = proc(user: rawptr, font: u64, size: f32, text: string, rtl: bool, ls, ws: f32, glyphs: ^collections.Array(canvas2d.Placed_Glyph)) -> f32 {
+			x: f32
+			for r in text {
+				collections.array_alloc_append(glyphs, canvas2d.Placed_Glyph{face = 1, gid = u16(r), x = x, y = 0})
+				x += size * 0.65
+			}
+			return x
+		},
+		outline = proc(user: rawptr, face: u64, gid: u16) -> ^canvas2d.Path { return gid % 2 == 0 ? test_glyph_o : test_glyph_a },
+		metrics = proc(user: rawptr, font: u64, size: f32) -> canvas2d.Font_Metrics {
+			return {ascent = size * 0.8, descent = size * 0.2, x_height = size * 0.5, em_ascent = size * 0.8, em_descent = size * 0.2}
+		},
+	}
+}
+
+@(test)
+canvas_gpu_text :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "text", 200, 100, proc(c: ^canvas2d.Context) {
+		fill(c, 0.95, 0.95, 0.5)
+		c.state.font.size = 26
+		canvas2d.ctx_draw_text(c, "abcdef", 10, 30, 0, false, false)
+		c.state.font.size = 11
+		fill(c, 0.5, 0.9, 0.9)
+		canvas2d.ctx_draw_text(c, "abababab", 10, 50, 0, false, false)
+		canvas2d.ctx_translate(c, 100, 80)
+		canvas2d.ctx_rotate(c, -0.4)
+		c.state.font.size = 20
+		canvas2d.ctx_draw_text(c, "ooaa", 0, 0, 0, false, false)
+		stroke_style(c, 1, 0.6, 0.6)
+		c.state.line_width = 1.5
+		canvas2d.ctx_draw_text(c, "aoao", 0, 20, 0, false, true)
+	}, tol = 48, bad_frac = 0.03, mean = 1.5)
+}
+
+@(test)
+canvas_gpu_many_edges :: proc(t: ^testing.T) {
+	test_app(t)
+	compare(t, "many_edges", 256, 256, proc(c: ^canvas2d.Context) {
+		fill(c, 0.2, 0.8, 0.5, 0.8)
+		begin(c)
+		for i in 0 ..< 3000 {
+			a := f64(i) * 0.37
+			r := 20 + 100 * (0.5 + 0.5 * math.sin(f64(i) * 0.011))
+			x, y := 128 + r * math.cos(a), 128 + r * math.sin(a)
+			if i == 0 { move(c, x, y) } else { line(c, x, y) }
+		}
+		close(c)
+		canvas2d.ctx_fill(c, .Evenodd)
+	}, tol = 60, bad_frac = 0.04, mean = 6)
+}
+
+// ======== crash_recovery_test_windows.fm ========
+@(private = "file")
+HELD_LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries = 50, keep_backups = 3, stamp = "2026-11-03 12-00-00"}
+
+// A restoring start killed while it renamed its snapshot into place: the system keeps the file open for it, with the right to delete it,
+// until it has finished ending the process (seconds with a graphics device). The start after it still reads the snapshot and moves it aside.
+@(test)
+snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
+	test_app(t)
+	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_held"}) or_else "")
+	base.remove_tree(dir)
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	tabs := session_serialize({"https://a.example/", "https://b.example/"}, 0, HELD_LIMITS.max_url_bytes)
+	_ = os.write_entire_file(snap, transmute([]byte)tabs)
+	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
+
+	// (what MoveFileExW of the killed process left open)
+	DELETE :: win.DWORD(0x00010000)
+	held := win.CreateFileW(win.utf8_to_wstring(snap, context.temp_allocator), DELETE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	testing.expect(t, held != win.INVALID_HANDLE_VALUE)
+	defer win.CloseHandle(held)
+	_, refused := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, snap)
+	testing.expect(t, refused != .None, "a read that does not share deletion is refused")
+
+	p := recovery_plan(dir, true, proc(pid: u32, created: u64) -> bool { return false }, HELD_LIMITS)
+	defer recovery_plan_destroy(&p)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed_Twice)
+	testing.expect_value(t, p.tabs, 2)
+	saved, ok := read_bounded(p.backup, SNAPSHOT_MAX_BYTES)
+	testing.expect(t, ok && saved == tabs, "the tabs are in the backup")
+}
+
+// Anything that has the marker open when a start turns stable (a scanner; the 5 ms poll of the scenario in src/tools/e2e/crash_recovery.odin, on a slow runner) makes the rename over it fail.
+// One try left the marker saying "restoring" for ever, and the next crash taken for the second in a row. No wait here: the reader is a handle, and the time is the test's.
+@(test)
+a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
+	app := test_app(t)
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_reader"}) or_else "")
+	base.remove_tree(dir)
+	_ = os.make_directory_all_err(dir)
+	defer base.remove_tree(dir)
+	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
+	app.recovery = {active = true, dir = dir, self = {pid = 101, created = 2, restoring = true}}
+	marker := (strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else "")
+
+	reader := win.CreateFileW(win.utf8_to_wstring(marker, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	testing.expect(t, reader != win.INVALID_HANDLE_VALUE)
+	recovery_stable(app)
+	testing.expect(t, app.recovery.self.restoring, "the write was refused: this run still counts as restoring")
+	testing.expect(t, app.recovery.stable_timer != base.NIL_HANDLE, "and it will try again")
+	win.CloseHandle(reader)
+
+	host.clock_advance(&app.loop, RECOVERY_WRITE_RETRY_MS * time.Millisecond)
+	testing.expect(t, !app.recovery.self.restoring, "the reader gone, the run is stable")
+	text, _ := read_bounded(marker, MARKER_MAX_BYTES)
+	testing.expectf(t, strings.contains(text, "restoring 0"), "and the marker says so: %q", fmt.value(text))
+}
+
+// The same of a snapshot: nothing else asks for it again until the next change.
+@(test)
+a_snapshot_refused_is_written_again :: proc(t: ^testing.T) {
+	app := test_app(t)
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	app.recovery = {active = true, inflight = true}
+	j := memory.allocator_new(context.allocator, Snapshot_Job)
+	j.path, j.data, j.ok = strings.clone_or_empty(context.allocator, "recovery.txt"), strings.clone_or_empty(context.allocator, "tabs"), false
+	snapshot_done(j)
+	testing.expect(t, app.recovery.dirty && app.recovery.snap_timer != base.NIL_HANDLE, "it is due again")
+	host.clear_timer(&app.loop, app.recovery.snap_timer)
+}
+
+// ======== local_paths_test_windows.fm ========
+@(private = "file")
+path_url :: proc(s: string) -> string {
+	u, ok := local_path_url(s)
+	return ok ? u : "<not a path>"
+}
+
+// Paths typed or pasted in the address bar become file: URLs; anything else is left to the URL / search rules. Windows
+// syntax (local_paths_windows.odin): drive letters, UNC shares, Explorer's "Copy as path", %USERPROFILE%.
+@(test)
+typed_paths_become_file_urls :: proc(t: ^testing.T) {
+	test_app(t)
+	testing.expect_value(t, path_url(`C:\dir\page.html`), "file:///C:/dir/page.html")
+	testing.expect_value(t, path_url(`S:/wasm_browser/examples/site`), "file:///S:/wasm_browser/examples/site")
+	testing.expect_value(t, path_url(`S:\wasm_browser\examples\site\`), "file:///S:/wasm_browser/examples/site/")
+	testing.expect_value(t, path_url(`  "C:\My Documents\a b#1%.html"  `), "file:///C:/My%20Documents/a%20b%231%25.html")   // Explorer's "Copy as path"
+	testing.expect_value(t, path_url(`D:\Privé\été.html`), "file:///D:/Priv%C3%A9/%C3%A9t%C3%A9.html")
+	testing.expect_value(t, path_url(`C:`), "file:///C:/")
+	testing.expect_value(t, path_url(`c:\`), "file:///c:/")
+	testing.expect_value(t, path_url(`\\server\share\doc.html`), "file://server/share/doc.html")
+	testing.expect_value(t, path_url(`\\?\C:\long\path`), "file:///C:/long/path")
+
+	home: [win.MAX_PATH_WIDE]u16
+	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE"), raw_data(home[:]), u32(len(home))); n > 0 {
+		h, _ := win.utf16_to_utf8(home[:n], context.temp_allocator)
+		u := path_url(`~\Documents`)
+		testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/Documents"), "~ is the user's folder: %s (%s)", fmt.value(u), fmt.value(h))
+		testing.expect(t, strings.has_suffix(path_url("~"), "/"), "~ alone is the folder")
+	}
+
+	for s in ([]string{"docs\\a.html", "example.com", "https://a.test/", "about:demos", "C:foo", "hello world", `\\`, `\\\x`, "", "~user", `C:\a|b`}) {
+		testing.expectf(t, path_url(s) == "<not a path>", "%q is not a local path", fmt.value(s))
+	}
+}
+
+@(test)
+address_bar_rules :: proc(t: ^testing.T) {
+	app := app_make()   // (the built-in search engines)
+	defer app_free(app)
+	testing.expect_value(t, address_or_search(app, `S:\wb\examples\site`), "file:///S:/wb/examples/site")
+	testing.expect_value(t, address_or_search(app, `\\nas\films`), "file://nas/films")
+	testing.expect(t, strings.contains(address_or_search(app, `docs\a.html`), "?q="), "a relative path is ambiguous: a search")
+	testing.expect_value(t, address_or_search(app, "example.com"), "example.com")
+	testing.expect_value(t, address_or_search(app, "about:"), "about:")
+	testing.expect_value(t, normalize_address("about:"), ABOUT_URL)
+	testing.expect_value(t, normalize_address(`C:\x y\`), "file:///C:/x%20y/")
+	testing.expect_value(t, normalize_address("file:///C:/x"), "file:///C:/x")
+	testing.expect_value(t, normalize_address("example.com"), "https://example.com")
+}
+
+// (run from the repository root, as the test suite does)
+@(test)
+command_line_relative_paths :: proc(t: ^testing.T) {
+	test_app(t)
+	u := command_line_address("examples")
+	testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/examples"), "an existing folder: %s", fmt.value(u))
+	u = command_line_address(`examples\site\counter.html`)
+	testing.expectf(t, strings.has_suffix(u, "/examples/site/counter.html"), "an existing file: %s", fmt.value(u))
+	testing.expect_value(t, command_line_address("no_such_thing_here.test"), "no_such_thing_here.test")
+	testing.expect_value(t, command_line_address("https://a.test/"), "https://a.test/")
+	testing.expect_value(t, command_line_address("about:demos"), "about:demos")
+}
+
+// ======== pacing_wait_test.fm ========
+@(private = "file") SLOT_MS :: 1000         // the slot the frame waits for (long: a loaded machine schedules the poster late)
+@(private = "file") POLL_MS :: 1            // the poster looks this often whether the frame waits yet
+@(private = "file") TIMER_AFTER_MS :: 40    // a timer of the loop due this long into the wait
+
+@(private = "file")
+Slot_Probe :: struct {
+	loop:     ^host.Loop,
+	waiting:  ^bool,  // the pacer's flag: the poster posts once the frame waits for its slot
+	posted:   i64,    // ticks (ns) the task and the timer ran at, 0: not yet
+	timed:    i64,
+	poster:   ^thread.Thread,
+}
+
+// The frame's wait for its slot (pacing.odin pacer_slot_wait) runs the loop's tasks as they come: a post from another thread
+// during the wait and a timer of the loop due before the slot both run before the slot, and the wait still ends at its slot.
+@(test)
+the_loop_tasks_run_while_a_frame_waits_for_its_slot :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app.loop.wake, app.loop.wake_user = wake_window, app
+	w := platform.open_window_offscreen("slot", {64, 64})
+	defer platform.destroy_window(w)
+	app.bare.win = w
+	app.wake_target = w
+	app.pacing.timer = pacer_timer_create()
+	defer pacer_timer_destroy(app.pacing.timer)
+
+	probe := Slot_Probe{loop = &app.loop, waiting = &app.pacing.waiting}
+	host.set_timer(&app.loop, TIMER_AFTER_MS, 0, proc(data: rawptr) { (^Slot_Probe)(data).timed = os.tick_now().nanoseconds }, &probe)
+	probe.poster = thread.create_and_start_with_data(rawptr(&probe), proc(data: rawptr) {
+		p := (^Slot_Probe)(data)
+		start := os.tick_now()
+		for !sync.atomic_load(p.waiting) && os.tick_since(start) < SLOT_MS * time.Millisecond { thread.sleep_milliseconds(i64(POLL_MS * time.Millisecond) / 1_000_000) }
+		host.post(p.loop, proc(data: rawptr) { (^Slot_Probe)(data).posted = os.tick_now().nanoseconds }, p)
+	})
+	defer thread.destroy(probe.poster)
+
+	app.pass_first = true
+	until := os.tick_now().nanoseconds + SLOT_MS * NS_PER_MS
+	pacer_slot_wait(app, until)
+	ended := os.tick_now().nanoseconds
+	thread.join(probe.poster)
+
+	testing.expectf(t, probe.posted != 0 && probe.posted < until, "the task posted during the wait ran before the slot: %d ns before it", fmt.value(until - probe.posted))
+	testing.expectf(t, probe.timed != 0 && probe.timed < until, "the timer due during the wait ran before the slot: %d ns before it", fmt.value(until - probe.timed))
+	testing.expect_value(t, app.bare.pacer.ran, 2)
+	testing.expect(t, !app.bare.pacer.first_paint)   // (no tab: no first paint ends the wait)
+	testing.expectf(t, ended >= until, "the wait went on to its slot: it ended %d ns early", fmt.value(until - ended))
+	testing.expect(t, !sync.atomic_load(&app.pacing.waiting))
+}
+
+// ======== session_windows_test.fm ========
+@(private = "file")
+win_tab :: proc(url: string) -> Session_Tab { return {url = url} }
+
+@(test)
+session_of_one_window_is_the_old_file :: proc(t: ^testing.T) {
+	test_app(t)
+	tabs := []Session_Tab{win_tab("https://a.test/"), win_tab("https://b.test/")}
+	old := session_serialize_tabs(tabs, 1, 4096, 4096)
+	one := session_serialize_windows([]Session_Window{{tabs = tabs, current = 1, has_rect = true, rect = {1, 2, 3, 4}}}, 4096, 4096)
+	testing.expect_value(t, one, old)   // (no rectangle, no window line: version 2 as it always was)
+	testing.expect(t, strings.has_prefix(old, SESSION_HEADER))
+	ws, ok := session_parse_windows(old, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(ws), 1)
+	testing.expect(t, !ws[0].has_rect)
+	testing.expect_value(t, len(ws[0].tabs), 2)
+	testing.expect_value(t, ws[0].current, 1)
+}
+
+@(test)
+session_of_several_windows_round_trips :: proc(t: ^testing.T) {
+	test_app(t)
+	ws := []Session_Window{
+		{has_rect = true, rect = {10, 20, 1280, 800}, tabs = {win_tab("https://a.test/"), win_tab("https://b.test/")}, current = 1},
+		{has_rect = true, rect = {-1300, 40, 900, 700}, maximized = true, tabs = {win_tab("https://c.test/")}, current = 0},
+		{tabs = {win_tab("about:config")}},
+	}
+	text := session_serialize_windows(ws, 4096, 4096)
+	testing.expect(t, strings.has_prefix(text, SESSION_HEADER_V3))
+	got, ok := session_parse_windows(text, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(got), 3)
+	testing.expect(t, got[0].has_rect && got[0].rect == [4]int{10, 20, 1280, 800} && !got[0].maximized)
+	testing.expect_value(t, got[0].current, 1)
+	testing.expect_value(t, len(got[0].tabs), 2)
+	testing.expect(t, got[1].has_rect && got[1].rect == [4]int{-1300, 40, 900, 700} && got[1].maximized)   // (a window on a monitor at the left)
+	testing.expect_value(t, got[1].tabs[0].url, "https://c.test/")
+	testing.expect(t, !got[2].has_rect)   // none written: none read
+	testing.expect_value(t, got[2].tabs[0].url, "about:config")
+	// the tab reader sees them all, one after the other, with the first window's current tab
+	tabs, cur, tok := session_parse_tabs(text, 100, 4096)
+	testing.expect(t, tok)
+	testing.expect_value(t, len(tabs), 4)
+	testing.expect_value(t, cur, 1)
+}
+
+@(test)
+session_caps_windows_and_tabs :: proc(t: ^testing.T) {
+	test_app(t)
+	ws := []Session_Window{
+		{tabs = {win_tab("https://a.test/"), win_tab("https://b.test/")}},
+		{tabs = {win_tab("https://c.test/")}},
+		{tabs = {win_tab("https://d.test/")}},
+	}
+	text := session_serialize_windows(ws, 4096, 4096)
+	got, _ := session_parse_windows(text, 100, 4096, max_windows = 2)
+	testing.expect_value(t, len(got), 2)
+	got, _ = session_parse_windows(text, 3, 4096)   // three tabs in all: the fourth is dropped
+	n := 0
+	for w in got { n += len(w.tabs) }
+	testing.expect_value(t, n, 3)
+}
+
+@(test)
+session_windows_reader_is_forgiving :: proc(t: ^testing.T) {
+	test_app(t)
+	// a rectangle that is no rectangle is no rectangle; a window line with garbage is still a window
+	text := "wren-session 3\nwindow x y z\ncurrent 0\ntab https://a.test/\nwindow 0 0 -5 10 0\ntab https://b.test/\nwindow 1 2 300 200 1\ncurrent 9\ntab https://c.test/\n"
+	got, ok := session_parse_windows(text, 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(got), 3)
+	testing.expect(t, !got[0].has_rect && !got[1].has_rect)
+	testing.expect(t, got[2].has_rect && got[2].maximized)
+	testing.expect_value(t, got[2].current, 0)   // 9 is past the last tab: clamped
+	// not a session file
+	_, ok = session_parse_windows("hello\nwindow 1 2 3 4 0\n", 100, 4096)
+	testing.expect(t, !ok)
+	// an empty window stays a window (it restores one blank tab)
+	got, ok = session_parse_windows("wren-session 3\nwindow 0 0 100 100 0\ncurrent 0\nwindow 5 5 200 200 0\ncurrent 0\ntab https://z.test/\n", 100, 4096)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(got), 2)
+	testing.expect_value(t, len(got[0].tabs), 0)
+}
+
+// ======== wheel_step_test_windows.fm ========
+// One wheel notch: browser.scroll.step_px when set, else what Windows says, as Chromium (lines per notch x 100/3 px).
+@(test)
+wheel_step_follows_windows :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app.cfg.scroll_step = 48
+	testing.expect_value(t, wheel_step(app), [2]f32{48, 48})
+	app.cfg.scroll_step = 0
+	lines: u32 = 3
+	win.SystemParametersInfoW(0x0068, 0, &lines, 0)   // SPI_GETWHEELSCROLLLINES
+	s := wheel_step(app, {800, 600})
+	if lines == max(u32) {
+		testing.expect_value(t, s.y, f32(600 * 0.875))   // "one screen at a time"
+	} else {
+		testing.expect(t, abs(s.y - f32(lines) * 100.0 / 3.0) < 0.01, "lines per notch times 100/3 px")
+	}
+	if lines == 3 { testing.expect(t, abs(s.y - 100) < 0.01, "the default 3 lines: 100 px, as in Chromium and Edge") }
+}
+
+// ======== windows_test.fm ========
+// Tabs with no page in a list of their own (in no window): the App frees them (app_free).
+@(private = "file")
+fake_list :: proc(app: ^App, urls: ..string) -> collections.Array(^Tab) {
+	l := collections.array_alloc_make(context.allocator, ^Tab, 0)
+	for u in urls { collections.array_alloc_append(&l, tab_new_bare(app, nil, u)) }
+	return l
+}
+
+// Tabs with no page at the end of a window's strip.
+@(private = "file")
+fake_tabs :: proc(app: ^App, w: ^Browser_Window, urls: ..string) {
+	for u in urls { tab_new_bare(app, w, u) }
+}
+
+@(test)
+tab_list_take_keeps_the_current_tab_right :: proc(t: ^testing.T) {
+	app := test_app(t)   // (the tabs go with it)
+	l := fake_list(app, "a", "b", "c", "d")
+	defer collections.array_alloc_destroy(&l)
+	// before the current one: the current index follows its tab
+	cur := tab_list_take(&l, 2, 0)
+	testing.expect_value(t, cur, 1)
+	testing.expect_value(t, l.data[cur].url, "c")
+	// the current one: the tab that took its place, else the last
+	cur = tab_list_take(&l, 1, 1)
+	testing.expect_value(t, cur, 1)
+	testing.expect_value(t, l.data[cur].url, "d")
+	cur = tab_list_take(&l, 1, 1)
+	testing.expect_value(t, cur, 0)
+	// after it: unchanged; the only one: an empty list
+	cur = tab_list_take(&l, 0, 0)
+	testing.expect_value(t, cur, 0)
+	testing.expect_value(t, l.count, 0)
+	// an index out of the list changes nothing
+	testing.expect_value(t, tab_list_take(&l, 3, 7), 3)
+}
+
+@(test)
+tab_list_put_places_and_selects :: proc(t: ^testing.T) {
+	app := test_app(t)   // (the tabs go with it)
+	l := fake_list(app, "a", "b", "c")
+	defer collections.array_alloc_destroy(&l)
+	n := tab_new_bare(app, nil, "n")
+	cur, at := tab_list_put(&l, 1, 1, n, true)
+	testing.expect_value(t, cur, 1)
+	testing.expect_value(t, at, 1)
+	testing.expect_value(t, l.data[1].url, "n")
+	testing.expect_value(t, l.count, 4)
+	// not selected, put before the current one: the current tab keeps its tab
+	m := tab_new_bare(app, nil, "m")
+	cur, at = tab_list_put(&l, 2, 0, m, false)
+	testing.expect_value(t, cur, 3)
+	testing.expect_value(t, l.data[cur].url, "b")
+	// at the end (negative), and far past the end
+	e := tab_new_bare(app, nil)
+	cur, at = tab_list_put(&l, 0, -1, e, false)
+	testing.expect_value(t, at, l.count - 1)
+	testing.expect_value(t, cur, 0)
+	f := tab_new_bare(app, nil)
+	_, at = tab_list_put(&l, 0, 99, f, false)
+	testing.expect_value(t, at, l.count - 1)
+}
+
+// Two windows with no native window in the test's App (test_app): their tabs go with the App.
+@(private = "file")
+two_windows :: proc(t: ^testing.T) -> (app: ^App, a, b: ^Browser_Window) {
+	app = test_app(t)
+	a, b = memory.allocator_new(context.allocator, Browser_Window), memory.allocator_new(context.allocator, Browser_Window)
+	a.id, b.id = 1, 2
+	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{a, b})
+	return
+}
+
+@(private = "file")
+free_windows :: proc(app: ^App, a, b: ^Browser_Window) {
+	for w in ([]^Browser_Window{a, b}) {
+		collections.array_alloc_destroy(&w.ctx.tabs)
+		ui.line_edit_destroy(&w.ctx.address)
+		memory.allocator_free_ptr(context.allocator, w)
+	}
+	collections.array_alloc_destroy(&app.windows)
+	app.windows = nil   // (app_free takes the tabs out of the strips it finds)
+}
+
+@(test)
+tab_moves_between_windows :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+	fake_tabs(app, a, "a1", "a2", "a3")
+	fake_tabs(app, b, "b1")
+	a.ctx.current, b.ctx.current = 1, 0
+	moved := a.ctx.tabs.data[1]
+	testing.expect(t, tab_move(app, moved, b, 0))
+	testing.expect_value(t, a.ctx.tabs.count, 2)
+	testing.expect_value(t, a.ctx.current, 1)
+	testing.expect_value(t, a.ctx.tabs.data[a.ctx.current].url, "a3")   // the tab that took its place is shown
+	testing.expect_value(t, b.ctx.tabs.count, 2)
+	testing.expect(t, b.ctx.tabs.data[0] == moved)   // the same Tab: its page was not touched
+	testing.expect_value(t, b.ctx.current, 0)   // and it is the one shown
+	testing.expect(t, !a.closing && !b.closing)
+	w, i := window_of_tab(app, moved)
+	testing.expect(t, w == b && i == 0)
+}
+
+@(test)
+the_window_that_loses_its_last_tab_closes :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+	fake_tabs(app, a, "only")
+	fake_tabs(app, b, "b1", "b2")
+	a.ctx.current, b.ctx.current = 0, 1
+	testing.expect(t, tab_move(app, a.ctx.tabs.data[0], b))
+	testing.expect(t, a.closing)
+	testing.expect_value(t, a.ctx.tabs.count, 0)
+	testing.expect_value(t, b.ctx.tabs.count, 3)
+	testing.expect_value(t, b.ctx.current, 2)   // at the end, and shown
+	// a tab of no window, or no window: nothing
+	stray := tab_new_bare(app, nil)
+	testing.expect(t, !tab_move(app, stray, b))
+	testing.expect(t, !tab_move(app, b.ctx.tabs.data[0], nil))
+}
+
+@(test)
+a_tab_moves_within_its_window :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+	fake_tabs(app, a, "1", "2", "3", "4")
+	fake_tabs(app, b, "x")
+	a.ctx.current = 0
+	first := a.ctx.tabs.data[0]
+	testing.expect(t, tab_move(app, first, a, 2))
+	testing.expect_value(t, a.ctx.tabs.data[2].url, "1")
+	testing.expect_value(t, a.ctx.current, 2)   // the current tab went with it
+	testing.expect(t, tab_move(app, first, a))   // no place: the end
+	testing.expect_value(t, a.ctx.tabs.data[3].url, "1")
+}
+
+@(test)
+every_tab_of_every_window_is_listed_once :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+	fake_tabs(app, a, "a1", "a2")
+	fake_tabs(app, b, "b1")
+	app.front = b
+	all := tabs_all(app)
+	testing.expect_value(t, len(all), 3)
+	testing.expect_value(t, all[0].url, "b1")   // the front window's first
+	testing.expect(t, tab_by_id(app, a.ctx.tabs.data[1].id) == a.ctx.tabs.data[1])
+	testing.expect(t, tab_by_id(app, 0) == nil)   // (ids start at 1)
+}
+
+@(test)
+window_invalidate_records_causes_and_drains_to_rest :: proc(t: ^testing.T) {
+	app := test_app(t)
+	w := active_window(app)
+	testing.expect(t, window_at_rest(w), "fresh window starts at rest")
+	testing.expect(t, !window_has_request(w), "fresh window has no pending request")
+	testing.expect_value(t, window_frames_pending(w), 0)
+
+	// Invalidate records typed causes and caller location.
+	window_invalidate(w, .Chrome)
+	app_invalidate(app, .Remote)
+	testing.expect_value(t, w.causes, Frame_Causes{.Chrome, .Remote})
+	testing.expect(t, w.asked_by.line > 0, "caller location recorded")
+	testing.expect(t, window_has_request(w), "invalidated window has request")
+	testing.expect_value(t, window_frames_pending(w), 1)
+	testing.expect(t, !window_at_rest(w), "invalidated window is not at rest")
+
+	// Frame begin snapshots causes into frame_causes and clears pending causes.
+	window_frame_begin(w, {.Asked})
+	testing.expect_value(t, w.frame_causes, Frame_Causes{.Chrome, .Remote})
+	testing.expect_value(t, w.causes, Frame_Causes{})
+	testing.expect(t, !window_is_errand(w), "Chrome + Remote is not an errand frame")
+	testing.expect(t, window_at_rest(w), "window is at rest once causes drain")
+
+	// Invalidation during a frame queues for the next frame without disturbing frame_causes.
+	window_invalidate(w, .Page)
+	testing.expect_value(t, w.frame_causes, Frame_Causes{.Chrome, .Remote})
+	testing.expect_value(t, w.causes, Frame_Causes{.Page})
+	testing.expect(t, !window_at_rest(w), "in-frame invalidation keeps next frame scheduled")
+	window_frame_begin(w, {.Asked})
+	testing.expect_value(t, w.frame_causes, Frame_Causes{.Page})
+	testing.expect(t, window_at_rest(w), "next frame drains queued cause to rest")
+
+	// Nil safety.
+	window_invalidate(nil, .Chrome)
+	app_invalidate(nil, .Chrome)
+	testing.expect(t, window_at_rest(nil), "nil window is at rest")
+}
+
+@(test)
+window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_fonts_init(app)
+	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok, "embedded UI font") { return }
+
+	state := memory.allocator_new(context.allocator, ui.State)
+	theme: ui.Theme
+	defer {
+		ui.destroy(state)
+		memory.allocator_free_ptr(context.allocator, state)
+		ui.theme_destroy(&theme)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	ui.init(state, &app.fonts, &theme)
+
+	w: Browser_Window
+	w.ui = state
+
+	step :: proc(w: ^Browser_Window, f: font.Font_Id, box_w, scroll_child_h: f32) -> bool {
+		window_frame_begin(w, {.Asked})
+		base := ui.Style{pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
+		ui.begin_build(w.ui, {window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base})
+		ui.next({width = ui.px(box_w), height = ui.px(40)})
+		_ = ui.build_box({}, "###panel")
+		ui.next({width = ui.px(200), height = ui.px(120), axis = .Y})
+		if ui.scroll_y("###list") {
+			ui.next({width = ui.px(180), height = ui.px(scroll_child_h)})
+			_ = ui.build_box({}, "###content")
+		}
+		ui.end_build()
+		return window_layout_check(w)
+	}
+
+	// Build 1: establishes initial layout -> schedules automatic .Layout follow-up.
+	window_invalidate(&w, .Chrome)
+	testing.expect(t, step(&w, ui_font, 120, 400), "first build schedules .Layout settle")
+	testing.expect(t, .Layout in w.causes, ".Layout cause recorded")
+	testing.expect(t, !window_at_rest(&w), "not at rest while .Layout follow-up pending")
+
+	// Build 2: identical rects and scroll bounds -> no follow-up, window rests.
+	testing.expect(t, !step(&w, ui_font, 120, 400), "unchanged layout schedules no follow-up")
+	testing.expect(t, window_at_rest(&w), "window rests after layout settles")
+
+	// Build 3: box width changes -> automatic .Layout follow-up scheduled.
+	window_invalidate(&w, .Chrome)
+	testing.expect(t, step(&w, ui_font, 240, 400), "box resize schedules .Layout follow-up")
+	testing.expect(t, .Layout in w.causes, ".Layout cause recorded on box resize")
+
+	// Build 4: settles again.
+	testing.expect(t, !step(&w, ui_font, 240, 400), "settled resize schedules no follow-up")
+	testing.expect(t, window_at_rest(&w), "window rests after resize settles")
+
+	// Build 5: scroll container content height grows (outer rect unchanged, view_bounds changed) -> .Layout follow-up.
+	window_invalidate(&w, .Page)
+	testing.expect(t, step(&w, ui_font, 240, 900), "scroll bounds change schedules .Layout follow-up")
+	testing.expect(t, .Layout in w.causes, ".Layout cause recorded on scroll bounds change")
+
+	// Build 6: settles again.
+	testing.expect(t, !step(&w, ui_font, 240, 900), "settled scroll bounds schedules no follow-up")
+	testing.expect(t, window_at_rest(&w), "window rests after scroll bounds settle")
+}
+
+@(test)
+window_layout_followup_is_bounded_and_preserves_errands :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+
+	// Consecutive oscillating signatures stop after MAX_LAYOUT_FOLLOWUPS so the loop cannot spin.
+	window_invalidate(a, .Chrome)
+	window_frame_begin(a, {.Asked})
+	for i in 0 ..< MAX_LAYOUT_FOLLOWUPS {
+		testing.expectf(t, window_note_layout(a, u64(100 + i)), "follow-up %d allowed", fmt.value(i + 1))
+		testing.expect(t, .Layout in a.causes, "follow-up records .Layout")
+		window_frame_begin(a, {.Asked})
+	}
+	testing.expect(t, !window_note_layout(a, 999), "oscillating layout stops after MAX_LAYOUT_FOLLOWUPS")
+	testing.expect(t, window_at_rest(a), "window rests once layout follow-up budget is spent")
+
+	// A non-Layout cause resets the follow-up budget.
+	window_invalidate(a, .Style)
+	window_frame_begin(a, {.Asked})
+	testing.expect(t, window_note_layout(a, 1000), "new non-Layout cause restores budget")
+	testing.expect(t, .Layout in a.causes, ".Layout scheduled again")
+
+	// An errand-only Status_Bar frame records its updated layout signature without scheduling an extra follow-up frame.
+	window_invalidate(b, .Status_Bar)
+	window_frame_begin(b, {.Asked})
+	testing.expect(t, window_is_errand(b, {.Status_Bar}), "Status_Bar frame is errand-only")
+	testing.expect(t, !window_note_layout(b, 42), "errand-only frame does not schedule automatic layout follow-up")
+	testing.expect_value(t, b.layout_sig, u64(42))
+	testing.expect(t, b.layout_settled, "errand-only frame records settled layout signature")
+	testing.expect(t, window_at_rest(b), "errand-only frame rests after drawing once")
+
+	// windows_spill_causes skips active and minimized windows.
+	app.active = a
+	b.minimized = false
+	windows_spill_causes(app, {.Chrome})
+	testing.expect_value(t, a.causes, Frame_Causes{.Layout})
+	testing.expect_value(t, b.causes, Frame_Causes{.Chrome})
+	b.causes = {}
+	b.minimized = true
+	windows_spill_causes(app, {.Remote})
+	testing.expect_value(t, b.causes, Frame_Causes{})
+	app.active = nil
+}
+
+@(test)
+tab_stable_ignores_errand_and_continuous_causes_but_waits_for_active_work :: proc(t: ^testing.T) {
+	app := test_app(t)
+	state := memory.allocator_new(context.allocator, ui.State)
+	theme: ui.Theme
+	defer {
+		ui.destroy(state)
+		memory.allocator_free_ptr(context.allocator, state)
+		ui.theme_destroy(&theme)
+	}
+	ui.init(state, &app.fonts, &theme)
+	w := active_window(app)
+	w.ui = state
+	defer { w.ui = nil }
+
+	tab := tab_new_bare(app, w, "https://example.test/")
+	testing.expect(t, tab_stable(app, tab), "quiet loaded tab is stable")
+
+	// Errands and continuous motion (.Animation, .Media) do not block tab_stable.
+	for c in ([]Frame_Cause{.Caret, .Status_Bar, .Reader, .Animation, .Media}) {
+		w.causes = {c}
+		testing.expectf(t, tab_stable(app, tab), "tab_stable ignores cause %v", fmt.value((proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c)))
+	}
+	w.causes = FRAME_ERRAND_CAUSES + FRAME_CONTINUOUS_CAUSES
+	testing.expect(t, tab_stable(app, tab), "tab_stable ignores combined errand and continuous causes")
+
+	// Active unsettled work blocks tab_stable.
+	for c in ([]Frame_Cause{.Input, .Layout, .Style, .Page, .Chrome, .Remote}) {
+		w.causes = {c}
+		testing.expectf(t, !tab_stable(app, tab), "tab_stable waits for active cause %v", fmt.value((proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c)))
+	}
+	w.causes = {}
+}
+
+@(test)
+window_layout_followup_stays_bounded_during_continuous_animation :: proc(t: ^testing.T) {
+	app, a, b := two_windows(t)
+	defer free_windows(app, a, b)
+
+	// Continuous animation (.Animation + .Page loop cause) must not reset layout_followups on every frame.
+	window_invalidate(a, .Animation)
+	window_frame_begin(a, {.Asked, .Page})
+	for i in 0 ..< MAX_LAYOUT_FOLLOWUPS {
+		testing.expectf(t, window_note_layout(a, u64(200 + i)), "animated follow-up %d allowed", fmt.value(i + 1))
+		window_invalidate(a, .Animation)
+		window_frame_begin(a, {.Asked, .Page})
+	}
+	testing.expect(t, !window_note_layout(a, 300), "oscillating layout stops after MAX_LAYOUT_FOLLOWUPS even while animating")
+	testing.expect(t, .Layout not_in a.causes, "no .Layout queued once budget is spent during animation")
+
+	// Once the layout signature stops changing, the budget resets for future legitimate layout changes.
+	window_invalidate(a, .Animation)
+	window_frame_begin(a, {.Asked, .Page})
+	testing.expect(t, !window_note_layout(a, 300), "unchanged signature schedules no follow-up")
+	testing.expect_value(t, a.layout_followups, 0)
+	testing.expect(t, window_note_layout(a, 301), "settled window gets a fresh follow-up budget")
+	testing.expect(t, .Layout in a.causes, ".Layout queued after budget restored")
+}
+
+@(test)
+centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_fonts_init(app)
+	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok, "embedded UI font") { return }
+
+	state := memory.allocator_new(context.allocator, ui.State)
+	theme: ui.Theme
+	defer {
+		ui.destroy(state)
+		memory.allocator_free_ptr(context.allocator, state)
+		ui.theme_destroy(&theme)
+		memory.allocator_free_all(context.temp_allocator)
+	}
+	ui.init(state, &app.fonts, &theme)
+
+	w: Browser_Window
+	w.ui = state
+
+	// Reproduce a 900 px toolbar whose trailing children_sum box has a fractional width (118.4 px)
+	// and a 672 px max address bar: using prev_box.size.x must settle cleanly with zero 1 px ping-pong.
+	step :: proc(w: ^Browser_Window, f: font.Font_Id) -> bool {
+		window_frame_begin(w, {.Asked})
+		base := ui.Style{pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
+		ui.begin_build(w.ui, {window_size = {900, 42}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base})
+		ui.next({width = ui.fill(), height = ui.px(42)})
+		if ui.row(.Center, {}, "###toolbar") {
+			lead: f32 = 109.6
+			ui.spacer(ui.px(lead))
+			trail: f32
+			if end := ui.prev_box("###toolbar_end"); end != nil { trail = end.size.x }
+			before, width := address_bar_span(900, lead, trail, ADDRESS_BAR_MAX_EM * 14)
+			ui.spacer(ui.px(before))
+			ui.next({width = ui.px(width), height = ui.px(30)})
+			_ = ui.build_box({}, "###address_bar")
+			ui.spacer(ui.fill())
+			ui.next({width = ui.children_sum(), height = ui.pct(1), axis = .X, cross = .Center})
+			if ui.parent(ui.build_box({}, "###toolbar_end")) {
+				ui.spacer(ui.px(118.4))
+			}
+		}
+		ui.end_build()
+		return window_layout_check(w)
+	}
+
+	window_invalidate(&w, .Chrome)
+	_ = step(&w, ui_font) // frame 1: prev_box absent, establishes ###toolbar_end size
+	_ = step(&w, ui_font) // frame 2: applies ###toolbar_end size.x
+	for i in 0 ..< 5 {
+		testing.expectf(t, !step(&w, ui_font), "toolbar must stay settled on frame %d", fmt.value(i + 3))
+	}
+}

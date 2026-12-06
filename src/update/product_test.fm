@@ -1,0 +1,10 @@
+#module wren_update
+
+#import "std:testing"
+signing :: #import "trame:signing"
+
+@(test)
+the_update_key_is_a_key :: proc(t: ^testing.T) {
+	_, ok := signing.key_decode(PRODUCT.public_key)
+	testing.expect(t, ok, "32 bytes of base64url")
+}

@@ -1,0 +1,127 @@
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "wb:tools/tooling"
+#import "std:collections"
+
+// The web platform's case is ASCII (base.ascii_lower, ascii_equal_fold...: tag and attribute names, CSS keywords, MIME types, header names, URL schemes,
+// encoding labels). strings.to_lower, to_upper and equal_fold, and unicode.to_lower and to_upper, fold by Unicode: the Kelvin sign U+212A is 'k' to them, the
+// long s U+017F 's'. A call of one of them in src (not src/tools: our own programs) or native fails unless tools/unicode_case_allowed.txt lists its line with
+// why (user text: the address bar's search, a panel's filter; text-transform; Windows paths), and so does an entry that matches no line (the list follows
+// the code). An entry is "<path> <code>  # why": the line of <path> (from the repository's root) that holds <code>. Read from the sources where this file is.
+
+UNICODE_CASE_LIST :: "tools/unicode_case_allowed.txt"
+UNICODE_CASE_DIRS :: [2]string{"src", "native"}
+UNICODE_CASE_SKIP :: [1]string{"src/tools"}
+UNICODE_CASE_CALLS :: [7]string{"strings.to_lower(", "strings.to_upper(", "strings.to_lower_alloc(", "strings.to_upper_alloc(", "strings.equal_fold(", "unicode.to_lower(", "unicode.to_upper("}
+UNICODE_CASE_WHY :: "  # "
+
+Unicode_Case_Use :: struct { path: string, line: int, code: string }
+Unicode_Case_Entry :: struct { path, code: string, used: bool }
+
+// The lines of the .fm files under root/dirs (but those under root/skip) that call one of UNICODE_CASE_CALLS, outside comments and string literals.
+find_unicode_case :: proc(root: string, dirs, skip: []string, allocator: Allocator = context.allocator) -> []Unicode_Case_Use {
+	found := collections.array_alloc_make(allocator, Unicode_Case_Use, 0)
+	for dir in dirs { scan_unicode_case(root, dir, skip, &found, allocator) }
+	return collections.array_alloc_slice(&found)
+}
+
+@(private = "file")
+scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections.Array(Unicode_Case_Use), allocator: Allocator = context.allocator) {
+	if slice.contains(skip, rel) { return }
+	entries, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(rel)))
+	if err != .None { return }
+	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
+	for e in entries {
+		path := (strings.concatenate(context.temp_allocator, []string{rel, "/", e.name}) or_else "")
+		if e.type == .Directory {
+			if !strings.has_prefix(e.name, ".") { scan_unicode_case(root, path, skip, found, allocator) }
+			continue
+		}
+		if !strings.has_suffix(e.name, ".fm") { continue }
+		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
+		if rerr != .None { continue }
+		text := string(data)
+		n := 0
+		for line in strings.split_lines_iterator(&text) {
+			n += 1
+			if calls_unicode_case(line) {
+				collections.array_alloc_append(found, Unicode_Case_Use{strings.clone_or_empty(allocator, path), n, strings.clone_or_empty(allocator, strings.trim_space(line))})
+			}
+		}
+	}
+}
+
+// One of UNICODE_CASE_CALLS in the code of `line`: not after a // of the code, nor in a string ("...", '...', `...` on one line).
+calls_unicode_case :: proc(line: string) -> bool {
+	in_name :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' }
+	calls := UNICODE_CASE_CALLS
+	i := 0
+	for i < len(line) {
+		c := line[i]
+		i += 1
+		switch c {
+		case '/':
+			if i < len(line) && line[i] == '/' { return false }
+		case '"', '\'', '`':
+			for i < len(line) && line[i] != c {
+				i += line[i] == '\\' && c != '`' ? 2 : 1
+			}
+			i += 1
+		case:
+			if i >= 2 && in_name(line[i - 2]) { continue }
+			for call in calls { if strings.has_prefix(line[i - 1:], call) { return true } }
+		}
+	}
+	return false
+}
+
+// The entries of the list: "<path> <code>  # why", '#' lines comments.
+parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.allocator) -> (entries: []Unicode_Case_Entry, bad: []string) {
+	out := collections.array_alloc_make(allocator, Unicode_Case_Entry, 0)
+	wrong := collections.array_alloc_make(allocator, string, 0)
+	rest := text
+	for raw in strings.split_lines_iterator(&rest) {
+		line := strings.trim_space(raw)
+		if line == "" || line[0] == '#' { continue }
+		sp := strings.index_byte(line, ' ')
+		why := strings.last_index_string(line, UNICODE_CASE_WHY)
+		if sp < 0 || why <= sp || strings.trim_space(line[why + len(UNICODE_CASE_WHY):]) == "" || !calls_unicode_case(line[sp:why]) {
+			collections.array_alloc_append(&wrong, line)
+			continue
+		}
+		collections.array_alloc_append(&out, Unicode_Case_Entry{path = normalize_source_ext(line[:sp], allocator), code = strings.trim_space(line[sp:why])})
+	}
+	return collections.array_alloc_slice(&out), collections.array_alloc_slice(&wrong)
+}
+
+lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
+	eff_root := root != "" ? root : repo_root_dir()
+	dirs, skip := UNICODE_CASE_DIRS, UNICODE_CASE_SKIP
+	list, _ := read_file_bytes(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(eff_root), fmt.value(UNICODE_CASE_LIST)))
+	entries, bad := parse_unicode_case_list(string(list))
+	out := strings.allocator_builder_make(context.allocator)
+	for b in bad { fmt.printf_builder(&out, "error: %s: '%s' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", fmt.value(UNICODE_CASE_LIST), fmt.value(b)) }
+	uses := find_unicode_case(eff_root, dirs[:], skip[:])
+	unlisted, stale := 0, 0
+	for u in uses {
+		allowed := false
+		for &e in entries {
+			if e.path == u.path && strings.contains(u.code, e.code) { e.used, allowed = true, true }
+		}
+		if allowed { continue }
+		unlisted += 1
+		fmt.printf_builder(&out, "error: %s(%d): '%s' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in %s with why\n", fmt.value(u.path), fmt.value(u.line), fmt.value(u.code), fmt.value(UNICODE_CASE_LIST))
+	}
+	for e in entries {
+		if e.used { continue }
+		stale += 1
+		fmt.printf_builder(&out, "error: %s: '%s %s' matches no line of the code: drop it\n", fmt.value(UNICODE_CASE_LIST), fmt.value(e.path), fmt.value(e.code))
+	}
+	fmt.printf_builder(&out, "Unicode case calls: %d (%d not in the list); entries of the list that match nothing: %d\n", fmt.value(len(uses)), fmt.value(unlisted), fmt.value(stale))
+	tooling.say(log, strings.allocator_builder_to_string(&out))
+	return unlisted == 0 && stale == 0 && len(bad) == 0
+}

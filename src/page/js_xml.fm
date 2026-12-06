@@ -1,0 +1,192 @@
+#module page
+
+#import "std:strings"
+#import "wb:base"
+#import "wb:dom"
+#import "std:collections"
+#import "std:os"
+
+// XMLSerializer (DOM Parsing §3.2, "XML serialization", the well-formed flag off) for JavaScript: native/js/odin/
+// dom_core.odin (wjr_XMLSerializer_*), api/js_xml.widl. A node and its subtree as XML: each element's namespace declared
+// where it differs from the one in scope (xmlns="..." on the first HTML element, on an <svg> inside HTML...), prefixed
+// names and the xlink: / xml: attributes of SVG declared as they appear, empty elements of other namespaces closed
+// as <x/>, HTML void elements as <br />, text and attribute values escaped, a template's contents as its children.
+// Without recursion (deep trees); its length is bounded by page.max_fetch_bytes (the memory a page's data may take).
+
+@(private = "file")
+VOID_ELEMENTS :: [18]string{"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
+
+// The XML serialization of `root` (a node of the page's document or of one of its inert documents).
+xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, ok: bool) {
+	d := p.doc
+	b := strings.allocator_builder_make(context.temp_allocator)
+	Item :: struct {
+		h:      base.Handle,
+		close:  bool,
+		ns:     string,          // the default namespace in scope for the node's children
+		depth:  int,             // index of the prefixes this element declared (popped with it)
+	}
+	prefixes := collections.array_alloc_make(context.temp_allocator, [2]string, 8)   // prefix, uri in scope
+	marks := collections.array_alloc_make(context.temp_allocator, int, 32)
+	stack := collections.array_alloc_make(context.temp_allocator, Item, 64)
+	declared :: proc(prefixes: [][2]string, prefix: string) -> string {
+		for i := len(prefixes) - 1; i >= 0; i -= 1 { if prefixes[i][0] == prefix { return prefixes[i][1] } }
+		return dom.NS_XML if prefix == "xml" else ""
+	}
+	start := root
+	if rn := dom.get(d, root); rn != nil && (rn.kind == .Document || rn.kind == .Fragment) {
+		for c := rn.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_alloc_append(&stack, Item{h = c}) }
+		start = base.NIL_HANDLE
+	}
+	if start != base.NIL_HANDLE { collections.array_alloc_append(&stack, Item{h = start}) }
+	for stack.count > 0 {
+		if strings.builder_len(b) > limit { return "", false }
+		it := collections.array_alloc_pop_or_zero(&stack)
+		n := dom.get(d, it.h)
+		if n == nil { continue }
+		if it.close {
+			strings.allocator_builder_append_string(&b, "</")
+			strings.allocator_builder_append_string(&b, jd_qualified_name(d, it.h, false))
+			strings.allocator_builder_append_byte(&b, '>')
+			if marks.count > 0 { _ = collections.array_alloc_resize(&prefixes, collections.array_alloc_pop_or_zero(&marks)) }
+			continue
+		}
+		switch n.kind {
+		case .Text:
+			if n.xml == .CDATA {
+				strings.allocator_builder_append_string(&b, "<![CDATA[")
+				strings.allocator_builder_append_string(&b, n.text)
+				strings.allocator_builder_append_string(&b, "]]>")
+			} else {
+				base.write_escaped(&b, n.text)
+			}
+			continue
+		case .Comment:
+			if n.xml == .Processing_Instruction {
+				strings.allocator_builder_append_string(&b, "<?")
+				strings.allocator_builder_append_string(&b, n.name)
+				strings.allocator_builder_append_byte(&b, ' ')
+				strings.allocator_builder_append_string(&b, n.text)
+				strings.allocator_builder_append_string(&b, "?>")
+				continue
+			}
+			strings.allocator_builder_append_string(&b, "<!--")
+			strings.allocator_builder_append_string(&b, n.text)
+			strings.allocator_builder_append_string(&b, "-->")
+			continue
+		case .Doctype:
+			strings.allocator_builder_append_string(&b, "<!DOCTYPE ")
+			strings.allocator_builder_append_string(&b, n.name)
+			pub, sys := "", ""
+			for a in n.attrs {
+				if a.name == "publicId" { pub = a.value }
+				if a.name == "systemId" { sys = a.value }
+			}
+			if pub != "" {
+				strings.allocator_builder_append_string(&b, " PUBLIC \"")
+				strings.allocator_builder_append_string(&b, pub)
+				strings.allocator_builder_append_byte(&b, '"')
+			} else if sys != "" {
+				strings.allocator_builder_append_string(&b, " SYSTEM")
+			}
+			if sys != "" {
+				strings.allocator_builder_append_string(&b, " \"")
+				strings.allocator_builder_append_string(&b, sys)
+				strings.allocator_builder_append_byte(&b, '"')
+			}
+			strings.allocator_builder_append_byte(&b, '>')
+			continue
+		case .Document, .Fragment:
+			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_alloc_append(&stack, Item{h = c, ns = it.ns}) }
+			continue
+		case .Element:
+		}
+		uri := dom.ns_uri(d, it.h)
+		prefix := dom.ns_prefix(d, it.h)
+		qname := jd_qualified_name(d, it.h, false)
+		collections.array_alloc_append(&marks, prefixes.count)
+		strings.allocator_builder_append_byte(&b, '<')
+		strings.allocator_builder_append_string(&b, qname)
+		// the element's own namespace
+		has_xmlns := false
+		for a in n.attrs { if a.name == "xmlns" { has_xmlns = true } }
+		child_ns := it.ns
+		if prefix != "" {
+			if declared(collections.array_alloc_slice(&prefixes), prefix) != uri {
+				strings.allocator_builder_append_string(&b, " xmlns:")
+				strings.allocator_builder_append_string(&b, prefix)
+				strings.allocator_builder_append_string(&b, "=\"")
+				base.write_escaped(&b, uri, {.Quote})
+				strings.allocator_builder_append_byte(&b, '"')
+				collections.array_alloc_append(&prefixes, [2]string{prefix, uri})
+			}
+		} else if uri != it.ns {
+			if !has_xmlns {
+				strings.allocator_builder_append_string(&b, " xmlns=\"")
+				base.write_escaped(&b, uri, {.Quote})
+				strings.allocator_builder_append_byte(&b, '"')
+			}
+			child_ns = uri
+		}
+		// attributes: a prefix not in scope is declared first, with its attribute's namespace
+		for a in n.attrs {
+			if ap := dom.attr_prefix(a); ap != "" {
+				if ap != "xmlns" && ap != "xml" && declared(collections.array_alloc_slice(&prefixes), ap) == "" {
+					if u := dom.attr_ns_uri(d, a.ns); u != "" {
+						already := false
+						for x in n.attrs { if x.name == (strings.concatenate(context.temp_allocator, []string{"xmlns:", ap}) or_else "") { already = true } }
+						if !already {
+							strings.allocator_builder_append_string(&b, " xmlns:")
+							strings.allocator_builder_append_string(&b, ap)
+							strings.allocator_builder_append_string(&b, "=\"")
+							strings.allocator_builder_append_string(&b, u)
+							strings.allocator_builder_append_byte(&b, '"')
+						}
+						collections.array_alloc_append(&prefixes, [2]string{ap, u})
+					}
+				}
+			}
+		}
+		for a in n.attrs {
+			if strings.has_prefix(a.name, "xmlns:") { collections.array_alloc_append(&prefixes, [2]string{a.name[6:], a.value}) }
+			strings.allocator_builder_append_byte(&b, ' ')
+			strings.allocator_builder_append_string(&b, jd_attr_name(n, a.name))
+			strings.allocator_builder_append_string(&b, "=\"")
+			base.write_escaped(&b, a.value, {.Quote})
+			strings.allocator_builder_append_byte(&b, '"')
+		}
+		// children: a template's are its contents
+		first := n.first_child
+		if n.ns == .HTML && n.name == "template" { if c, okc := collections.map_alloc_get(&d.templates, it.h); okc { if cn := dom.get(d, c); cn != nil { first = cn.first_child } } }
+		if first == base.NIL_HANDLE {
+			if n.ns == .HTML {
+				void := false
+				for v in VOID_ELEMENTS { if v == n.name { void = true; break } }
+				if void {
+					strings.allocator_builder_append_string(&b, " />")
+					_ = collections.array_alloc_resize(&prefixes, collections.array_alloc_pop_or_zero(&marks))
+					continue
+				}
+				strings.allocator_builder_append_string(&b, "></")
+				strings.allocator_builder_append_string(&b, qname)
+				strings.allocator_builder_append_byte(&b, '>')
+			} else {
+				strings.allocator_builder_append_string(&b, "/>")
+			}
+			_ = collections.array_alloc_resize(&prefixes, collections.array_alloc_pop_or_zero(&marks))
+			continue
+		}
+		strings.allocator_builder_append_byte(&b, '>')
+		collections.array_alloc_append(&stack, Item{h = it.h, close = true})
+		kids := collections.array_alloc_make(context.temp_allocator, base.Handle, 8)
+		for c := first; c != base.NIL_HANDLE; c = dom.get(d, c).next { collections.array_alloc_append(&kids, c) }
+		for i := kids.count - 1; i >= 0; i -= 1 { collections.array_alloc_append(&stack, Item{h = kids.data[i], ns = child_ns}) }
+	}
+	return strings.allocator_builder_to_string(&b), true
+}
+
+XMLSerializer_serialize :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
+	s, ok := xml_serialize(c.page, H(node.handle), c.page.settings.max_fetch_bytes)
+	if !ok { return "", fail(c, .Range, "the serialization is longer than page.max_fetch_bytes") }
+	return s, .None
+}

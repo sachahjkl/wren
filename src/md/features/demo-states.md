@@ -12,7 +12,7 @@ a tool enters one before it takes its picture. No code changes for the time of a
 The states are entered over the toolkit's interface endpoint (`ext/gui_toolkit/docs/devtools.md`, `Toolkit.demoState`),
 which Wren starts as the other programs do (`src/browser/ui_cdp.odin`):
 
-- It runs only when `TOOLKIT_DEVTOOLS=<port>` is in the environment of a build that has it (`-debug`: dev, quick,
+- It runs only when `TRAME_DEVTOOLS=<port>` is in the environment of a build that has it (`-debug`: dev, quick,
   debug, check). A release has none of it. A person never sees it, so it has no changelog entry.
 - It serves the first window. If that window closes, the endpoint ends with it: it does not move to another window,
   because a tool's connection names one window.
@@ -35,7 +35,7 @@ which Wren starts as the other programs do (`src/browser/ui_cdp.odin`):
 
 A state sets the data and opens what an account action opens. Other moves stay with the tool: the tool opens the panel
 (`Toolkit.click` on the box `vault_icon`) and loads a page of `example.org` for its logins. `wrentool shots` takes two
-of these pictures (`vault`, `vault-unlock-pin`): it starts Wren with `TOOLKIT_DEVTOOLS` and enters the state over the
+of these pictures (`vault`, `vault-unlock-pin`): it starts Wren with `TRAME_DEVTOOLS` and enters the state over the
 toolkit's client (`toolkit:cdp`).
 
 ## The rule: memory only

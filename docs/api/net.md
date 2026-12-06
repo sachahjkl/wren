@@ -28,11 +28,11 @@ Where a request is. Body: a part of the body arrived (a callback state only; Fet
 
 | member | value | |
 |---|---:|---|
-| `Pending` | 0 |  |%!(EXTRA false)
-| `Response` | 1 |  |%!(EXTRA false)
-| `Done` | 2 |  |%!(EXTRA false)
-| `Failed` | 3 |  |%!(EXTRA false)
-| `Body` | 4 |  |%!(EXTRA false)
+| `Pending` | 0 |  |
+| `Response` | 1 |  |
+| `Done` | 2 |  |
+| `Failed` | 3 |  |
+| `Body` | 4 |  |
 
 ### enum `ResponseType` : i32
 
@@ -40,10 +40,10 @@ Response.type
 
 | member | value | |
 |---|---:|---|
-| `Basic` | 0 |  |%!(EXTRA false)
-| `Cors` | 1 |  |%!(EXTRA false)
-| `Opaque` | 2 |  |%!(EXTRA false)
-| `Opaque_Redirect` | 3 |  |%!(EXTRA false)
+| `Basic` | 0 |  |
+| `Cors` | 1 |  |
+| `Opaque` | 2 |  |
+| `Opaque_Redirect` | 3 |  |
 
 ### enum `FetchMode` : u32
 
@@ -51,9 +51,9 @@ RequestInit.mode
 
 | member | value | |
 |---|---:|---|
-| `Cors` | 0 |  |%!(EXTRA false)
-| `Same_Origin` | 1 |  |%!(EXTRA false)
-| `No_Cors` | 2 |  |%!(EXTRA false)
+| `Cors` | 0 |  |
+| `Same_Origin` | 1 |  |
+| `No_Cors` | 2 |  |
 
 ### enum `Credentials` : u32
 
@@ -61,9 +61,9 @@ RequestInit.credentials
 
 | member | value | |
 |---|---:|---|
-| `Same_Origin` | 0 |  |%!(EXTRA false)
-| `Omit` | 1 |  |%!(EXTRA false)
-| `Include` | 2 |  |%!(EXTRA false)
+| `Same_Origin` | 0 |  |
+| `Omit` | 1 |  |
+| `Include` | 2 |  |
 
 ### enum `RedirectMode` : u32
 
@@ -71,9 +71,9 @@ RequestInit.redirect
 
 | member | value | |
 |---|---:|---|
-| `Follow` | 0 |  |%!(EXTRA false)
-| `Error` | 1 |  |%!(EXTRA false)
-| `Manual` | 2 |  |%!(EXTRA false)
+| `Follow` | 0 |  |
+| `Error` | 1 |  |
+| `Manual` | 2 |  |
 
 ### enum `ReferrerPolicy` : u32
 
@@ -81,15 +81,15 @@ RequestInit.referrerPolicy (Default: the document's policy).
 
 | member | value | |
 |---|---:|---|
-| `Default` | 0 |  |%!(EXTRA false)
-| `No_Referrer` | 1 |  |%!(EXTRA false)
-| `No_Referrer_When_Downgrade` | 2 |  |%!(EXTRA false)
-| `Same_Origin` | 3 |  |%!(EXTRA false)
-| `Origin` | 4 |  |%!(EXTRA false)
-| `Strict_Origin` | 5 |  |%!(EXTRA false)
-| `Origin_When_Cross_Origin` | 6 |  |%!(EXTRA false)
-| `Strict_Origin_When_Cross_Origin` | 7 |  |%!(EXTRA false)
-| `Unsafe_Url` | 8 |  |%!(EXTRA false)
+| `Default` | 0 |  |
+| `No_Referrer` | 1 |  |
+| `No_Referrer_When_Downgrade` | 2 |  |
+| `Same_Origin` | 3 |  |
+| `Origin` | 4 |  |
+| `Strict_Origin` | 5 |  |
+| `Origin_When_Cross_Origin` | 6 |  |
+| `Strict_Origin_When_Cross_Origin` | 7 |  |
+| `Unsafe_Url` | 8 |  |
 
 ### enum `RequestCache` : u32
 
@@ -97,12 +97,12 @@ RequestInit.cache: how the request uses the browser's HTTP cache (Fetch Standard
 
 | member | value | |
 |---|---:|---|
-| `Default` | 0 |  |%!(EXTRA false)
-| `No_Store` | 1 |  |%!(EXTRA false)
-| `Reload` | 2 |  |%!(EXTRA false)
-| `No_Cache` | 3 |  |%!(EXTRA false)
-| `Force_Cache` | 4 |  |%!(EXTRA false)
-| `Only_If_Cached` | 5 |  |%!(EXTRA false)
+| `Default` | 0 |  |
+| `No_Store` | 1 |  |
+| `Reload` | 2 |  |
+| `No_Cache` | 3 |  |
+| `Force_Cache` | 4 |  |
+| `Only_If_Cached` | 5 |  |
 
 ### struct `FetchOptions`
 
@@ -110,12 +110,12 @@ RequestInit beyond method, headers and body. The zero value is the Fetch API def
 
 | field | type | |
 |---|---|---|
-| `mode` | `FetchMode` |  |%!(EXTRA false)
-| `credentials` | `Credentials` |  |%!(EXTRA false)
-| `redirect` | `RedirectMode` |  |%!(EXTRA false)
-| `referrer_policy` | `ReferrerPolicy` |  |%!(EXTRA false)
-| `no_referrer` | `bool` | referrer: "" (send none). |%!(EXTRA false)
-| `cache` | `RequestCache` | only-if-cached needs mode Same_Origin. |%!(EXTRA false)
+| `mode` | `FetchMode` |  |
+| `credentials` | `Credentials` |  |
+| `redirect` | `RedirectMode` |  |
+| `referrer_policy` | `ReferrerPolicy` |  |
+| `no_referrer` | `bool` | referrer: "" (send none). |
+| `cache` | `RequestCache` | only-if-cached needs mode Same_Origin. |
 
 ### callback `FetchCallback`
 

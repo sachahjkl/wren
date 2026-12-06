@@ -1,0 +1,540 @@
+#+build !windows
+#module browser
+
+#import "base:target"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:text/strconv"
+#import "std:threads"
+#import "trame:draw"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:forms"
+#import "wb:page"
+#import "wb:style"
+desktop :: #import "trame:desktop"
+fmt :: #import "std:format"
+time :: #import "std:temporal"
+
+// ======== app_commands_other.fm ========
+// The mouse's back / forward buttons and the browser media keys reach the shell through a native-window subclass on
+// Windows (app_commands_windows.odin). The toolkit's Linux window surfaces only Left / Right / Middle mouse buttons and
+// no media keys, so there is nothing to hook here yet: these honest no-ops keep main.odin's init / destroy calls valid
+// until the platform layer reports extra buttons and app-command keys. Keyboard Alt+Left / Alt+Right still go back and
+// forward (the shell's own key handling), as on every system.
+
+app_commands_init :: proc(app: ^App) {}
+app_commands_attach :: proc(app: ^App, w: ^platform.Window) {}
+app_commands_destroy :: proc(app: ^App) {}
+
+// ======== appearance_other.fm ========
+// Off Windows the desktop's look comes from the toolkit's neutral light/dark preference (the XDG Settings portal, else
+// the GTK settings): the apps theme is known, the accent and selection colors are left unknown so pages fall back to
+// the browser's own palette (a later chantier when the platform layer reports them). watch_color_scheme fires the UI
+// restyle when the scheme changes live. appearance_windows.odin is the Windows counterpart; appearance.odin shares the
+// read-once-and-restyle logic.
+
+// Nothing of the App's: the toolkit's watch has one callback, run on the thread of the loop that pumps the bus (App.look_watch is Windows').
+Look_Watch :: struct {}
+
+read_os_appearance :: proc() -> style.Os_Appearance {
+	a := style.Os_Appearance{known = true}
+	#if target.OS == .Linux {
+		a.dark = platform.dark_mode_preferred()
+	}
+	// accent and highlight are not reported by the platform layer here: has_accent / has_highlight stay false, so
+	// page.color.accent `system` and the selection colors use the browser's defaults.
+	return a
+}
+
+appearance_watch_start :: proc(app: ^App) {
+	#if target.OS == .Linux {
+		// the callback runs on the UI thread's bus pump (the toolkit folds the portal socket into the window loop), so
+		// it posts the restyle the same way the Windows watch thread does.
+		platform.watch_color_scheme(proc(dark: bool) { appearance_post(the_app) })
+	}
+}
+
+appearance_watch_stop :: proc(app: ^App) {}
+
+// ======== console_launcher_other.fm ========
+// No console launcher off Windows: a terminal runs the executable itself.
+console_launcher :: proc() -> []byte { return nil }
+
+// ======== crash_recovery_other.fm ========
+// The process queries the crash-recovery markers use, off Windows (crash_recovery_windows.odin has the Windows ones).
+// Linux reads /proc: whether a pid runs (its directory exists) and when it began, converted to the same FILETIME scale
+// (100 ns since 1601) the markers compare, so the marker format and the
+// comparison stay identical to Windows. On a non-Linux POSIX system without /proc the start time is unknown (0), which
+// marker_process_alive treats as "do not use the creation time to tell a reused pid apart" — it still reports liveness.
+
+
+@(private = "file") CLK_TCK :: 100   // Linux USER_HZ, as base/process_times_other.odin
+@(private = "file") FILETIME_UNIX_EPOCH_100NS :: 116_444_736_000_000_000
+@(private = "file") BTIME_KEY :: "btime "   // /proc/stat's line of the boot time
+@(private = "file") NS_PER_S :: 1_000_000_000
+
+current_pid :: proc() -> u32 {
+	#if target.OS == .Linux {
+		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/self/stat"); err == .None {
+			s := string(data)
+			if sp := strings.index_byte(s, ' '); sp > 0 {
+				if n, ok := strconv.parse_int(s[:sp]); ok { return u32(n) }
+			}
+		}
+	}
+	return 0
+}
+
+process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
+	#if target.OS == .Linux {
+		stat_path := fmt.printf_alloc(context.temp_allocator, "/proc/%d/stat", fmt.value(pid))
+		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, stat_path)
+		if err != .None { return 0, false }   // no such process
+		alive = true
+		s := string(data)
+		close := strings.last_index_byte(s, ')')   // the comm field may hold spaces inside parentheses
+		if close < 0 { return 0, true }
+		fields := strings.fields_alloc(context.temp_allocator, strings.trim_left_space(s[close + 1:]))
+		// after the comm, field 22 (1-based) is starttime in ticks since boot: index 19 here (state is index 0)
+		if len(fields) <= 19 { return 0, true }
+		start_ticks, ok := strconv.parse_i64(fields[19])
+		if !ok { return 0, true }
+		boot_unix_ns, bok := boot_time_unix_ns()
+		if !bok { return 0, true }
+		start_unix_ns := boot_unix_ns + start_ticks * NS_PER_S / CLK_TCK
+		created = u64(start_unix_ns / 100 + FILETIME_UNIX_EPOCH_100NS)
+		return created, true
+	} else {
+		// no /proc: liveness is unknown; report "not alive" so a stale marker is treated as an abnormal end (a crash),
+		// which is the safe default (recovery offered) rather than silently ignoring a possibly crashed session.
+		return 0, false
+	}
+}
+
+// When the system started, ns since 1970: /proc/stat's btime, whole seconds and the same for every reading of a boot. (Not now less
+// /proc/uptime: two readings of that differ by the time between them and uptime's hundredths, so a process's creation time
+// read by another process never equalled the one its marker wrote, and a second start of a profile took the Wren running on it
+// for a crash: it opened its tabs again and took over its files.)
+@(private = "file")
+boot_time_unix_ns :: proc() -> (i64, bool) {
+	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/stat")
+	if err != .None { return 0, false }
+	rest := string(data)
+	for line in strings.split_lines_iterator(&rest) {
+		if !strings.has_prefix(line, BTIME_KEY) { continue }
+		s, ok := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):]))
+		if !ok { return 0, false }
+		return s * NS_PER_S, true
+	}
+	return 0, false
+}
+
+// ======== date_display_other.fm ========
+// What a date or time field shows when it is not being edited. Windows formats with the user's locale
+// (date_display_windows.odin: GetDateFormatEx / GetTimeFormatEx). Off Windows there is no system short-date locale to
+// call without pulling in ICU, so the field shows a clear, locale-independent form derived from the HTML value itself:
+// a day as "21 Sep 2026", a month as "Sep 2026", a time as "14:30" (24-hour, seconds only when the value has them).
+// The value being edited stays the HTML form (yyyy-mm-dd, hh:mm, ...); this is only the resting display.
+
+
+@(private = "file") MONTHS_ABBR := [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+
+@(private = "file")
+num :: proc(s: string) -> (int, bool) {
+	if len(s) == 0 { return 0, false }
+	for c in transmute([]u8)s { if c < '0' || c > '9' { return 0, false } }
+	return strconv.parse_int(s, 10)
+}
+
+// The resting display of `value` for an input of type `t` ("" when the value is not one of that type: the field then
+// shows it as it is). Temp allocator.
+date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
+	v := strings.trim_space(value)
+	if v == "" { return "" }
+	#partial switch t {
+	case .Date:
+		if d, ok := format_date(v, true); ok { return d }
+	case .Month:
+		if d, ok := format_date(v, false); ok { return d }
+	case .Time:
+		if tm, ok := format_time(v); ok { return tm }
+	case .Datetime_Local:
+		i := strings.index_any(v, "T ")
+		if i < 0 { return "" }
+		d, ok1 := format_date(v[:i], true)
+		tm, ok2 := format_time(v[i + 1:])
+		if ok1 && ok2 { return (strings.concatenate(context.temp_allocator, []string{d, " ", tm}) or_else "") }
+	}
+	return ""   // (week: shown as it is, as on Windows, which has no week format)
+}
+
+// "2026-09-21" -> "21 Sep 2026"; with_day = false formats a month value "2026-09" -> "Sep 2026".
+@(private = "file")
+format_date :: proc(s: string, with_day: bool) -> (string, bool) {
+	parts := strings.split_alloc(context.temp_allocator, s, "-")
+	if len(parts) != (with_day ? 3 : 2) { return "", false }
+	y, ok1 := num(parts[0])
+	m, ok2 := num(parts[1])
+	if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 { return "", false }   // same range Windows accepts (SYSTEMTIME)
+	month := MONTHS_ABBR[m - 1]
+	if !with_day {
+		b := strings.allocator_builder_make(context.temp_allocator)
+		strings.allocator_builder_append_string(&b, month); strings.allocator_builder_append_byte(&b, ' '); strings.allocator_builder_append_int(&b, i64(y))
+		return strings.allocator_builder_to_string(&b), true
+	}
+	d, ok3 := num(parts[2])
+	if !ok3 || d < 1 || d > 31 { return "", false }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_int(&b, i64(d)); strings.allocator_builder_append_byte(&b, ' ')
+	strings.allocator_builder_append_string(&b, month); strings.allocator_builder_append_byte(&b, ' '); strings.allocator_builder_append_int(&b, i64(y))
+	return strings.allocator_builder_to_string(&b), true
+}
+
+// "14:30" or "14:30:05" -> the same, validated (24-hour; the HTML form is already how it reads).
+@(private = "file")
+format_time :: proc(s: string) -> (string, bool) {
+	hm := strings.split_alloc(context.temp_allocator, s, ":")
+	if len(hm) < 2 || len(hm) > 3 { return "", false }
+	h, ok1 := num(hm[0])
+	m, ok2 := num(hm[1])
+	if !ok1 || !ok2 || h > 23 || m > 59 { return "", false }
+	b := strings.allocator_builder_make(context.temp_allocator)
+	write2 :: proc(b: ^strings.Allocator_Builder, n: int) { if n < 10 { strings.allocator_builder_append_byte(b, '0') }; strings.allocator_builder_append_int(b, i64(n)) }
+	write2(&b, h); strings.allocator_builder_append_byte(&b, ':'); write2(&b, m)
+	if len(hm) == 3 {
+		sec := hm[2]
+		if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
+		sv, ok3 := num(sec)
+		if !ok3 || sv > 59 { return "", false }
+		strings.allocator_builder_append_byte(&b, ':'); write2(&b, sv)
+	}
+	return strings.allocator_builder_to_string(&b), true
+}
+
+// ======== desktop_icons_other.fm ========
+// The icons of the theme on freedesktop.org desktops (desktop_icons_windows.fm: none, Windows uses the executable's
+// own): every size the logo is drawn at (assets/icons/<size>.png, wrentool logo), so that a desktop that asks for one at
+// a scale (28 px at 125 %: 35) takes the nearest drawn one, not a smaller one stretched.
+
+
+#if IS_DEV_BUILD {
+	@(private = "file") desktop_icon_list := [13]desktop.Icon{
+		{16, #load("../../assets/dev/icons/16.png")},
+		{22, #load("../../assets/dev/icons/22.png")},
+		{24, #load("../../assets/dev/icons/24.png")},
+		{32, #load("../../assets/dev/icons/32.png")},
+		{36, #load("../../assets/dev/icons/36.png")},
+		{48, #load("../../assets/dev/icons/48.png")},
+		{64, #load("../../assets/dev/icons/64.png")},
+		{72, #load("../../assets/dev/icons/72.png")},
+		{96, #load("../../assets/dev/icons/96.png")},
+		{128, #load("../../assets/dev/icons/128.png")},
+		{192, #load("../../assets/dev/icons/192.png")},
+		{256, #load("../../assets/dev/icons/256.png")},
+		{512, #load("../../assets/dev/icons/512.png")},
+	}
+} else {
+	@(private = "file") desktop_icon_list := [13]desktop.Icon{
+		{16, #load("../../assets/icons/16.png")},
+		{22, #load("../../assets/icons/22.png")},
+		{24, #load("../../assets/icons/24.png")},
+		{32, #load("../../assets/icons/32.png")},
+		{36, #load("../../assets/icons/36.png")},
+		{48, #load("../../assets/icons/48.png")},
+		{64, #load("../../assets/icons/64.png")},
+		{72, #load("../../assets/icons/72.png")},
+		{96, #load("../../assets/icons/96.png")},
+		{128, #load("../../assets/icons/128.png")},
+		{192, #load("../../assets/icons/192.png")},
+		{256, #load("../../assets/icons/256.png")},
+		{512, #load("../../assets/icons/512.png")},
+	}
+}
+
+// Made once, kept for the process: the Setup dialog's thread reads them after the frame that asked.
+desktop_icons :: proc() -> []desktop.Icon {
+	return desktop_icon_list[:]
+}
+
+// ======== devtools_net_media_other.fm ========
+// The developer-tools media preview plays MP4 and WebM with the browser's own player on every system. Other formats rely
+// on the system's media control interface, which is Windows' MCI (devtools_net_media_windows.odin). There is no portable
+// MCI, so off Windows this stub always fails: opening such a media returns false, the preview shows "the system cannot
+// play this format" instead of playing it, and the `.System` mode never activates. A fuller Linux preview (GStreamer or
+// the media package growing these demuxers) is a later chantier.
+
+@(private)
+mci :: proc(cmd: string) -> (result: string, ok: bool) { return "", false }
+
+// ======== download_move_other.fm ========
+// Moving a finished download's temporary file to its destination (download.odin's download_finish), on the blocking
+// pool. A rename is atomic and durable (base.file_replace) when the two paths are on the same filesystem; the Save
+// dialog can send the file to another volume, where rename fails (EXDEV on POSIX), so this falls back to a copy of the
+// whole file followed by removing the temporary one — the counterpart of Windows' MOVEFILE_COPY_ALLOWED.
+
+
+download_move :: proc(from, to: string) -> (ok: bool, why: string) {
+	if base.file_replace(from, to, true) { return true, "" }
+	// a different filesystem (or a destination directory a rename cannot reach): copy the bytes, then drop the source.
+	data, rok := base.file_read_all(from)
+	if !rok { return false, "cannot read the downloaded file" }
+	defer memory.allocator_free_slice(context.allocator, data)
+	if !base.file_write_atomic(to, data, {flush = true}) { return false, fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(to)) }
+	os.remove(from)
+	return true, ""
+}
+
+// ======== forms_shell_other.fm ========
+// The system services the form shell asks for, off Windows (forms_shell_windows.odin has the Windows ones):
+//   * the MIME type comes only from the browser's own table (the caller falls back to it when this returns "");
+//   * <input type=color> opens the toolkit's in-window colour picker popover (ui.color_picker, forms_shell.odin);
+//   * the caret blink and double-click intervals use the usual desktop defaults (530 ms, 500 ms), which a user can
+//     still override through the forms.caret_blink_ms / forms.double_click_ms preferences.
+
+
+system_mime_of_path :: proc(path: string) -> string { return "" }
+
+shell_open_color_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle) { forms_color_popover_open(app, p, input) }
+
+system_pick_color :: proc(owner: ^platform.Window, initial: u32) -> (result: u32, ok: bool) { return 0, false }
+
+system_caret_blink_ms :: proc() -> int { return 530 }
+
+system_double_click_ms :: proc() -> f64 { return 500 }
+
+// ======== local_paths_other.fm ========
+// POSIX systems: a local path is absolute (`/home/user/page.html`), `~` (the user's $HOME), or `~/...`. There is no
+// drive letter and `/` is the only separator. The toolkit's drag-and-drop carries file drops on Linux (Wayland
+// wl_data_device, X11 XDND) through dnd_shell.odin, so there is no extra window hook here: the drop_files_platform_*
+// procedures are no-ops (the Windows WM_DROPFILES path is only for the elevated browser, which UIPI shuts out there).
+
+
+// The file: URL of a local path, or ok = false when `input` is not one (a URL, words, a relative path).
+local_path_url :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
+	s := strings.trim_space(input)
+	if len(s) >= 2 && s[0] == '"' && s[len(s) - 1] == '"' { s = strings.trim_space(s[1:len(s) - 1]) }
+	switch {
+	case strings.has_prefix(s, "/"):                                          // /abs/path
+	case s == "~" || strings.has_prefix(s, "~/"):
+		home := user_home()
+		if home == "" { return "", false }
+		s = (strings.concatenate(context.temp_allocator, []string{home, "/", s[min(2, len(s)):]}) or_else "")
+	case:
+		return "", false
+	}
+	if strings.contains_rune(s, 0) { return "", false }   // a NUL cannot be in a POSIX path
+	directory := strings.has_suffix(s, "/")
+	return fetch.file_url_from_path(s, directory, allocator), true
+}
+
+// The address given on the command line: a relative path that names an existing file or folder (`wren demos`,
+// `wren page.html`) is taken from the current folder, as other browsers do; anything else is an address. A leading
+// scheme (`https:`, `about:`) is left alone; a bare path is resolved against the working directory.
+command_line_address :: proc(arg: string) -> string {
+	s := strings.trim_space(arg)
+	if s == "" { return s }
+	// a scheme like `https:` or `about:` is an address; a Windows-style drive is not meaningful here, so `:` alone does
+	// not disqualify a POSIX path (a file may contain a colon), but a real scheme prefix before any slash does.
+	if i := strings.index_byte(s, ':'); i > 0 {
+		slash := strings.index_byte(s, '/')
+		if slash < 0 || slash > i { return s }   // scheme: ... (no '/' before the ':')
+	}
+	if !os.path_exists(s) { return s }
+	full := s
+	if !strings.has_prefix(s, "/") {
+		cwd, _ := os.get_working_directory(context.temp_allocator)
+		if cwd != "" { full = (strings.concatenate(context.temp_allocator, []string{strings.trim_right(cwd, "/"), "/", s}) or_else "") }
+	}
+	return fetch.file_url_from_path(full, false, context.temp_allocator)
+}
+
+// $HOME, without a final separator ("" when unknown).
+@(private = "file")
+user_home :: proc() -> string {
+	h := os.get_env(context.temp_allocator, "HOME")
+	if h == "" { return "" }
+	return strings.trim_right(h, "/")
+}
+
+drop_files_platform_init :: proc(app: ^App) {}
+drop_files_platform_destroy :: proc(app: ^App) {}
+drop_files_platform_apply :: proc(app: ^App) {}
+
+// ======== memcheck_report_other.fm ========
+// The heap and virtual-memory diagnostics of the memory-check driver (memcheck.odin's `vmmap` step) walk the Windows
+// process heaps (HeapWalk) and committed regions (VirtualQuery), which have no portable equivalent. Off Windows they
+// write a note saying so, so the endurance run's output is honest about what it could and could not read. The resident
+// and private totals the driver's `stats` step reports do come from the system everywhere (base.process_counters).
+
+
+memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
+	_ = top
+	_ = os.write_entire_file(file, transmute([]u8)("heap report: not available on this platform (Windows HeapWalk only)\n"))
+}
+
+memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
+	_ = top
+	_ = os.write_entire_file(file, transmute([]u8)("vm map report: not available on this platform (Windows VirtualQuery only)\n"))
+}
+
+// ======== memory_trim_other.fm ========
+// Giving memory back off Windows (memory_trim_windows.odin has the Windows heap trim). The renderer's layer
+// targets are already released by the neutral memory_trim; beyond that there is nothing portable to reclaim on demand:
+// the Vulkan driver manages its own pools, and glibc's malloc returns free
+// arenas to the system on its own (malloc_trim is glibc-specific and best left to the allocator). So this is a no-op.
+
+memory_trim_native :: proc(app: ^App) {}
+
+// ======== pacing_timer_other.fm ========
+// The timing of timed frames off Windows (pacing_timer_windows.odin uses a high-resolution waitable timer). There is no
+// portable waitable timer that also takes window input, and the Linux present path is the FIFO vblank, which paces
+// presents at the refresh rate on its own. So the pacer's between-frame wait is a plain high-resolution sleep of the UI
+// thread: input that arrives during it is taken on the next pump. The frame-latency wait on the swap chain
+// (render.wait_frame_slot in pacing.odin) is unchanged and does the real present pacing.
+
+
+pacer_timer_create :: proc() -> rawptr { return rawptr(uintptr(1)) }   // a non-nil token: the pacer only checks "!= nil"
+
+pacer_timer_destroy :: proc(timer: rawptr) {}
+
+pacer_timer_arm :: proc(timer: rawptr, wait_ns: i64) -> bool { return true }
+
+pacer_timer_wait :: proc(w: ^platform.Window, timer: rawptr, wait_ns: i64) {
+	if wait_ns > 0 { threads.sleep_milliseconds(i64(time.Duration(wait_ns)) / 1_000_000) }
+}
+
+// (a sleep is not woken: the loop's tasks wait for its end)
+pacer_timer_fire :: proc(timer: rawptr) {}
+
+// ======== prof_other.fm ========
+// The other systems' half of the frame measurement (prof.odin): the clock is core:time's tick, in nanoseconds. The
+// profiler records the phases and the GPU; it has no sampler and no start-up times here.
+
+
+qpc :: proc "contextless" () -> i64 { return os.tick_now().nanoseconds }
+
+qpc_frequency :: proc "contextless" () -> f64 { return 1e9 }
+
+#if PROFILE {
+
+process_cpu :: proc() -> (user, kernel: u64) { return 0, 0 }
+prof_sampling_start :: proc(app: ^App) {}
+report_samples :: proc(sb: ^strings.Allocator_Builder) {}
+report_threads :: proc(sb: ^strings.Allocator_Builder) {}
+report_startup :: proc(sb: ^strings.Allocator_Builder) {}
+
+}
+
+// ======== remote_window_other.fm ========
+// The remote control's native-window operations off Windows (remote_window_windows.odin has the Windows ones). Wayland
+// does not let a client set its position or read a stable handle, and X11 could but the toolkit does not surface these
+// yet, so these are best effort through the neutral platform API: a DPI change on a real window is not simulated (a test
+// drives DPI through an offscreen window instead), bounds use move_window / set_size (position is a no-op on Wayland),
+// restore un-maximizes, the handle is 0 (no UI Automation on Linux), and the capture show / raise / minimize map to the
+// neutral window ops. Positioning and z-order of real windows under a window manager are a later chantier.
+
+
+window_native_simulate_dpi :: proc(w: ^platform.Window, dpi: int) {}   // only an offscreen window simulates DPI off Windows
+
+window_native_set_bounds :: proc(w: ^platform.Window, left, top, cw, ch: int, size, move: bool) {
+	if move { platform.move_window(w, left, top) }   // a no-op on Wayland (the compositor places windows)
+	if size { platform.set_size(w, {cw, ch}) }
+}
+
+window_native_restore :: proc(w: ^platform.Window) {
+	if platform.is_maximized(w) { platform.toggle_maximize(w) }
+}
+
+window_native_handle :: proc(w: ^platform.Window) -> u64 { return 0 }
+
+window_native_raise_top :: proc(w: ^platform.Window) { platform.raise_window(w) }
+
+// Up with the keyboard when another program hands Wren an address: the system's request (Wayland: xdg-activation, with
+// the token the launcher gave the second start, else the last input's serial).
+window_native_raise_handed :: proc(w: ^platform.Window, token: string) { platform.raise_window_token(w, token) }
+
+window_native_show_no_activate :: proc(w: ^platform.Window) { platform.show_window(w) }
+
+window_native_minimize_no_activate :: proc(w: ^platform.Window) { platform.minimize(w) }
+
+// The state a headless window says it is in (window_apply, remote_methods.odin): the toolkit's window here keeps it in show.
+window_emulated_state :: proc(w: ^platform.Window, state: string) {
+	switch state {
+	case "normal":     w.show = .Normal
+	case "minimized":  w.show = .Minimized
+	case "maximized":  w.show = .Maximized
+	case "fullscreen": w.show = .Fullscreen
+	}
+}
+
+// ======== selection_colors_other.fm ========
+// The default text-selection colors off Windows (selection_colors_windows.odin uses the system highlight). The toolkit
+// does not yet report the desktop's highlight colour on Linux, so this uses the common blue selection (close to the
+// default of GTK and of Chromium on Linux): #3584e4 background, white text. A user can set exact colours through the
+// browser.selection.* preferences, which win over these.
+
+
+system_selection_bg :: proc() -> draw.Color { return draw.srgb(0x35 / 255.0, 0x84 / 255.0, 0xe4 / 255.0, 1) }
+system_selection_fg :: proc() -> draw.Color { return draw.srgb(1, 1, 1, 1) }
+
+// ======== shell_frames_other.fm ========
+// Off Windows the chrome-frame pacing helpers that read the Win32 message queue have no counterpart: the toolkit's event
+// loop drives frames (poll_events / on_frame), not WM_PAINT modal loops, so there is no separate modal pump to peek at.
+// shell_input_pending / shell_user_input_pending therefore answer false (the loop already decides when to build a frame
+// from the events it polled).
+
+shell_input_pending :: proc() -> bool { return false }
+
+shell_user_input_pending :: proc() -> bool { return false }
+
+// ======== shell_native_other.fm ========
+// shell_native_windows.odin off Windows: the toolkit's window has no subclass to undo, a closed window leaves the screen
+// when it is destroyed, its size arrives with its first configure event, and the compositor places it.
+
+
+Native_Hooks :: struct {}
+
+native_hide_all :: proc(app: ^App) {}
+native_size_now :: proc(w: ^platform.Window) {}
+native_raise :: proc(w: ^platform.Window, placed: bool) {}
+
+// ======== start_error_other.fm ========
+start_error_has_stderr :: proc() -> bool { return true }
+
+start_error_box :: proc(title, why: string) {}
+
+// ======== tab_drag_other.fm ========
+// The window-manager queries of tab tear-off off Windows (tab_drag_windows.odin has the Windows ones), for the Carry path:
+// X11 and offscreen windows (Wayland, where a client knows no positions, takes the System path: tab_drag.odin). X11
+// could tell the pointer's position and the stacking order but the toolkit does not surface them yet. So:
+//   * pointer_screen returns the event-derived position the caller already has (correct for a single window and for the
+//     injected input tests and the remote control drive a drag with);
+//   * keep_on_screen does not clamp (the compositor places windows);
+//   * windows_by_z returns the browser's own windows in their list order, so a drop still finds a window under the
+//     pointer by its client rectangle — only the "topmost when two overlap" tie-break is missing.
+// Tear-off across windows under a real X11 window manager is the piece for the lead to try (docs/portability.md).
+
+
+pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 { return fallback }
+
+keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) { return x, y }
+
+windows_by_z :: proc(app: ^App) -> []^Browser_Window {
+	out := memory.allocator_make_slice(context.temp_allocator, ^Browser_Window, app.windows.count)
+	copy(out, collections.array_alloc_slice(&app.windows))
+	return out
+}
+
+// ======== updates_other.fm ========
+// Wren's Linux release is a tar.gz (its program beside its libraries) and its Nix package is updated by Nix: no release
+// publishes a program the updater can put in place, so Wren has no updater here (the settings show no Updates line).
+UPDATES_SELF :: false
+
+updates_start :: proc(app: ^App) {}
+
+// ======== warp_preload_other.fm ========
+preload_test_warp_dll :: proc() {}
