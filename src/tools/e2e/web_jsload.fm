@@ -1410,14 +1410,14 @@ jsload_twenty_external_scripts :: proc(t: ^testing.T) {
 	pr := load(t, "20 scripts", strings.allocator_builder_to_string(&sb))
 	check(pr, wait_note(pr, "dcl20"), "20 scripts: DOMContentLoaded")
 	timing := page.scripts_timing(pr.p)
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE 20 external scripts: DOMContentLoaded %.1f ms after the document was parsed (scripts %d)", fmt.value(timing.dcl_ms - timing.started_ms), fmt.value(timing.scripts_run)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE 20 external scripts: DOMContentLoaded %.1f ms after the document was parsed (scripts %d)", fmt.value(timing.dcl_ms - timing.started_ms), fmt.value(timing.scripts_run)))
 	close_page(pr, min_checks = 1)
 
 	// the same, already in the bytecode cache and the scripts of the second load in memory
 	pr = load(t, "20 scripts again", strings.allocator_builder_to_string(&sb))
 	check(pr, wait_note(pr, "dcl20"), "20 scripts, in the cache: DOMContentLoaded")
 	timing = page.scripts_timing(pr.p)
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE 20 external scripts, second load: DOMContentLoaded %.1f ms after parsing", fmt.value(timing.dcl_ms - timing.started_ms)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE 20 external scripts, second load: DOMContentLoaded %.1f ms after parsing", fmt.value(timing.dcl_ms - timing.started_ms)))
 	close_page(pr, min_checks = 1)
 }
 
@@ -1440,7 +1440,7 @@ jsload_large_scripts_compile_off_thread :: proc(t: ^testing.T) {
 	wait_note(pr, "bigs done")
 	ms := time.duration_milliseconds(os.tick_since(start))
 	after := page.compile_stats()
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE 2 x 512 KiB scripts compiled off-thread: %d jobs, %.1f ms of compilation on %d thread(s); page done in %.1f ms", fmt.value(after.jobs - before.jobs), fmt.value(after.total_ms - before.total_ms), fmt.value(after.threads), fmt.value(ms)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE 2 x 512 KiB scripts compiled off-thread: %d jobs, %.1f ms of compilation on %d thread(s); page done in %.1f ms", fmt.value(after.jobs - before.jobs), fmt.value(after.total_ms - before.total_ms), fmt.value(after.threads), fmt.value(ms)))
 	check(pr, after.jobs - before.jobs == 2, "large scripts are compiled on the compile threads")
 	check(pr, noted(pr, "big a 512") && noted(pr, "big b 512"), "and run from the bytecode they made")
 	close_page(pr, min_checks = 2)
@@ -1504,7 +1504,7 @@ jsload_large_modules_compile_off_thread :: proc(t: ^testing.T) {
 	ms := time.duration_milliseconds(os.tick_since(start))
 	wait_note(pr, "big mb 512")
 	after := page.compile_stats()
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE 2 x 512 KiB modules compiled off-thread: %d jobs, %.1f ms of compilation; page done in %.1f ms", fmt.value(after.jobs - before.jobs), fmt.value(after.total_ms - before.total_ms), fmt.value(ms)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE 2 x 512 KiB modules compiled off-thread: %d jobs, %.1f ms of compilation; page done in %.1f ms", fmt.value(after.jobs - before.jobs), fmt.value(after.total_ms - before.total_ms), fmt.value(ms)))
 	check(pr, after.jobs - before.jobs == 2, "large modules are compiled on the compile threads")
 	check(pr, noted(pr, "big ma 512") && noted(pr, "big mb 512"), "and run from the bytecode they made")
 	close_page(pr, min_checks = 2)
@@ -1541,7 +1541,7 @@ jsload_no_compile_thread_compiles_on_the_interface_thread :: proc(t: ^testing.T)
 	start := os.tick_now()
 	pr := load(t, "no compile thread", concat(`<!doctype html><head>`, big("", "c"), big("", "d"), `<script>wrenTest.note("bigs done")</script></head>`))
 	wait_note(pr, "bigs done")
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE the same compiled on the interface thread: page done in %.1f ms", fmt.value(time.duration_milliseconds(os.tick_since(start)))))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE the same compiled on the interface thread: page done in %.1f ms", fmt.value(time.duration_milliseconds(os.tick_since(start)))))
 	check(pr, page.compile_stats().jobs == before.jobs && noted(pr, "big c 512") && noted(pr, "big d 512"), "with no compile thread the scripts are compiled where they run")
 	close_page(pr, min_checks = 1)
 }
@@ -1561,12 +1561,12 @@ jsload_a_chain_of_timers :: proc(t: ^testing.T) {
 	start = os.tick_now()
 	run(pr, fmt.printf_alloc(context.temp_allocator, `for (let i = 0; i < %d; i++) clearTimeout(setTimeout(noop, 0))`, fmt.value(TIMER_PAIRS)))
 	pairs := time.duration_microseconds(os.tick_since(start))
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE setTimeout(f, 0) + clearTimeout: %.2f us per pair", fmt.value((pairs - empty) / TIMER_PAIRS)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE setTimeout(f, 0) + clearTimeout: %.2f us per pair", fmt.value((pairs - empty) / TIMER_PAIRS)))
 	run(pr, fmt.printf_alloc(context.temp_allocator, `let hops = 0; const hop = () => { if (++hops === %d) log("hops done"); else setTimeout(hop, 0); }; setTimeout(hop, 0);`, fmt.value(HOPS)))
 	start = os.tick_now()
 	// spinning (no wait in the OS, whose timer resolution would be measured instead), bounded only for a failing run
 	for !noted(pr, "hops done") && time.duration_seconds(os.tick_since(start)) < PAGE_LIMIT_SECONDS { host.loop_wait(&world.loop, 0) }
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE setTimeout(0) round trip: %.3f ms per hop over %d (HTML clamps to 4 ms past 5 nested levels)", fmt.value(time.duration_milliseconds(os.tick_since(start)) / HOPS), fmt.value(HOPS)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE setTimeout(0) round trip: %.3f ms per hop over %d (HTML clamps to 4 ms past 5 nested levels)", fmt.value(time.duration_milliseconds(os.tick_since(start)) / HOPS), fmt.value(HOPS)))
 	check(pr, noted(pr, "hops done"), "setTimeout(0) chain")
 	close_page(pr, min_checks = 1)
 }
@@ -1593,7 +1593,7 @@ window.n = 0; const go = () => requestAnimationFrame(ts => { log("raf " + (++n))
 		host.loop_wait(&world.loop, 0)
 		if noted(pr, last) { break }
 	}
-	log.info(fmt.printf_alloc(context.allocator, "MEASURE requestAnimationFrame: %.1f us from the frame to the end of the callback (%d frames)", fmt.value(total / f64(max(frames, 1))), fmt.value(frames)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "MEASURE requestAnimationFrame: %.1f us from the frame to the end of the callback (%d frames)", fmt.value(total / f64(max(frames, 1))), fmt.value(frames)))
 	check(pr, noted(pr, last) && frames == RAF_FRAMES, fmt.printf_alloc(context.temp_allocator, "%d animation frames, one callback each (%d)", fmt.value(RAF_FRAMES), fmt.value(frames)))
 	close_page(pr, min_checks = 1)
 }

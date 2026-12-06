@@ -1,0 +1,96 @@
+#module e2e_scenarios
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+
+E2e_Test :: struct {
+	name: string,
+	run:  proc(t: ^testing.T),
+}
+
+// Custom test runner for src/tools/e2e: Formula's built-in --test harness ignores -tests:<names> and runs every
+// @(test) in the package. test_all splits src/tools/e2e by file and by test via -tests:<name1,name2,...>.
+main :: proc() {
+	heap := os.heap_allocator()
+	temp_arena: os.Growing_Arena
+	defer os.growing_arena_destroy(&temp_arena)
+	_ctx := context
+	_ctx.allocator = heap
+	_ctx.temp_allocator = os.growing_arena_allocator(&temp_arena)
+	context = _ctx
+
+	all := collections.array_alloc_make(heap, E2e_Test, 700)
+	defer collections.array_alloc_destroy(&all)
+	e2e_register_portable(&all)
+	e2e_register_platform(&all)
+
+	by_name := collections.map_alloc_make(heap, string, proc(t: ^testing.T), all.count * 2)
+	defer collections.map_alloc_destroy(&by_name)
+	for entry in collections.array_alloc_slice(&all) {
+		collections.map_alloc_set(&by_name, entry.name, entry.run)
+	}
+
+	selected := collections.array_alloc_make(heap, E2e_Test, 0)
+	defer collections.array_alloc_destroy(&selected)
+	filtered := false
+	missing := 0
+
+	args := os.args[1:]
+	for i := 0; i < len(args); i += 1 {
+		arg := args[i]
+		names := ""
+		if strings.has_prefix(arg, "-tests:") {
+			names = arg[len("-tests:"):]
+			filtered = true
+		} else if arg == "-tests" && i + 1 < len(args) {
+			i += 1
+			names = args[i]
+			filtered = true
+		} else {
+			continue
+		}
+		rest := names
+		for len(rest) > 0 {
+			comma := strings.index_byte(rest, ',')
+			name := comma >= 0 ? rest[:comma] : rest
+			rest = comma >= 0 ? rest[comma + 1:] : ""
+			if len(name) == 0 { continue }
+			if fn, ok := collections.map_alloc_get(&by_name, name); ok {
+				collections.array_alloc_append(&selected, E2e_Test{name = name, run = fn})
+			} else {
+				_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "No test found for the name: %s\n", fmt.value(name)))
+				missing += 1
+			}
+		}
+	}
+
+	if missing > 0 {
+		os.exit_process(1)
+	}
+
+	to_run := filtered ? collections.array_alloc_slice(&selected) : collections.array_alloc_slice(&all)
+	passed := 0
+	failed := 0
+	for entry in to_run {
+		memory.allocator_free_all(context.temp_allocator)
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "[RUN] %s\n", fmt.value(entry.name)))
+		t: testing.T
+		entry.run(&t)
+		testing.run_cleanups(&t)
+		if testing.failed(&t) {
+			failed += 1
+			msg := len(t.last_message) > 0 ? t.last_message : "failed"
+			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "FAIL %s: %s (%s:%d)\n", fmt.value(entry.name), fmt.value(msg), fmt.value(t.last_file), fmt.value(t.last_line)))
+		} else {
+			passed += 1
+		}
+		memory.allocator_free_all(context.temp_allocator)
+	}
+
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "PASS %d FAIL %d TOTAL %d\n", fmt.value(passed), fmt.value(failed), fmt.value(passed + failed)))
+	os.exit_process(failed == 0 ? 0 : 1)
+}

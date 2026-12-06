@@ -397,7 +397,7 @@ bench_text_layout :: proc(t: ^testing.T) {
 	}
 	best := times[1]
 	for x in times[1:] { best = min(best, x) }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "text layout p50k: first %.2f ms, best warm %.2f ms\n", fmt.value(times[0]), fmt.value(best)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "text layout p50k: first %.2f ms, best warm %.2f ms\n", fmt.value(times[0]), fmt.value(best)))
 	testing.expect(t, best > 0)
 }
 

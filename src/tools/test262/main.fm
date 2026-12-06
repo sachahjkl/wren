@@ -654,8 +654,26 @@ worker_main :: proc(data: rawptr) {
 
 Key :: struct { name: string, strict: bool }
 
+@(private = "file")
+key_hash :: proc(k: Key) -> u64 {
+	h := u64(14695981039346656037)
+	for i in 0 ..< len(k.name) {
+		h ~= u64(k.name[i])
+		h *= 1099511628211
+	}
+	h ~= u64(k.strict ? 1 : 0)
+	h *= 1099511628211
+	return h
+}
+
+@(private = "file")
+key_equal :: proc(a, b: Key) -> bool {
+	return a.strict == b.strict && a.name == b.name
+}
+
 // The (file, mode) pairs of an error file in run-test262's format.
 read_error_file :: proc(path: string) -> (m: collections.Map(Key, string), ok: bool) {
+	m = collections.map_alloc_make(context.allocator, Key, string, 0, key_hash, key_equal)
 	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
 	if err != .None { return }
 	for line in strings.split_lines_alloc(context.allocator, string(data)) {
@@ -822,7 +840,7 @@ main :: proc() {
 		known, ok := read_error_file(known_path)
 		if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot read %s\n", fmt.value(known_path))); os.exit_process(2) }
 		regressions, fixed := 0, 0
-		failed := collections.map_alloc_make(context.allocator, Key, bool, 0)
+		failed := collections.map_alloc_make(context.allocator, Key, bool, 0, key_hash, key_equal)
 		for f in collections.array_alloc_slice(&all) {
 			collections.map_alloc_set(&failed, Key{f.name, f.strict}, true)
 			if !collections.map_alloc_has(&known, (Key{f.name, f.strict})) {
@@ -849,9 +867,9 @@ main :: proc() {
 
 write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, native_path: string, in_list: collections.Map(string, bool), elapsed: f64, threads: int) {
 	b := strings.allocator_builder_make(context.allocator)
-	wasm_failed := collections.map_alloc_make(context.allocator, Key, ^Failure, 0)
+	wasm_failed := collections.map_alloc_make(context.allocator, Key, ^Failure, 0, key_hash, key_equal)
 	for &f in all { collections.map_alloc_set(&wasm_failed, Key{f.name, f.strict}, &f) }
-	native: collections.Map(Key, string)
+	native := collections.map_alloc_make(context.allocator, Key, string, 0, key_hash, key_equal)
 	have_native := false
 	if native_path != "" {
 		n, ok := read_error_file(native_path)

@@ -85,7 +85,7 @@ site :: proc() -> string {
 	write(SITE + "/sub/a b#1%.txt", "x")
 	write(SITE + "/sub/été.txt", "1234567890")
 	write(SITE + "/sub/secret.txt", "hidden")
-	win.SetFileAttributesW(win.utf8_to_wstring(SITE + "/sub/secret.txt"), win.FILE_ATTRIBUTE_HIDDEN)
+	win.SetFileAttributesW(win.utf8_to_wstring(SITE + "/sub/secret.txt", context.temp_allocator), win.FILE_ATTRIBUTE_HIDDEN)
 	write(SITE + "/sub2/index.htm", "<h1>htm index</h1>")
 	cwd, _ := os.get_working_directory(context.temp_allocator)
 	return fetch.file_url_from_path((strings.concatenate(context.temp_allocator, []string{cwd, "\\build\\filetest_site"}) or_else ""), true, context.temp_allocator)
@@ -150,7 +150,7 @@ file_errors :: proc(t: ^testing.T) {
 	r = nav(t, under(root, "missing.html"))
 	testing.expect(t, r.failed && strings.contains(r.detail, "no such file or folder"), "a missing file")
 	denied := `C:\System Volume Information`
-	if win.GetFileAttributesW(win.utf8_to_wstring(denied)) != win.INVALID_FILE_ATTRIBUTES {
+	if win.GetFileAttributesW(win.utf8_to_wstring(denied, context.temp_allocator)) != win.INVALID_FILE_ATTRIBUTES {
 		r = nav(t, fetch.file_url_from_path(denied, true, context.temp_allocator))
 		testing.expect(t, r.failed && strings.contains(r.detail, "access denied"), "a folder the user may not read")
 	}

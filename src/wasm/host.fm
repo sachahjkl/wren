@@ -157,19 +157,19 @@ register_unlocked :: proc(imports: []Import) -> bool {
 	for &im in imports {
 		key := import_key(im.module, im.name)
 		if im.module == "" || im.name == "" || collections.map_alloc_get_or_zero(&seen, key) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm: %s.%s: empty or duplicate import name\n", fmt.value(im.module), fmt.value(im.name)))
+			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s: empty or duplicate import name\n", fmt.value(im.module), fmt.value(im.name)))
 			ok = false
 			continue
 		}
 		collections.map_alloc_set(&seen, key, true)
 		if prev, found := collections.map_alloc_get(&registry_index, key); found {
 			if prev.fn == im.fn { continue }
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm: %s.%s is registered twice with different functions\n", fmt.value(im.module), fmt.value(im.name)))
+			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s is registered twice with different functions\n", fmt.value(im.module), fmt.value(im.name)))
 			ok = false
 			continue
 		}
 		if (im.wide_params != nil && len(im.wide_params) != len(im.params)) || (im.wide_results != nil && len(im.wide_results) != len(im.results)) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm: %s.%s: its memory64 shape does not match its 32-bit one\n", fmt.value(im.module), fmt.value(im.name)))
+			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s: its memory64 shape does not match its 32-bit one\n", fmt.value(im.module), fmt.value(im.name)))
 			ok = false
 			continue
 		}
@@ -264,7 +264,7 @@ functype_of :: proc(params, results: []Val_Kind) -> wt_functype {
 @(private)
 define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 	if len(im.params) > 64 || len(im.results) > 8 {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm: %s.%s has too many parameters or results\n", fmt.value(im.module), fmt.value(im.name)))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s has too many parameters or results\n", fmt.value(im.module), fmt.value(im.name)))
 		return false
 	}
 	ty := wide ? functype_of(im.wide_params, im.wide_results) : functype_of(im.params, im.results)
@@ -273,7 +273,7 @@ define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 	cb, env = host_trace_wrap(im, cb, env)   // (host_trace.odin: a Tracy zone)
 	err := wasmtime_linker_define_func_unchecked(l, raw_data(im.module), uint(len(im.module)), raw_data(im.name), uint(len(im.name)), ty, cb, env, nil)
 	if err != nil {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wasm: cannot define %s.%s: %s\n", fmt.value(im.module), fmt.value(im.name), fmt.value(wt_error_text(err, context.temp_allocator))))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: cannot define %s.%s: %s\n", fmt.value(im.module), fmt.value(im.name), fmt.value(wt_error_text(err, context.temp_allocator))))
 		wasmtime_error_delete(err)
 		return false
 	}

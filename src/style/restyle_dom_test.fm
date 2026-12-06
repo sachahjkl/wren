@@ -1355,7 +1355,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		collections.array_alloc_clear(&batch)
 		if t.failed { return }
 	}
-	log.info(fmt.printf_alloc(context.allocator, "random mutations: %d partial restyles, %d full", fmt.value(f.partial), fmt.value(f.full)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "random mutations: %d partial restyles, %d full", fmt.value(f.partial), fmt.value(f.full)))
 	testing.expectf(t, f.partial > 150, "%d partial restyles, %d full", fmt.value(f.partial), fmt.value(f.full))
 }
 

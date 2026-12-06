@@ -346,7 +346,7 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 	if d.wait_swap_chain {   // (the timer's wait above takes messages)
 		ok := render.wait_frame_slot(&app.r, wnd.win, app.pacing.cfg.timeout_ms)
 		if ok { pacer.slot_held = true } else { pacer.missed_timeouts += 1 }
-		#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v %v %v %v\n", fmt.value("wait"), fmt.value(ok), fmt.value(idled), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(wnd.frames_requested))) }
+		#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v\n", fmt.value("wait"), fmt.value(ok), fmt.value(idled), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(wnd.frames_requested))) }
 	}
 }
 

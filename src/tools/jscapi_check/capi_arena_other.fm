@@ -1,5 +1,25 @@
 #+build !windows
 #module jscapi_check
 
-// Not on this system yet: `jscapi_check` then says that it cannot reserve memory below 4 GiB.
-low_memory_reserve :: proc(addr: uintptr, size: uint) -> rawptr { return nil }
+#import "base:intrinsics"
+#import "base:target"
+#import "std:sys/linux"
+
+low_memory_reserve :: proc(addr: uintptr, size: uint) -> rawptr {
+	#if target.OS == .Linux {
+		mapped := i64(intrinsics.syscall(
+			linux.SYS_MMAP,
+			addr,
+			uintptr(size),
+			uintptr(u32(linux.PROT_READ | linux.PROT_WRITE)),
+			uintptr(u32(linux.MAP_PRIVATE | linux.MAP_ANONYMOUS)),
+			uintptr(i64(-1)),
+			0,
+		))
+		if mapped < 0 && mapped >= -4095 { return nil }
+		return rawptr(uintptr(mapped))
+	} else {
+		_ = addr; _ = size
+		return nil
+	}
+}

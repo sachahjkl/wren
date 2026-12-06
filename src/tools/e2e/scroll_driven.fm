@@ -405,7 +405,7 @@ measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
 	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, PERF_OUT, fmt.value(task_ms)), transmute([]u8)strings.allocator_builder_to_string(&b))
 	span := len(frames) > 1 ? frames[len(frames) - 1].ms - frames[0].ms : 0
 	tab := browser.current_tab(s.app)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "the demo under %d ms tasks: %d frames in %.0f ms (%.1f a second), %d made under a task, %d with a new width of the bar; worst gap %.1f ms, the bar %.1f px at worst and %.1f px on average from where the scroll puts it; a whole layout %.2f ms, the last one made in a chrome frame %.2f ms\n", fmt.value(task_ms), fmt.value(len(frames)), fmt.value(span), fmt.value(f64(len(frames)) * 1000 / max(span, 1)), fmt.value(chrome), fmt.value(moved), fmt.value(worst_gap), fmt.value(worst_lag), fmt.value(lag_sum / f64(max(len(frames), 1))), fmt.value(tab.full_layout_ms), fmt.value(tab.shown.ms)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "the demo under %d ms tasks: %d frames in %.0f ms (%.1f a second), %d made under a task, %d with a new width of the bar; worst gap %.1f ms, the bar %.1f px at worst and %.1f px on average from where the scroll puts it; a whole layout %.2f ms, the last one made in a chrome frame %.2f ms\n", fmt.value(task_ms), fmt.value(len(frames)), fmt.value(span), fmt.value(f64(len(frames)) * 1000 / max(span, 1)), fmt.value(chrome), fmt.value(moved), fmt.value(worst_gap), fmt.value(worst_lag), fmt.value(lag_sum / f64(max(len(frames), 1))), fmt.value(tab.full_layout_ms), fmt.value(tab.shown.ms)))
 }
 
 // While the task holds the thread, then the page takes the scroll: the pictures of the capture steps.

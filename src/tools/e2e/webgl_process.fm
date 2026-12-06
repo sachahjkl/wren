@@ -113,7 +113,7 @@ own_program :: proc() -> string { return program_of(win.GetCurrentProcess()) }
 machine_has_no_adapter :: proc(t: ^testing.T, page_said: string = "", loc := #caller_location) {
 	verdict, why := webgl.adapter_probe(PROBE_SETTINGS)
 	if verdict == .Absent {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SKIP [webgl_process] %s: %s\n", fmt.value(loc.procedure), fmt.value(why)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SKIP [webgl_process] %s: %s\n", fmt.value(loc.procedure), fmt.value(why)))
 		return
 	}
 	testing.expectf(t, false, "the page got no WebGL context, and the machine does not say it has no adapter: %d: %s; the page was told: %s", fmt.value(int(verdict)), fmt.value(why), fmt.value(page_said), loc = loc)
@@ -293,5 +293,5 @@ a_killed_browser_takes_its_gpu_process_along :: proc(t: ^testing.T) {
 	killed := os.tick_now()
 	// (taken along: the system ends it when the browser's job closes, native/webgl ipc: KILL_ON_JOB_CLOSE)
 	e2e.wait_for(t, gpu, ended, "the GPU process to be ended with its browser")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "webgl_process: the GPU process ended with its browser in %.0f ms; its handle signalled by then: %v\n", fmt.value(time.duration_milliseconds(os.tick_since(killed))), fmt.value(signalled(gpu))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "webgl_process: the GPU process ended with its browser in %.0f ms; its handle signalled by then: %v\n", fmt.value(time.duration_milliseconds(os.tick_since(killed))), fmt.value(signalled(gpu))))
 }

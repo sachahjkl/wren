@@ -108,6 +108,7 @@ body.docs { overflow-x: hidden; }
   gap: 40px;
   padding: 34px 40px 80px;
   align-items: start;
+  min-width: 0;
 }
 .doc-article { min-width: 0; max-width: var(--doc-max); }
 .doc-article h1 { font-size: 40px; margin-bottom: 0.4em; }
@@ -121,17 +122,17 @@ body.docs { overflow-x: hidden; }
 .doc-article blockquote {
   margin: 1em 0;
   padding: 2px 18px;
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--line-2);
   background: var(--surface);
   border-radius: 0 8px 8px 0;
   color: var(--muted);
 }
 .doc-article img { border-radius: 8px; border: 1px solid var(--line); margin: 1em 0; }
 .doc-article table { margin: 1em 0; }
-.doc-article .table-box { margin: 1em 0; }
-/* a phone: each column keeps room for its text and the table scrolls sideways in its frame (a cell's width is the least its
-   column gets; browsers ignore a cell's min-width) */
-@media (max-width: 800px) { .doc-article .table-box th, .doc-article .table-box td { width: min(26ch, 70vw); } }
+.doc-article .table-box { display: block; max-width: 100%; margin: 1em 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.doc-article .table-box table { margin: 0; }
+.doc-article .table-box th { white-space: nowrap; }
+.doc-article .table-box th, .doc-article .table-box td { overflow-wrap: normal; word-break: normal; }
 
 /* heading anchors appear on hover */
 .doc-article h1 .anchor, .doc-article h2 .anchor, .doc-article h3 .anchor,
@@ -152,6 +153,7 @@ body.docs { overflow-x: hidden; }
 .doc-article .code { margin: 1.2em 0; }
 .doc-article pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: 13.5px; tab-size: 4; }
 .doc-article :not(pre) > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc-article .table-box :not(pre) > code, .doc-article .table-box code { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 
 /* breadcrumb */
 .doc-crumbs { margin-bottom: 18px; }
@@ -221,6 +223,15 @@ body.docs { overflow-x: hidden; }
   .doc-nav-toggle:focus-visible ~ .doc-nav-open { outline: 2px solid var(--accent); outline-offset: 3px; }
   .doc-main { padding: 20px; }
   .doc-article h1 { font-size: 32px; }
+}
+
+/* on narrow screens, keep table columns readable and scroll sideways inside .table-box */
+@media (max-width: 800px) {
+  .doc-article .table-box table { width: max-content; min-width: 100%; }
+  .doc-article .table-box td { min-width: 14ch; max-width: 34ch; white-space: normal; }
+  .doc-article .table-box td:empty,
+  .doc-article .table-box td.num,
+  .doc-article .table-box th.num { min-width: 0; max-width: none; white-space: nowrap; }
 }
 
 /* a clean print: no chrome, no sidebar, black on white */

@@ -1,0 +1,8 @@
+#+build !windows
+#module e2e_scenarios
+
+#import "std:collections"
+
+e2e_register_platform :: proc(out: ^collections.Array(E2e_Test)) {
+	_ = out
+}

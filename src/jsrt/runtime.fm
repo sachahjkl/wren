@@ -229,7 +229,7 @@ Runtime :: struct {
 	host_cache:         ^Host_Cache,
 	allocator:      Allocator,
 	// The context of engine_new's caller, with the runtime's allocator: what a contextless entry point (shape_realize, a
-	// callback of the embedder's) runs under, through runtime_context. runtime.default_context() there gave the
+	// callback of the embedder's) runs under, through runtime_context. A default context there gave the
 	// process heap, which escaped the embedder's allocator and its tracker.
 	caller_context: Context,
 	config:         Host_Config,

@@ -132,7 +132,7 @@ video_fast_path_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: dra
 video_fast_verify :: proc(app: ^App, r: ^Video_Fast_Record, dst: draw.Rect) {
 	// one line per recomposition, rate-limited to the start of a freeze so the console is not flooded
 	if app.chrome_frames.frames % 60 != 0 { return }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[video.fast_path verify] recomposed video node %d over the page's last frame at %.0f,%.0f %.0fx%.0f (fast path active; compare with browser.video.fast_path=off)\n", fmt.value(u64(r.node)), fmt.value(dst.min.x), fmt.value(dst.min.y), fmt.value(dst.max.x - dst.min.x), fmt.value(dst.max.y - dst.min.y)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "[video.fast_path verify] recomposed video node %d over the page's last frame at %.0f,%.0f %.0fx%.0f (fast path active; compare with browser.video.fast_path=off)\n", fmt.value(u64(r.node)), fmt.value(dst.min.x), fmt.value(dst.min.y), fmt.value(dst.max.x - dst.min.x), fmt.value(dst.max.y - dst.min.y)))
 }
 
 // The live texture of a video right now (its newest picture converted), without running the page: the same path the

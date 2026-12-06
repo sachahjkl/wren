@@ -14,12 +14,12 @@ export function fixture(name: string): string {
 	return readFileSync(join(here, "fixtures", name), "utf8");
 }
 
-// The development pair of src/license/license.odin, read from the Odin source so the two cannot drift apart.
-const devKeys = readFileSync(join(repoRoot, "src", "license", "license.odin"), "utf8");
+// The development pair of src/license/license.fm, read from the source so the two cannot drift apart.
+const devKeys = readFileSync(join(repoRoot, "src", "license", "license.fm"), "utf8");
 
 function odinSeed(name: string): Uint8Array {
 	const line = devKeys.match(new RegExp(`^${name}\\s*::\\s*"([^"]+)"`, "m"));
-	if (!line) throw new Error(`${name} not found in license.odin`);
+	if (!line) throw new Error(`${name} not found in license.fm`);
 	const bytes = Uint8Array.from(Buffer.from(line[1], "base64url"));
 	if (bytes.length !== 32) throw new Error(`${name} is not 32 bytes`);
 	return bytes;

@@ -73,7 +73,7 @@ js_profile_begin :: proc(p: ^Page, inst: ^wasm.Instance) {
 		jp := (^Js_Profile)(data)
 		if jp.js_path != "" { js_profile_dump(jp.inst, jp.js_path) }
 		if jp.path != "" {
-			if err := wasm.profile_finish(jp.inst, jp.path); err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "WREN_WASM_PROFILE: %s: %s\n", fmt.value(jp.path), fmt.value(err))) }
+			if err := wasm.profile_finish(jp.inst, jp.path); err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_WASM_PROFILE: %s: %s\n", fmt.value(jp.path), fmt.value(err))) }
 		}
 		memory.allocator_free_string(context.allocator, jp.path)
 		memory.allocator_free_string(context.allocator, jp.js_path)
@@ -140,7 +140,7 @@ js_image_from_env :: proc() {
 	path := os.get_env(context.temp_allocator, "WREN_JS_IMAGE")
 	if path == "" { return }
 	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(base.process_allocator(), path)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "WREN_JS_IMAGE: cannot read %s\n", fmt.value(path))); return }
+	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_IMAGE: cannot read %s\n", fmt.value(path))); return }
 	js_image_override = data
 }
 
@@ -155,7 +155,7 @@ js_code_from_env :: proc() {
 			path := os.get_env(context.temp_allocator, "WREN_JS_CODE")
 			if path == "" { return }
 			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(base.process_allocator(), path)
-			if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "WREN_JS_CODE: cannot read %s\n", fmt.value(path))); return }
+			if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_CODE: cannot read %s\n", fmt.value(path))); return }
 			wasm.shipped_set(data)
 		})
 	}
@@ -175,6 +175,6 @@ js_prelude :: proc(p: ^Page) {
 	path := os.get_env(context.temp_allocator, "WREN_JS_PRELUDE")
 	if path == "" || p.worker != nil { return }
 	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "WREN_JS_PRELUDE: cannot read %s\n", fmt.value(path))); return }
+	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_PRELUDE: cannot read %s\n", fmt.value(path))); return }
 	js_run(p, data, "wren:prelude")
 }

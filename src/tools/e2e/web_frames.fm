@@ -1399,14 +1399,14 @@ log("inserted in " + (performance.now() - t).toFixed(2) + " ms");
 	ok := wait_note(pr, "all frames ran")
 	ms := time.duration_milliseconds(os.tick_since(t0))
 	after := int(base.process_memory().private)
-	for l in collections.array_alloc_slice(&pr.section.notes) { if strings.has_prefix(l, "inserted in") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "measure: %d srcdoc frames %s (synchronous part: navigables, realms)\n", fmt.value(MEASURED_FRAMES), fmt.value(l))) } }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "measure: %d srcdoc frames with a script each, until all ran: %.1f ms (%.2f ms per frame)%s\n", fmt.value(MEASURED_FRAMES), fmt.value(ms), fmt.value(ms / MEASURED_FRAMES), fmt.value(ok ? "" : " (not all ran)")))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "measure: private bytes +%.1f MiB for %d frames (%.2f MiB per frame, document and JavaScript realm)\n", fmt.value(f64(after - before) / (1 << 20)), fmt.value(MEASURED_FRAMES), fmt.value(f64(after - before) / (1 << 20) / MEASURED_FRAMES)))
+	for l in collections.array_alloc_slice(&pr.section.notes) { if strings.has_prefix(l, "inserted in") { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "measure: %d srcdoc frames %s (synchronous part: navigables, realms)\n", fmt.value(MEASURED_FRAMES), fmt.value(l))) } }
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "measure: %d srcdoc frames with a script each, until all ran: %.1f ms (%.2f ms per frame)%s\n", fmt.value(MEASURED_FRAMES), fmt.value(ms), fmt.value(ms / MEASURED_FRAMES), fmt.value(ok ? "" : " (not all ran)")))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "measure: private bytes +%.1f MiB for %d frames (%.2f MiB per frame, document and JavaScript realm)\n", fmt.value(f64(after - before) / (1 << 20)), fmt.value(MEASURED_FRAMES), fmt.value(f64(after - before) / (1 << 20) / MEASURED_FRAMES)))
 	close_page(pr)
 	drain()
 	t1 := os.tick_now()
 	pr = load(t, fill(`<body><iframe src="%s"></iframe><script>addEventListener("message", e => log("cross " + e.data))</script></body>`, doc(OTHER, `<script>parent.postMessage("up", "*")</script>`)))
 	wait_note(pr, "cross up")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "measure: one cross-origin frame over the test server, page start to its first message: %.1f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t1)))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "measure: one cross-origin frame over the test server, page start to its first message: %.1f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t1)))))
 	close_page(pr)
 }

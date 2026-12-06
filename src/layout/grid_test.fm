@@ -408,7 +408,7 @@ grid_hostile :: proc(t: ^testing.T) {
 		// 10000 rows of 2px; the last item ends the last row (of a page less its classic scroll bar)
 		w := FIXTURE_VP_W - f.l.doc_bars.x
 		expect_box(t, f, "last", w * 9 / 10, 19998, w, 20000)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "grid: 100000 items laid out in %.1f ms (parse and style included), layout %v\n", fmt.value(ms), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(f.l.stats))))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "grid: 100000 items laid out in %.1f ms (parse and style included), layout %v\n", fmt.value(ms), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(f.l.stats))))))
 	}
 	; {
 		set := settings_default()
@@ -470,6 +470,6 @@ grid_vs_flex_timing :: proc(t: ^testing.T) {
 	flex := fixture_load(make_page("display:flex;flex-wrap:wrap;gap:4px"))
 	fl := flex.l.stats[1]
 	g_unload(flex)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "10000 items: grid layout %.2f ms, flex layout %.2f ms\n", fmt.value(gl), fmt.value(fl)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "10000 items: grid layout %.2f ms, flex layout %.2f ms\n", fmt.value(gl), fmt.value(fl)))
 	testing.expectf(t, gl < max(fl * 5, 20), "grid layout %.2f ms vs flex %.2f ms", fmt.value(gl), fmt.value(fl))
 }

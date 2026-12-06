@@ -173,7 +173,7 @@ actions_join :: proc(parts: ..[]Action) -> []Action {
 }
 
 // Compile + link (+ run) actions for a Formula test package, matching steps_linux.fm.
-formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_native: bool = true, link_lexbor: bool = true, stack: bool = true, env: []string = nil, collections_override: [][2]string = nil, target_os: string = "windows") -> []Action {
+formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_native: bool = true, link_lexbor: bool = true, stack: bool = true, env: []string = nil, collections_override: [][2]string = nil, target_os: string = "windows", run_dir: string = "") -> []Action {
 	all_defs := collections.array_alloc_make(context.allocator, string, len(defines) + 2)
 	collections.array_alloc_append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
 	collections.array_alloc_append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
@@ -192,7 +192,12 @@ formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_nat
 	actions := collections.array_alloc_make(context.allocator, Action, 3)
 	collections.array_alloc_append(&actions, Command{argv = plan.compile_cmd, pkg = pkg})
 	if len(plan.link_cmd) > 0 { collections.array_alloc_append(&actions, Command{argv = plan.link_cmd}) }
-	collections.array_alloc_append(&actions, Command{argv = strs(out), env = slice.clone_or_nil(context.allocator, env), rule = .Says_Successful})
+	run_exe := out
+	if run_dir != "" {
+		cwd, _ := os.get_working_directory(context.temp_allocator)
+		if cwd != "" { run_exe = fmt.printf_alloc(context.allocator, "%s/%s", fmt.value(cwd), fmt.value(out)) }
+	}
+	collections.array_alloc_append(&actions, Command{argv = strs(run_exe), env = slice.clone_or_nil(context.allocator, env), dir = run_dir, rule = .Says_Successful})
 	return collections.array_alloc_slice(&actions)
 }
 
@@ -314,7 +319,8 @@ unit :: proc(t: ^collections.Array(Step), name, pkg, out: string, defines: []str
 // A group of the toolkit's test suites, or a single one: each suite must say that it passed.
 toolkit_suite_actions :: proc(suite, out: string, defines: []string = nil) -> []Action {
 	pkg := fmt.printf_alloc(context.allocator, "ext/gui_toolkit/tests/%s", fmt.value(suite))
-	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections("ext/gui_toolkit", context.allocator), target_os = "windows")
+	run_dir := suite == "shaders" ? "ext/gui_toolkit" : ""
+	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections("ext/gui_toolkit", context.allocator), target_os = "windows", run_dir = run_dir)
 }
 
 build_table :: proc(cfg: ^Config) -> []Step {
@@ -530,7 +536,7 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 	collections.array_alloc_append(&t, Step{name = "graphics toolkit interaction states tests (hover, press and selection at once, transitions on demand, palette cross-fade, state fills in both blend spaces; no window)", actions = toolkit_suite_actions("states", exe("build/toolkit_states_test"), toolkit_one)})
 
 	// The test program (src/tools/e2e, docs/testing.md): one program on Formula's test runner that links the browser, built once, every allocation tracked (what that costs a step does not show: 2 % of 500 s of CPU); a step runs the tests of one file of it, in a process of its own.
-	collections.array_alloc_append(&t, Step{name = "build the test program (src\\tools\\e2e: the browser in the tests' process, no window, the real renderer offscreen, every allocation tracked, freed memory poisoned: a test that leaves anything allocated fails, a read of what was freed ends it)", actions = formula_build_actions("src/tools/e2e", exe("build/e2e_test"), defines = E2E_BUILD_DEFINES, release = true, test = true, link_native = true, link_lexbor = true, stack = true, target_os = "windows"), needs = COMMON_NEEDS, makes = {.E2E}, limit = build_limit(cfg)})
+	collections.array_alloc_append(&t, Step{name = "build the test program (src\\tools\\e2e: the browser in the tests' process, no window, the real renderer offscreen, every allocation tracked, freed memory poisoned: a test that leaves anything allocated fails, a read of what was freed ends it)", actions = formula_build_actions("src/tools/e2e", exe("build/e2e_test"), defines = E2E_BUILD_DEFINES, release = true, test = false, link_native = true, link_lexbor = true, stack = true, target_os = "windows"), needs = COMMON_NEEDS, makes = {.E2E}, limit = build_limit(cfg)})
 	// (not after the browser's build: what both read, build/native and the generated web API, has one writer, the step that makes .Native,
 	// and the browser's build finds them up to date. So after a change of the browser the two compile side by side.)
 	collections.array_alloc_append(&t, Step{name = "the Wasm guests of the pages of the web tests",

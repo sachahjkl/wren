@@ -22,6 +22,7 @@ recurse :: proc(n: int) -> int {
 // An index out of range in a procedure of a known name, kept out of line: what the crash of 26/10 was (an Odin bounds check,
 // 0xC000008C). symbols_test.odin (wrentool) builds this tool as a release is built (no PDB, a map) and names the frame from the map.
 index_out_of_range :: #force_no_inline proc(s: []int, i: int) -> int {
+	if i < 0 || i >= len(s) { intrinsics.trap() }
 	return s[i]
 }
 

@@ -25,9 +25,9 @@ perf_enabled :: proc() -> bool {
 perf_skip :: proc(what: string) -> bool {
 	if perf_enabled() { return false }
 	if os.get_env(context.temp_allocator, "CI") != "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "perf: skipped on the CI (the CI variable is set): %s\n", fmt.value(what)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "perf: skipped on the CI (the CI variable is set): %s\n", fmt.value(what)))
 	} else {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "perf: skipped, run with -Perf (src\\tools\\test_all -Perf, or WREN_PERF=1): %s\n", fmt.value(what)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "perf: skipped, run with -Perf (src\\tools\\test_all -Perf, or WREN_PERF=1): %s\n", fmt.value(what)))
 	}
 	return true
 }

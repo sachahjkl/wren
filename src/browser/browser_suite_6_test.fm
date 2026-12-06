@@ -2261,7 +2261,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 	if base.perf_skip("urlbar_speed: the time of a query per letter and of the build") { return }
 	slice.sort(collections.array_alloc_slice(&samples))
 	p90 := samples.data[samples.count * 9 / 10]
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "urlbar_speed: %d entries, build %.2f ms, per letter mean %.3f ms 90th percentile %.3f ms worst %.3f ms, three words at once %.3f ms, sync after a trim %.3f ms\n", fmt.value(x.entries.count), fmt.value(build_ms), fmt.value(total / f64(n)), fmt.value(p90), fmt.value(worst), fmt.value(words_ms), fmt.value(sync_ms)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "urlbar_speed: %d entries, build %.2f ms, per letter mean %.3f ms 90th percentile %.3f ms worst %.3f ms, three words at once %.3f ms, sync after a trim %.3f ms\n", fmt.value(x.entries.count), fmt.value(build_ms), fmt.value(total / f64(n)), fmt.value(p90), fmt.value(worst), fmt.value(words_ms), fmt.value(sync_ms)))
 	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower): the build only
 	// checks memory there
 	#if false {

@@ -74,7 +74,7 @@ inc_update :: proc(f: ^Inc) -> bool {
 	}
 	for n in collections.array_alloc_slice(&u.nodes) {
 		if n.id != u.root && !collections.map_alloc_has(&f.held, n.id) && !collections.map_alloc_has(&reached, n.id) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "orphan node %x\n", fmt.value(n.id)))
+			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "orphan node %x\n", fmt.value(n.id)))
 			assert(false, "a new node no parent reaches")
 		}
 	}

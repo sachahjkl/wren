@@ -239,6 +239,132 @@ run_jobs :: proc(rt: ^capi.Runtime) {
 	for capi.JS_ExecutePendingJob(rt, &pc) > 0 {}
 }
 
+@(private = "file")
+Low_Block :: struct {
+	size:      int,
+	prev_phys: ^Low_Block,
+	prev_free: ^Low_Block,
+	next_free: ^Low_Block,
+	used:      bool,
+}
+
+@(private = "file")
+Low_Heap :: struct {
+	base, end: uintptr,
+	free_head: ^Low_Block,
+}
+
+@(private = "file")
+low_heap_init :: proc(h: ^Low_Heap, buf: []u8) {
+	usable := len(buf) & ~15
+	h.base = uintptr(raw_data(buf))
+	h.end = h.base + uintptr(usable)
+	b := (^Low_Block)(h.base)
+	b^ = Low_Block{size = usable}
+	h.free_head = b
+}
+
+@(private = "file")
+low_free_push :: proc(h: ^Low_Heap, b: ^Low_Block) {
+	b.prev_free = nil
+	b.next_free = h.free_head
+	if h.free_head != nil { h.free_head.prev_free = b }
+	h.free_head = b
+}
+
+@(private = "file")
+low_free_remove :: proc(h: ^Low_Heap, b: ^Low_Block) {
+	if b.prev_free != nil { b.prev_free.next_free = b.next_free } else { h.free_head = b.next_free }
+	if b.next_free != nil { b.next_free.prev_free = b.prev_free }
+	b.prev_free, b.next_free = nil, nil
+}
+
+@(private = "file")
+low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8, bool) {
+	if size == 0 { return nil, true }
+	align := alignment < 8 ? 8 : alignment
+	for b := h.free_head; b != nil; b = b.next_free {
+		start := uintptr(b) + uintptr(size_of(Low_Block)) + uintptr(size_of(uintptr))
+		aligned := (start + uintptr(align - 1)) & ~uintptr(align - 1)
+		need := int((aligned - uintptr(b)) + uintptr(size))
+		need = (need + 15) & ~15
+		if need < size_of(Low_Block) + 16 { need = size_of(Low_Block) + 16 }
+		if b.size < need { continue }
+		low_free_remove(h, b)
+		rem := b.size - need
+		if rem >= size_of(Low_Block) + 32 {
+			split := (^Low_Block)(uintptr(b) + uintptr(need))
+			split^ = Low_Block{size = rem, used = false, prev_phys = b}
+			b.size = need
+			after := (^Low_Block)(uintptr(split) + uintptr(split.size))
+			if uintptr(after) < h.end { after.prev_phys = split }
+			low_free_push(h, split)
+		}
+		b.used = true
+		(^^Low_Block)(aligned - uintptr(size_of(uintptr)))^ = b
+		out := ([^]u8)(aligned)[:size]
+		if zero { mem.bytes_zero(out) }
+		return out, true
+	}
+	return nil, false
+}
+
+@(private = "file")
+low_free_ptr :: proc(h: ^Low_Heap, p: rawptr) {
+	if p == nil { return }
+	b := (^^Low_Block)(uintptr(p) - uintptr(size_of(uintptr)))^
+	if !b.used { return }
+	b.used = false
+	after := (^Low_Block)(uintptr(b) + uintptr(b.size))
+	if uintptr(after) < h.end && !after.used {
+		low_free_remove(h, after)
+		b.size += after.size
+		after2 := (^Low_Block)(uintptr(b) + uintptr(b.size))
+		if uintptr(after2) < h.end { after2.prev_phys = b }
+	}
+	if b.prev_phys != nil && !b.prev_phys.used {
+		prev := b.prev_phys
+		low_free_remove(h, prev)
+		prev.size += b.size
+		after3 := (^Low_Block)(uintptr(prev) + uintptr(prev.size))
+		if uintptr(after3) < h.end { after3.prev_phys = prev }
+		b = prev
+	}
+	low_free_push(h, b)
+}
+
+@(private = "file")
+low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, bool) {
+	h := (^Low_Heap)(allocator_data)
+	switch mode {
+	case .Allocate:
+		return low_alloc_bytes(h, size, alignment, true)
+	case .Allocate_Non_Zeroed:
+		return low_alloc_bytes(h, size, alignment, false)
+	case .Free:
+		low_free_ptr(h, old_memory)
+		return nil, true
+	case .Free_All:
+		low_heap_init(h, ([^]u8)(h.base)[:int(h.end - h.base)])
+		return nil, true
+	case .Resize, .Resize_Non_Zeroed:
+		if old_memory == nil { return low_alloc_bytes(h, size, alignment, mode == .Resize) }
+		if size == 0 { low_free_ptr(h, old_memory); return nil, true }
+		b := (^^Low_Block)(uintptr(old_memory) - uintptr(size_of(uintptr)))^
+		avail := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
+		copy_len := old_size > 0 ? min(min(old_size, avail), size) : min(avail, size)
+		out, ok := low_alloc_bytes(h, size, alignment, false)
+		if !ok { return nil, false }
+		if copy_len > 0 { mem.copy_mem(raw_data(out), old_memory, copy_len) }
+		if mode == .Resize && size > copy_len { mem.bytes_zero(out[copy_len:]) }
+		low_free_ptr(h, old_memory)
+		return out, true
+	case .Query_Features, .Query_Info:
+		return nil, false
+	}
+	return nil, false
+}
+
 capi_main :: proc() -> int {
 	// an arena below 4 GiB
 	arena: []u8
@@ -253,8 +379,9 @@ capi_main :: proc() -> int {
 		_ = os.write_standard_error("capi: cannot reserve memory below 4 GiB\n")
 		return 2
 	}
-	a := mem.arena_make(arena)
-	capi.host_allocator = mem.arena_allocator(&a)
+	heap: Low_Heap
+	low_heap_init(&heap, arena)
+	capi.host_allocator = Allocator{procedure = rawptr(low_heap_proc), data = &heap}
 
 	rt := capi.JS_NewRuntime()
 	ctx := capi.JS_NewContext(rt)

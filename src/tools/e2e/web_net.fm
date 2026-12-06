@@ -284,7 +284,7 @@ net_an_answer_slower_than_the_receive_timeout :: proc(t: ^testing.T) {
 @(private = "file")
 on_builtin_stack :: proc(loc := #caller_location) -> bool {
 	if world.client.settings.backend == .Rust { return true }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SKIP [net] %s: the built-in stack's test, on the turn of %d\n", fmt.value(loc.procedure), fmt.value(int(world.client.settings.backend))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SKIP [net] %s: the built-in stack's test, on the turn of %d\n", fmt.value(loc.procedure), fmt.value(int(world.client.settings.backend))))
 	testhost.totals.skips += 1
 	return false
 }

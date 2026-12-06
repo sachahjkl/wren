@@ -207,7 +207,7 @@ mem_snapshot :: proc(file: string) {
 mem_forget_live :: proc() {
 	#if TRACK_MEMORY {
 		sync.mutex_lock(&tracker.lock)
-		for _me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := _me0.value;
+		for &_me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := &_me0.value;
 			if e.permanent { continue }
 			e.permanent = true
 			tracker.stats.live_bytes -= i64(e.size); tracker.stats.live_blocks -= 1

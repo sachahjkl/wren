@@ -162,5 +162,5 @@ parallel_for_round_cost :: proc(t: ^testing.T) {
 	}
 	us := time.duration_microseconds(os.tick_since(t0)) / ROUND_BENCH_ROUNDS
 	testing.expect_value(t, hits[0], ROUND_BENCH_ROUNDS)
-	log.info(fmt.printf_alloc(context.allocator, "parallel_for: %.2f us a round of %d empty items on %d threads", fmt.value(us), fmt.value(len(hits)), fmt.value(ROUND_BENCH_THREADS)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "parallel_for: %.2f us a round of %d empty items on %d threads", fmt.value(us), fmt.value(len(hits)), fmt.value(ROUND_BENCH_THREADS)))
 }

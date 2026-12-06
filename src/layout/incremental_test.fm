@@ -385,7 +385,7 @@ inc_refresh_journaled :: proc(t: ^testing.T) {
 		target := fmt.printf_alloc(context.temp_allocator, step % 3 == 0 ? "s%d" : "d%d", fmt.value((step * 7) % 40))
 		dom.set_attribute(f.doc, id(f, target), "style", styles[step % len(styles)])
 		ix_frame(f)
-		if !ix_check(t, f, .Refresh) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %v\n", fmt.value("step"), fmt.value(step), fmt.value(target))); break }
+		if !ix_check(t, f, .Refresh) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v\n", fmt.value("step"), fmt.value(step), fmt.value(target))); break }
 	}
 }
 
@@ -432,7 +432,7 @@ inc_styles :: proc(t: ^testing.T) {
 	for s in steps {
 		dom.set_attribute(f.doc, id(f, s.id), "style", s.style)
 		ix_frame(f)
-		if !ix_check(t, f, s.want) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %v\n", fmt.value("after"), fmt.value(s.id), fmt.value(s.style))) }
+		if !ix_check(t, f, s.want) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v\n", fmt.value("after"), fmt.value(s.id), fmt.value(s.style))) }
 	}
 }
 
@@ -730,7 +730,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		ix_frame(f)
 		if f.l.last_pass == .Incremental { incremental += 1; ahead += f.l.pre_counts[1] }
 		if !ix_check(t, f, .None) {
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %v %v %v\n", fmt.value("seed"), fmt.value(seed), fmt.value("iteration"), fmt.value(iter), fmt.value(what)))
+			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v\n", fmt.value("seed"), fmt.value(seed), fmt.value("iteration"), fmt.value(iter), fmt.value(what)))
 			failures += 1
 			if failures > 3 { break }
 		}
@@ -782,7 +782,7 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 		}
 		ix_frame(f)
 		testing.expect_value(t, style.verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
-		if !ix_check(t, f, .None) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %v\n", fmt.value("step"), fmt.value(step), fmt.value(cls))); break }
+		if !ix_check(t, f, .None) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v\n", fmt.value("step"), fmt.value(step), fmt.value(cls))); break }
 		memory.allocator_free_all(context.temp_allocator)
 	}
 	testing.expectf(t, f.partial_styles - before >= 55, "%d of 60 restyles partial", fmt.value(f.partial_styles - before))

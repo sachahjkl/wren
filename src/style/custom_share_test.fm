@@ -105,6 +105,6 @@ custom_properties_tailwind_like_pass_time :: proc(t: ^testing.T) {
 		styled_destroy(s)
 		best = min(best, ms)
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STYLE_TAILWIND_PASS_MS %.2f (best of 5, %d elements)\n", fmt.value(best), fmt.value(600 * 9 + 4)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "STYLE_TAILWIND_PASS_MS %.2f (best of 5, %d elements)\n", fmt.value(best), fmt.value(600 * 9 + 4)))
 	testing.expect(t, best > 0)
 }

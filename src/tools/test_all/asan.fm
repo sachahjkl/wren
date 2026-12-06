@@ -112,7 +112,8 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 	_ = os.make_directory_all_err(objects)
 	program := fmt.printf_alloc(context.temp_allocator, "%s/%s.exe", fmt.value(ASAN_DIR), fmt.value(name))
 	test_flag := verb == "test" ? []string{"--test"} : nil
-	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
+	agility_flag := os.path_exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
+	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, agility_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
 	entries, err := os.read_directory_entries_err(context.temp_allocator, objects)
 	if err != .None { return "" }
 	link := collections.array_alloc_make(context.temp_allocator, string, 0)
@@ -137,7 +138,10 @@ task_asan_package :: proc(t: ^Task_Run) -> bool {
 	program := asan_build(run_it, "test", fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(t.arg)), fmt.printf_alloc(context.temp_allocator, "%s_asan_test", fmt.value(t.arg)), join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}), "CONSOLE", tools)
 	if program == "" { return false }
 	offset := tooling.file_size(t.log)
-	task_exec(t, {program}, {ASAN_OPTIONS})
+	code := task_exec(t, {program}, {ASAN_OPTIONS})
+	if code != 0 {
+		tooling.append_text(t.log, fmt.printf_alloc(context.temp_allocator, "(exit code %d: 0x%08X)\n", fmt.value(code), fmt.value(u32(i32(code)))))
+	}
 	data, err := read_file_bytes(context.temp_allocator, t.log)
 	if err != .None { return false }
 	text := string(data[min(offset, i64(len(data))):])

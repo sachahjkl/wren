@@ -28,7 +28,7 @@ fill :: proc(h: ^Harness, c: ^Client, conn: u64, store: u32, from, n: int, size:
 		v := memory.allocator_make_slice(context.temp_allocator, byte, int(size))
 		for j in 0 ..< size { v[j] = byte('a' + (i + j) % 26) }
 		copy(v, fmt.printf_alloc(context.temp_allocator, "%s%d:", fmt.value(tag), fmt.value(i)))
-		if e := put(c, tx, store, key, string(v)); e != .None { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fill: put %d failed: %v\n", fmt.value(i), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(e)))); break }
+		if e := put(c, tx, store, key, string(v)); e != .None { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "fill: put %d failed: %v\n", fmt.value(i), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(e)))); break }
 	}
 	tx_commit(c, tx)
 	drain(h, c)
@@ -222,13 +222,13 @@ a_big_database_opens_fast_and_stays_bounded :: proc(t: ^testing.T) {
 		fill(&h, c, conn, store, from, min(chunk, n - from), size)
 		memory.allocator_free_all(context.temp_allocator)
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG built %d records of %d bytes in %.1f s, working set %d MiB\n", fmt.value(n), fmt.value(size), fmt.value(time.duration_seconds(os.tick_since(start))), fmt.value(working_set() >> 20)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG built %d records of %d bytes in %.1f s, working set %d MiB\n", fmt.value(n), fmt.value(size), fmt.value(time.duration_seconds(os.tick_since(start))), fmt.value(working_set() >> 20)))
 	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG journal %d MiB, cache %d MiB, resident store %d MiB estimated\n", fmt.value(o.file_len >> 20), fmt.value(o.data.cache_bytes >> 20), fmt.value(store_memory(engine_store(&h)) >> 20)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG journal %d MiB, cache %d MiB, resident store %d MiB estimated\n", fmt.value(o.file_len >> 20), fmt.value(o.data.cache_bytes >> 20), fmt.value(store_memory(engine_store(&h)) >> 20)))
 	client_destroy(c)
 	t0 := os.tick_now()
 	harness_destroy(&h)   // the checkpoint
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG shutdown (checkpoint) %.0f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t0)))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG shutdown (checkpoint) %.0f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t0)))))
 
 	ws0 := working_set()
 	harness_init(&h, "big", settings = s, fresh = false)
@@ -239,19 +239,19 @@ a_big_database_opens_fast_and_stays_bounded :: proc(t: ^testing.T) {
 	open_database(c, "d", 0, false)
 	evs := drain(&h, c)
 	open_ms := time.duration_milliseconds(os.tick_since(t1))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG open: %s in %.1f ms (the keys are not read yet), working set +%d MiB\n", fmt.value(kinds(evs)), fmt.value(open_ms), fmt.value((working_set() - ws0) >> 20)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG open: %s in %.1f ms (the keys are not read yet), working set +%d MiB\n", fmt.value(kinds(evs)), fmt.value(open_ms), fmt.value((working_set() - ws0) >> 20)))
 	testing.expect(t, open_ms < 100, "the open takes under 100 ms")
 	conn2 := last_of(evs, .Open_Done).conn
 	t2 := os.tick_now()
 	tx := txn(c, conn2, {store}, .Read_Only)
 	drain(&h, c)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG first transaction started after %.0f ms (the keys of the store are read), working set +%d MiB\n", fmt.value(time.duration_milliseconds(os.tick_since(t2))), fmt.value((working_set() - ws0) >> 20)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG first transaction started after %.0f ms (the keys of the store are read), working set +%d MiB\n", fmt.value(time.duration_milliseconds(os.tick_since(t2))), fmt.value((working_set() - ws0) >> 20)))
 	got, found, _ := get(c, tx, store, str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value(n / 2))))
 	testing.expect(t, found && len(got) == size, "a value in the middle")
 	t3 := os.tick_now()
 	for i in 0 ..< 1000 { _, _, _ = get(c, tx, store, str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value((i * 7919) % n)))) }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG 1000 random gets (cold values) %.1f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t3)))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG 1000 random gets (cold values) %.1f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t3)))))
 	tx_commit(c, tx)
 	drain(&h, c)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "BIG working set after the reads: +%d MiB over the idle manager\n", fmt.value((working_set() - ws0) >> 20)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG working set after the reads: +%d MiB over the idle manager\n", fmt.value((working_set() - ws0) >> 20)))
 }

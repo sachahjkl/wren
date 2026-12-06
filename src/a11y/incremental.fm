@@ -135,7 +135,7 @@ live_update :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update, incremental:
 	build_walk(&w)
 	l.truncated = w.truncated
 	if v.forms != nil {
-		for _me in v.forms.controls.entries { if _me.state != .Occupied do continue; h := _me.key; collections.map_alloc_set(&l.controls, h, control_hash(v.forms, h)) }
+		live_record_controls(l, v.forms)
 	}
 	live_snapshot(l, v)
 	l.valid = true
@@ -144,6 +144,19 @@ live_update :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update, incremental:
 	l.full_builds += 1
 	l.written = out.nodes.count
 	return true
+}
+
+@(private)
+live_record_controls :: #force_no_inline proc(l: ^Live, f: ^forms.Forms) {
+	// Keep the pointer reload out of live_update: under --release the register allocator can hold v.forms in a
+	// caller-saved register across calls in that large procedure.
+	for i in 0 ..< len(f.controls.entries) {
+		e := f.controls.entries[i]
+		if e.state != .Occupied do continue
+		h := e.key
+		hv := control_hash(f, h)
+		collections.map_alloc_set(&l.controls, h, hv)
+	}
 }
 
 // A whole tree of `v` compared with the records (Live.hashes must be on): "" when they agree, else what differs.

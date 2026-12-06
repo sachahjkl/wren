@@ -325,8 +325,9 @@ keep_failure :: proc(s: ^Session) {
 // waits for ever: an assert or a fault of a test still goes that way, once).
 stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> ! {
 	log.error(message)
-	testing.set_fail_timeout(t, 0, loc)
-	for { threads.sleep_milliseconds(i64(time.Hour) / 1_000_000) }
+	testing.fail(t, loc)
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "FAIL: %s (%s:%d)\n", fmt.value(message), fmt.value(loc.file), fmt.value(loc.line)))
+	os.exit_process(1)
 }
 
 // An action failed: the test ends here, and says what to read.
@@ -409,7 +410,7 @@ enter :: proc(s: ^Session, loc: Source_Place) -> (^Session, ^browser.Browser_Win
 @(private = "file")
 __enter_impl :: proc(s: ^Session, loc: Source_Place) -> (^Session, ^browser.Browser_Window) {
 	if s.app == nil { failed(s, "the browser has stopped", loc) }
-	if s.trace { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "e2e %8.1f ms  %s:%d %s\n", fmt.value(time.duration_milliseconds(os.tick_since(s.began))), fmt.value(filepath.base_name(loc.file)), fmt.value(loc.line), fmt.value(loc.procedure))) }
+	if s.trace { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "e2e %8.1f ms  %s:%d %s\n", fmt.value(time.duration_milliseconds(os.tick_since(s.began))), fmt.value(filepath.base_name(loc.file)), fmt.value(loc.line), fmt.value(loc.procedure))) }
 	return s, browser.control_enter(s.app, s.window)
 }
 @(private) leave :: proc(s: ^Session, prev: ^browser.Browser_Window) { browser.control_leave(s.app, prev) }

@@ -581,8 +581,9 @@ snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
 	held := win.CreateFileW(win.utf8_to_wstring(snap, context.temp_allocator), DELETE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 	testing.expect(t, held != win.INVALID_HANDLE_VALUE)
 	defer win.CloseHandle(held)
-	_, refused := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, snap)
-	testing.expect(t, refused != .None, "a read that does not share deletion is refused")
+	refused := win.CreateFileW(win.utf8_to_wstring(snap, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	if refused != win.INVALID_HANDLE_VALUE { win.CloseHandle(refused) }
+	testing.expect(t, refused == win.INVALID_HANDLE_VALUE, "a read that does not share deletion is refused")
 
 	p := recovery_plan(dir, true, proc(pid: u32, created: u64) -> bool { return false }, HELD_LIMITS)
 	defer recovery_plan_destroy(&p)
@@ -657,7 +658,7 @@ typed_paths_become_file_urls :: proc(t: ^testing.T) {
 	testing.expect_value(t, path_url(`\\?\C:\long\path`), "file:///C:/long/path")
 
 	home: [win.MAX_PATH_WIDE]u16
-	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE"), raw_data(home[:]), u32(len(home))); n > 0 {
+	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), raw_data(home[:]), u32(len(home))); n > 0 {
 		h, _ := win.utf16_to_utf8(home[:n], context.temp_allocator)
 		u := path_url(`~\Documents`)
 		testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/Documents"), "~ is the user's folder: %s (%s)", fmt.value(u), fmt.value(h))

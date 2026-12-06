@@ -257,7 +257,9 @@ JS_NewStringLen :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, len: uint) -> JSValue
 }
 
 JS_NewString :: proc "c" (c: ^_Pkg_Context, str: cstring) -> JSValue {
-	return JS_NewStringLen(c, ([^]u8)(rawptr(str)), uint(len(str)))
+	if str == nil { return JS_NewStringLen(c, nil, 0) }
+	s := string(str)
+	return JS_NewStringLen(c, ([^]u8)(raw_data(s)), uint(len(s)))
 }
 
 JS_NewStringUTF16 :: proc "c" (c: ^_Pkg_Context, buf: [^]u16, len: uint) -> JSValue {
@@ -601,10 +603,27 @@ JS_HasException :: proc "c" (c: ^_Pkg_Context) -> bool {
 	return js.has_exception(jctx(c))
 }
 
+Error_Arg :: union {
+	cstring,
+	string,
+	i8,
+	i16,
+	i32,
+	i64,
+	int,
+	u8,
+	u16,
+	u32,
+	u64,
+	uint,
+	bool,
+	rawptr,
+}
+
 // printf-style messages: the glue passes plain text or a few %s / %d. The conversions are done here, on the
-// Odin values (a cstring, an integer, a double); %.*s takes a length then a pointer.
+// values (a cstring, an integer, a string); %.*s takes a length then a pointer.
 @(private)
-format_message :: proc(f: cstring, args: []reflect.Any, alloc: Allocator) -> string {
+format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> string {
 	out := collections.array_alloc_make(alloc, u8, 64)
 	fs := string(f)
 	ai := 0
@@ -687,76 +706,68 @@ put_int :: proc(out: ^collections.Array(u8), v: i64, unsigned: bool) {
 }
 
 @(private)
-any_string :: proc(a: reflect.Any) -> string {
-	if a.data == nil { return "(null)" }
-	switch a.id {
-	case typeid_of(cstring): return string((^cstring)(a.data)^)
-	case typeid_of(string): return (^string)(a.data)^
-	case typeid_of([^]u8):
-		v := (^[^]u8)(a.data)^
-		return v == nil ? "(null)" : string(cstring(v))
-	case typeid_of(^u8):
-		v := (^^u8)(a.data)^
-		return v == nil ? "(null)" : string(cstring(v))
-	case typeid_of(rawptr):
-		v := (^rawptr)(a.data)^
-		return v == nil ? "(null)" : string(cstring(v))
+any_string :: proc(a: Error_Arg) -> string {
+	switch v in a {
+	case cstring: return v == nil ? "(null)" : string(v)
+	case string:  return v
+	case rawptr:  return v == nil ? "(null)" : string(cstring(v))
+	case i8, i16, i32, i64, int, u8, u16, u32, u64, uint, bool: return ""
 	}
 	return ""
 }
 
 @(private)
-any_int64 :: proc(a: reflect.Any) -> i64 {
-	if a.data == nil { return 0 }
-	switch a.id {
-	case typeid_of(i8): return i64((^i8)(a.data)^)
-	case typeid_of(i16): return i64((^i16)(a.data)^)
-	case typeid_of(i32): return i64((^i32)(a.data)^)
-	case typeid_of(i64): return (^i64)(a.data)^
-	case typeid_of(int): return i64((^int)(a.data)^)
-	case typeid_of(u8): return i64((^u8)(a.data)^)
-	case typeid_of(u16): return i64((^u16)(a.data)^)
-	case typeid_of(u32): return i64((^u32)(a.data)^)
-	case typeid_of(u64): return i64((^u64)(a.data)^)
-	case typeid_of(uint): return i64((^uint)(a.data)^)
-	case typeid_of(bool): return (^bool)(a.data)^ ? 1 : 0
+any_int64 :: proc(a: Error_Arg) -> i64 {
+	switch v in a {
+	case i8:   return i64(v)
+	case i16:  return i64(v)
+	case i32:  return i64(v)
+	case i64:  return v
+	case int:  return i64(v)
+	case u8:   return i64(v)
+	case u16:  return i64(v)
+	case u32:  return i64(v)
+	case u64:  return i64(v)
+	case uint: return i64(v)
+	case bool: return v ? 1 : 0
+	case cstring, string, rawptr: return 0
 	}
 	return 0
 }
 
 @(private)
-any_int :: proc(a: reflect.Any) -> int {return int(any_int64(a))}
+any_int :: proc(a: Error_Arg) -> int {return int(any_int64(a))}
 
 @(private)
-throw_formatted :: proc(c: ^_Pkg_Context, kind: js.Error_Kind, f: cstring, args: []any) -> JSValue {
+throw_formatted :: proc(c: ^_Pkg_Context, kind: js.Error_Kind, f: cstring, args: []Error_Arg) -> JSValue {
 	ctx := jctx(c)
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
-	msg := format_message(f, transmute([]reflect.Any)args, js.tmp(ctx.rt))
+	msg := format_message(f, args, js.tmp(ctx.rt))
 	return enc(js.throw_error(ctx, kind, msg))
 }
 
-JS_ThrowTypeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..any) -> JSValue {
+JS_ThrowTypeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .type, fmt, args)
 }
 
-JS_ThrowRangeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..any) -> JSValue {
+JS_ThrowRangeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .range, fmt, args)
 }
 
-JS_ThrowReferenceError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..any) -> JSValue {
+JS_ThrowReferenceError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .reference, fmt, args)
 }
 
-JS_ThrowSyntaxError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..any) -> JSValue {
+JS_ThrowSyntaxError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .syntax, fmt, args)
 }
 
-JS_ThrowInternalError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..any) -> JSValue {
+JS_ThrowInternalError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .internal, fmt, args)
 }

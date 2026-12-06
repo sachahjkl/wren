@@ -356,7 +356,7 @@ builtin the wrappers call. A function's page says its Odin name when it differs.
 <tr><td><code>out bytes</code></td><td>address, capacity</td><td><code>[]u8</code> to fill</td><td><code>[]u8</code></td></tr>
 <tr><td><code>optional string</code> / <code>bytes</code></td><td>address, length = all ones when absent</td><td><code>Maybe(...)</code></td><td><code>Maybe(...)</code></td></tr>
 <tr><td><code>T[]</code> (numbers, handles)</td><td>address, element count</td><td><code>[]T</code> (handles: <code>[]u64</code>)</td><td><code>[]T</code></td></tr>
-<tr><td>handle (<code>Node</code>, <code>URL</code>, ...)</td><td>i64 (0 = null)</td><td><code>Api_&lt;Handle&gt;%!(MISSING ARGUMENT)%!(MISSING CLOSE BRACE)andle, data}</code> when the API checks it, else <code>u64</code></td><td>distinct <code>u64</code></td></tr>
+<tr><td>handle (<code>Node</code>, <code>URL</code>, ...)</td><td>i64 (0 = null)</td><td><code>Api_&lt;Handle&gt;{handle, data}</code> when the API checks it, else <code>u64</code></td><td>distinct <code>u64</code></td></tr>
 <tr><td><code>enum</code> / <code>flags</code></td><td>i32 or u32</td><td><code>Api_&lt;Enum&gt;</code> / <code>bit_set</code> (out of range = an error)</td><td>enum / bit_set</td></tr>
 <tr><td><code>struct</code></td><td>one wasm value per field, in order</td><td><code>Api_&lt;Struct&gt;</code></td><td>struct</td></tr>
 <tr><td>callback</td><td>i32: index in the module's function table</td><td><code>u32</code></td><td>procedure value</td></tr>

@@ -69,8 +69,8 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 layout_trace :: proc(who: string, l: ^lay.Layout, style_ms, layout_ms: f64) {
 	if !style.trace_restyle() { return }
 	app := the_app   // (the loop's or the page thread's: the App whose layout this is)
-	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "layout.incremental.verify: %s\n", fmt.value(l.inc.verify_report))) }
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "layout pass: %s %s style %.1f layout %.1f ms, steps %.1f %.1f %.1f %.1f %.1f, %d boxes, rebuilt %d, laid %d, verify failures %d: %s\n", fmt.value(who), fmt.value(enum_name(l.last_pass)), fmt.value(style_ms), fmt.value(layout_ms), fmt.value(l.stats[0]), fmt.value(l.stats[1]), fmt.value(l.stats[2]), fmt.value(l.stats[3]), fmt.value(l.stats[4]), fmt.value(len(l.boxes)), fmt.value(l.inc.last_rebuilt), fmt.value(l.inc.last_laid), fmt.value(l.inc.verify_failures), fmt.value(l.inc.fallback)))
+	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "layout.incremental.verify: %s\n", fmt.value(l.inc.verify_report))) }
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "layout pass: %s %s style %.1f layout %.1f ms, steps %.1f %.1f %.1f %.1f %.1f, %d boxes, rebuilt %d, laid %d, verify failures %d: %s\n", fmt.value(who), fmt.value(enum_name(l.last_pass)), fmt.value(style_ms), fmt.value(layout_ms), fmt.value(l.stats[0]), fmt.value(l.stats[1]), fmt.value(l.stats[2]), fmt.value(l.stats[3]), fmt.value(l.stats[4]), fmt.value(len(l.boxes)), fmt.value(l.inc.last_rebuilt), fmt.value(l.inc.last_laid), fmt.value(l.inc.verify_failures), fmt.value(l.inc.fallback)))
 }
 
 @(private = "file")

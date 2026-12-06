@@ -25,7 +25,7 @@ context_of_process :: proc "contextless" () -> Context { return base.process_con
 mem_check :: proc(tool: string) -> int {
 	#if base.TRACK_MEMORY {
 		n := base.mem_report(tool)
-		if n > 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s: %d leaked block(s) or bad free(s) (memtrack above)\n", fmt.value(tool), fmt.value(n))) }
+		if n > 0 { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "FAIL %s: %d leaked block(s) or bad free(s) (memtrack above)\n", fmt.value(tool), fmt.value(n))) }
 		return n > 0 ? 1 : 0
 	} else {
 		return 0

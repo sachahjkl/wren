@@ -68,9 +68,9 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 	}
 	d := strings.allocator_builder_to_string(&diffs)
 	if d == "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "parity %-28s %s %dx%d, %d frame(s): same\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(bi.width), fmt.value(bi.height), fmt.value(b != nil ? len(b.frames) : 0)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "parity %-28s %s %dx%d, %d frame(s): same\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(bi.width), fmt.value(bi.height), fmt.value(b != nil ? len(b.frames) : 0)))
 	} else {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "parity %-28s %s: WIC / built-in:%s\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(d)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "parity %-28s %s: WIC / built-in:%s\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(d)))
 	}
 	testing.expectf(t, d == "", "%s: WIC / built-in:%s", fmt.value(name), fmt.value(d))
 }

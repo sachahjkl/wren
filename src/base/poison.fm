@@ -163,11 +163,11 @@ quarantined_check :: proc "contextless" (b: ^Quarantined) {
 	at := poison_written(b.ptr, b.size)
 	if at < 0 { return }
 	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}   // memcheck: inside the free of any thread, the tracker's own
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "memory: at offset %d of a freed block: %2x\n", fmt.value(at), fmt.value(([^]u8)(b.ptr)[at:min(at + POISON_SHOWN_BYTES, b.size)])))
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: at offset %d of a freed block: %2x\n", fmt.value(at), fmt.value(([^]u8)(b.ptr)[at:min(at + POISON_SHOWN_BYTES, b.size)])))
 	if want_stacks() {
 		text := strings.allocator_builder_make(heap_alloc())
 		write_stack(&text, b.freed_by)
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "memory: freed by:\n%s\n", fmt.value(strings.allocator_builder_to_string(&text))))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: freed by:\n%s\n", fmt.value(strings.allocator_builder_to_string(&text))))
 	}
 	poison_fail("a write to freed memory", rawptr(uintptr(b.ptr) + uintptr(at)), b.size)
 }
@@ -208,7 +208,7 @@ poison_written :: proc "contextless" (p: rawptr, size: int) -> int {
 @(private)
 poison_fail :: proc "contextless" (what: string, ptr: rawptr, size: int) -> ! {
 	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}   // memcheck: inside the free of any thread, the tracker's own
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "memory: fatal: %s: %p (block of %d bytes)\n", fmt.value(what), fmt.value(ptr), fmt.value(size)))
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: fatal: %s: %p (block of %d bytes)\n", fmt.value(what), fmt.value(ptr), fmt.value(size)))
 	intrinsics.trap()
 }
 

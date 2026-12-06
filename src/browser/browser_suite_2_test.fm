@@ -457,7 +457,7 @@ fx_same :: proc(t: ^testing.T, f: ^Fx_Cx, what: string, scroll: f32 = 0, frames:
 		worst = max(worst, d)
 		if d > 0 { count += 1 }
 	}
-	log.info(fmt.printf_alloc(context.allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Layer_Cache_Stats>")))
+	log.info(fmt.printf_alloc(context.temp_allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Layer_Cache_Stats>")))
 	testing.expectf(t, worst <= 2, "%s: composited with kept effects differs from direct drawing (%d bytes, worst %d; %v)", fmt.value(what), fmt.value(count), fmt.value(worst), fmt.value("<Layer_Cache_Stats>"), loc = loc)
 	return s
 }

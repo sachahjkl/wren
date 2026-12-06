@@ -43,7 +43,7 @@ bench_load :: proc(t: ^testing.T) {
 	defer memory.allocator_free_slice(context.allocator, names)
 	for name in names {
 		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "build/perf/%s.html", fmt.value(name)))
-		if err != .None { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("missing page"), fmt.value(name))); continue }
+		if err != .None { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v\n", fmt.value("missing page"), fmt.value(name))); continue }
 		defer memory.allocator_free_slice(context.allocator, data)
 		doc := dom.document_create(nil)
 		defer dom.document_destroy(doc)
@@ -75,15 +75,15 @@ bench_load :: proc(t: ^testing.T) {
 			run(&l, in_)
 			warm[r], ws[r] = time.duration_milliseconds(os.tick_since(t1)), l.stats
 			nb, ni = l.boxes.count, l.items.count
-			if r == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH %s contexts ahead %d taken %d\n", fmt.value(name), fmt.value(l.pre_counts[0]), fmt.value(l.pre_counts[1]))) }
-			if r == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH %s nodes %d (used %d) inline_items %d lines %d frags %d fonts %d\n", fmt.value(name), fmt.value(doc.nodes.count), fmt.value(doc.nodes.used), fmt.value(l.inline_items.count), fmt.value(l.lines.count), fmt.value(l.frags.count), fmt.value(l.fonts.count))) }
+			if r == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH %s contexts ahead %d taken %d\n", fmt.value(name), fmt.value(l.pre_counts[0]), fmt.value(l.pre_counts[1]))) }
+			if r == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH %s nodes %d (used %d) inline_items %d lines %d frags %d fonts %d\n", fmt.value(name), fmt.value(doc.nodes.count), fmt.value(doc.nodes.used), fmt.value(l.inline_items.count), fmt.value(l.lines.count), fmt.value(l.frags.count), fmt.value(l.fonts.count))) }
 			destroy(&l)
 		}
 		c, w := bench_median_stats(cs), bench_median_stats(ws)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH %s (%d boxes, %d items) size_of Box %d Box_Info %d Inline_Item %d Line %d Frag %d Display_Item %d\n", fmt.value(name), fmt.value(nb), fmt.value(ni), fmt.value(size_of(Box)), fmt.value(size_of(Box_Info)), fmt.value(size_of(Inline_Item)), fmt.value(size_of(Line)), fmt.value(size_of(Frag)), fmt.value(size_of(Display_Item))))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH size_of Computed %d, Node %d\n", fmt.value(size_of(style.Computed)), fmt.value(size_of(dom.Node))))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH %s cold %6.2f ms [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]\n", fmt.value(name), fmt.value(bench_median(cold)), fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]), fmt.value(c[4])))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "LOADBENCH %s warm %6.2f ms [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]\n", fmt.value(name), fmt.value(bench_median(warm)), fmt.value(w[0]), fmt.value(w[1]), fmt.value(w[2]), fmt.value(w[3]), fmt.value(w[4])))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH %s (%d boxes, %d items) size_of Box %d Box_Info %d Inline_Item %d Line %d Frag %d Display_Item %d\n", fmt.value(name), fmt.value(nb), fmt.value(ni), fmt.value(size_of(Box)), fmt.value(size_of(Box_Info)), fmt.value(size_of(Inline_Item)), fmt.value(size_of(Line)), fmt.value(size_of(Frag)), fmt.value(size_of(Display_Item))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH size_of Computed %d, Node %d\n", fmt.value(size_of(style.Computed)), fmt.value(size_of(dom.Node))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH %s cold %6.2f ms [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]\n", fmt.value(name), fmt.value(bench_median(cold)), fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]), fmt.value(c[4])))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "LOADBENCH %s warm %6.2f ms [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]\n", fmt.value(name), fmt.value(bench_median(warm)), fmt.value(w[0]), fmt.value(w[1]), fmt.value(w[2]), fmt.value(w[3]), fmt.value(w[4])))
 
 		// WREN_LOADBENCH_RESIZE=<steps>: incremental passes at a width that changes every pass (a window being resized),
 		// medians of each step; with WREN_LOADBENCH_SAMPLE, those are what is sampled
@@ -109,11 +109,11 @@ bench_load :: proc(t: ^testing.T) {
 				run(&rl, ri)
 				tot[k], st5[k] = time.duration_milliseconds(os.tick_since(t0)), rl.stats
 				ahead, taken = ahead + rl.pre_counts[0], taken + rl.pre_counts[1]
-				if rl.last_pass != .Incremental { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "RESIZEBENCH %s step %d: %v (%s)\n", fmt.value(name), fmt.value(k), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(rl.last_pass)), fmt.value(rl.inc.fallback))) }
+				if rl.last_pass != .Incremental { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "RESIZEBENCH %s step %d: %v (%s)\n", fmt.value(name), fmt.value(k), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(rl.last_pass)), fmt.value(rl.inc.fallback))) }
 				memory.allocator_free_all(context.temp_allocator)
 			}
 			s := bench_median_stats(st5)
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "RESIZEBENCH %s %d steps: median %6.2f ms p95 %6.2f [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f] ahead %d taken %d\n", fmt.value(name), fmt.value(resize_steps), fmt.value(bench_median(tot)), fmt.value(bench_pct(tot, 0.95)), fmt.value(s[0]), fmt.value(s[1]), fmt.value(s[2]), fmt.value(s[3]), fmt.value(s[4]), fmt.value(ahead), fmt.value(taken)))
+			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "RESIZEBENCH %s %d steps: median %6.2f ms p95 %6.2f [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f] ahead %d taken %d\n", fmt.value(name), fmt.value(resize_steps), fmt.value(bench_median(tot)), fmt.value(bench_pct(tot, 0.95)), fmt.value(s[0]), fmt.value(s[1]), fmt.value(s[2]), fmt.value(s[3]), fmt.value(s[4]), fmt.value(ahead), fmt.value(taken)))
 			if sample_s > 0 && name == names[len(names) - 1] {
 				sampler_start()
 				end := os.tick_now()
@@ -126,7 +126,7 @@ bench_load :: proc(t: ^testing.T) {
 					n += 1
 				}
 				sampler_stop()
-				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SAMPLE %s: %d resize passes\n", fmt.value(name), fmt.value(n)))
+				_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SAMPLE %s: %d resize passes\n", fmt.value(name), fmt.value(n)))
 				sampler_report()
 				sample_s = 0
 			}
@@ -154,7 +154,7 @@ bench_load :: proc(t: ^testing.T) {
 			}
 			sampler_stop()
 			destroy(&wl)
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SAMPLE %s: %d %s passes\n", fmt.value(name), fmt.value(n), fmt.value(warm_only ? "warm" : "cold")))
+			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SAMPLE %s: %d %s passes\n", fmt.value(name), fmt.value(n), fmt.value(warm_only ? "warm" : "cold")))
 			sampler_report()
 		}
 		memory.allocator_free_all(context.temp_allocator)
@@ -351,8 +351,8 @@ sampler_report :: proc() {
 		rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
 		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_append(&rows, Row{k, v}) }
 		slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SAMPLE -- %s (%d samples)\n", fmt.value(what), fmt.value(total)))
-		for r, i in collections.array_alloc_slice(&rows) { if i >= n { break }; _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "SAMPLE %5.1f %%  %6d  %s\n", fmt.value(f64(r.v) * 100 / f64(max(total, 1))), fmt.value(r.v), fmt.value(r.k))) }
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SAMPLE -- %s (%d samples)\n", fmt.value(what), fmt.value(total)))
+		for r, i in collections.array_alloc_slice(&rows) { if i >= n { break }; _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "SAMPLE %5.1f %%  %6d  %s\n", fmt.value(f64(r.v) * 100 / f64(max(total, 1))), fmt.value(r.v), fmt.value(r.k))) }
 	}
 	top(self, 45, smp.n, "self")
 	top(incl, 70, smp.n, "inclusive")

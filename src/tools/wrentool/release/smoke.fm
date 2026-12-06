@@ -173,7 +173,7 @@ run_crash_e2e :: proc(args: []string) -> int {
 		if report != "" { data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, report); text = string(data) }
 		good := false
 		switch c.wants {
-		case .Report: good = report != "" && strings.has_prefix(text, "gt-crash-report:") && strings.contains(text, "\n[end]") && strings.contains(text, "\nprogram: crashmodes") && strings.contains(text, "\n  #00\t")
+		case .Report: good = report != "" && strings.has_prefix(text, "trame-crash-report:") && strings.contains(text, "\n[end]") && strings.contains(text, "\nprogram: crashmodes") && strings.contains(text, "\n  #00\t")
 		case .Unclean: good = unclean != "" && report == ""
 		}
 		if good {

@@ -1835,7 +1835,7 @@ vault_say :: proc(v: ^Vault, text: string) { set_message(v, text) }
 @(private)
 set_message :: proc(v: ^Vault, text: string) {
 	// (in the log too: a failure the panel shows once, a sync's or a search's, is there to read again)
-	if !#config(TEST, false) && text != "" { log.info(fmt.printf_alloc(context.allocator, "vault: %s", fmt.value(text))) }
+	if !#config(TEST, false) && text != "" { log.info(fmt.printf_alloc(context.temp_allocator, "vault: %s", fmt.value(text))) }
 	string_wipe(&v.message)
 	if text != "" { v.message = strings.clone_or_empty(base.process_allocator(), text) }
 	changed(v)

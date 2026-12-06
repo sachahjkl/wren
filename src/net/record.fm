@@ -64,7 +64,7 @@ record_write :: proc(r: ^Request, body: []byte) {
 	at := copy(text, first)
 	at += copy(text[at:], r.recorded_head)
 	copy(text[at:], body)
-	if err := os.write_entire_file(name, text); !err { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wren net: cannot record %s: %v\n", fmt.value(name), fmt.value(err))) }
+	if err := os.write_entire_file(name, text); !err { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wren net: cannot record %s: %v\n", fmt.value(name), fmt.value(err))) }
 	memory.allocator_free_string(heap(), r.recorded_head)
 	r.recorded_head = ""
 }

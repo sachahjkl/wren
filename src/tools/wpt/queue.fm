@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 #import "std:memory"
 #import "base:target"
 #import "std:threads"
-#import "std:sys/linux"
 
 // The parent's side of a pass over the tests: one queue of tests, children that take the next one as they finish one. A full run with a fixed list per child (25 tests in path
 // order) ended with one child alone for 20 minutes on html/cross-origin-opener-policy (25 long tests that time out at 60 s) while the others had ended: the tests now wait in
@@ -153,7 +152,7 @@ child_start :: proc(q: ^Run_Queue, c: ^Child, with_tests: bool) -> bool {
 	keep_from_children(feed)   // (else every later child would hold this input open, and this child would never see its end)
 	// (inheritable, or the child writes its standard error nowhere: os.create's handle is not)
 	logf, _ := os.open(c.log, {.Write, .Create, .Trunc, .Inheritable})
-	p, err := (proc(_desc: os.Process_Desc) -> (os.Process, os.Error) { if len(_desc.command) == 0 do return {}, .Invalid_Command; #if target.OS == .Linux { _a := context.allocator; _cstr :: proc(_al: Allocator, _s: string) -> [^]u8 { _b := memory.allocator_make_slice(_al, u8, len(_s) + 1); if len(_s) > 0 do copy(_b[:len(_s)], transmute([]u8)_s); _b[len(_s)] = 0; return raw_data(_b) }; _exe := _desc.command[0]; if strings.index_byte(_exe, '/') < 0 { _path_env := os.get_env(_a, "PATH"); for _dir in strings.split_alloc(_a, _path_env, ":") { if len(_dir) == 0 do continue; _cand := (strings.join(_a, []string{_dir, _exe}, "/") or_else ""); if os.path_exists(_cand) { _exe = _cand; break } } }; _argv := memory.allocator_make_slice(_a, [^]u8, len(_desc.command) + 1); for _arg, _i in _desc.command do _argv[_i] = _cstr(_a, _arg); _argv[len(_desc.command)] = nil; _env_src := _desc.env; if len(_env_src) == 0 { _env_src, _ = os.environ_list(_a) }; _envp := memory.allocator_make_slice(_a, [^]u8, len(_env_src) + 1); for _ev, _i in _env_src do _envp[_i] = _cstr(_a, _ev); _envp[len(_env_src)] = nil; _exe_c := _cstr(_a, _exe); _cwd_c: [^]u8 = len(_desc.working_dir) > 0 ? _cstr(_a, _desc.working_dir) : nil; _pid := linux.process_fork(); if _pid < 0 do return {}, .IO_Error; if _pid == 0 { if _desc.stdin != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdin)), 0) }; if _desc.stdout != nil { _, _ = linux.dup2(i32(os.fd(_desc.stdout)), 1) }; if _desc.stderr != nil { _, _ = linux.dup2(i32(os.fd(_desc.stderr)), 2) }; if _cwd_c != nil && linux.working_directory_set(_cwd_c) != 0 { linux.process_exit(127) }; _ = linux.process_execute(_exe_c, raw_data(_argv), raw_data(_envp)); linux.process_exit(127) }; return os.Process{pid = i32(_pid), handle = rawptr(uintptr(_pid)), running = true}, .None } else { return {}, .Unsupported } })({command = collections.array_alloc_slice(&cmd), stdin = input, stdout = logf, stderr = logf})
+	p, err := child_process_start(collections.array_alloc_slice(&cmd), input, logf, logf)
 	if logf != nil { os.close(logf) }
 	os.close(input)
 	if err != .None {
@@ -210,7 +209,8 @@ record :: proc(q: ^Run_Queue, c: ^Child, r: ^Result) {
 child_ended :: proc(q: ^Run_Queue, c: ^Child, exit_code: int) -> (why: string) {
 	child_read(q, c)
 	if c.feed != nil { os.close(c.feed); c.feed = nil }
-	c.phase = .Free   // (os.process_wait has closed its handle)
+	child_process_close(&c.process)
+	c.phase = .Free
 	if exit_code == EXIT_NO_JAVASCRIPT {
 		said, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, c.log)
 		return fmt.printf_alloc(context.allocator, "a test process cannot start JavaScript, every test would time out: the run stops (%s: %s)", fmt.value(c.log), fmt.value(strings.trim_space(string(said))))
@@ -254,6 +254,7 @@ queue_run :: proc(q: ^Run_Queue) -> (why: string) {
 			_ = os.process_kill(c.process)
 			_, _ = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(c.process, CHILD_KILL_WAIT)
 			if c.feed != nil { os.close(c.feed); c.feed = nil }
+			child_process_close(&c.process)
 			c.phase = .Free
 		}
 	}
@@ -271,6 +272,7 @@ queue_run :: proc(q: ^Run_Queue) -> (why: string) {
 					_ = os.process_kill(first.process)
 					_, _ = (proc(_p: os.Process, _t: time.Duration = -1) -> (os.Process_State, os.Error) { _st, _err := os.process_wait(_p, _t); #if target.OS == .Linux { if _err == .None && _st.exit_code > 128 && _st.exit_code < 192 do _st.exit_code -= 128 }; return _st, _err })(first.process, CHILD_KILL_WAIT)
 					if first.feed != nil { os.close(first.feed); first.feed = nil }
+					child_process_close(&first.process)
 					first.phase = .Free
 					return fmt.printf_alloc(context.allocator, "the first test process (it compiles the engine for the others) did not end in %.0f s: the run stops (%s)", fmt.value(q.hang_ms / 1000), fmt.value(first.log))
 				}

@@ -97,7 +97,7 @@ writer_pool_ready :: proc(w: ^File_Writer) -> bool {
 // only, as at exit when no window may be left). Returns when to try again (0: it worked).
 file_write_report :: proc(w: ^File_Writer, h: ^Write_Health, path: string, ok: bool, tell: bool = true) -> (retry_ms: int) {
 	if ok {
-		if h.failures > 0 { log.info(fmt.printf_alloc(context.allocator, "profile: %s written again after %d failed writes", fmt.value(path), fmt.value(h.failures))) }
+		if h.failures > 0 { log.info(fmt.printf_alloc(context.temp_allocator, "profile: %s written again after %d failed writes", fmt.value(path), fmt.value(h.failures))) }
 		h^ = {}
 		return 0
 	}

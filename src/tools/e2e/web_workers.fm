@@ -497,8 +497,8 @@ workers_page_thread_stays_responsive_under_16 :: proc(t: ^testing.T) {
 	host.clear_timer(&world.loop, tick)
 	together := time.duration_milliseconds(os.tick_since(start))
 	speed_up := PARALLEL * alone / together
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "MEASURE one worker alone: %.0f ms; %d in parallel: %.0f ms; speed-up %.1fx\n", fmt.value(alone), fmt.value(PARALLEL), fmt.value(together), fmt.value(speed_up)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "MEASURE page thread under %d workers: worst gap between 1 ms ticks %.1f ms over %d ticks (idle: %.1f ms over %d ticks in 1 s); longest turn %.2f ms; worst call into the page module %.2f ms\n", fmt.value(PARALLEL), fmt.value(probe.worst), fmt.value(probe.ticks), fmt.value(idle.worst), fmt.value(idle.ticks), fmt.value(worst_turn), fmt.value(worst_call)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "MEASURE one worker alone: %.0f ms; %d in parallel: %.0f ms; speed-up %.1fx\n", fmt.value(alone), fmt.value(PARALLEL), fmt.value(together), fmt.value(speed_up)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "MEASURE page thread under %d workers: worst gap between 1 ms ticks %.1f ms over %d ticks (idle: %.1f ms over %d ticks in 1 s); longest turn %.2f ms; worst call into the page module %.2f ms\n", fmt.value(PARALLEL), fmt.value(probe.worst), fmt.value(probe.ticks), fmt.value(idle.worst), fmt.value(idle.ticks), fmt.value(worst_turn), fmt.value(worst_call)))
 	check(tab.pr, count_done(&tab) == PARALLEL, fmt.printf_alloc(context.temp_allocator, "%d workers finished", fmt.value(PARALLEL)))
 	check(tab.pr, probe.worst < WORST_GAP_LIMIT_MS, fmt.printf_alloc(context.temp_allocator, "the page's timer goes on (worst gap %.1f ms)", fmt.value(probe.worst)))
 	check(tab.pr, worst_turn < WORST_TURN_LIMIT_MS, fmt.printf_alloc(context.temp_allocator, "relaying the workers' messages takes no long turn (%.2f ms)", fmt.value(worst_turn)))

@@ -1049,7 +1049,7 @@ attribute_changed_in :: proc(m: ^Marker, ix: ^Inv_Index, ch: Attr_Change, n: ^do
 				// only a radio button (its group), a control owned through a form attribute, or a change of what makes it one,
 				// reaches controls we cannot find; the rest reaches the form, fieldsets and select that hold it (scope_controls)
 				if ch.name == "name" || ch.name == "form" || ch.name == "type" || group_control(m.doc, h, n) {
-					if trace_restyle() { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "form control attribute changed: <%s %s>\n", fmt.value(n.name), fmt.value(ch.name))) }
+					if trace_restyle() { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "form control attribute changed: <%s %s>\n", fmt.value(n.name), fmt.value(ch.name))) }
 					m.fail = "form control attribute changed"; return
 				}
 				mark_form_ancestors(m, h)
@@ -1272,22 +1272,22 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 		collections.array_alloc_append(&rows, Row{h, size})
 	}
 	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.size > b.size })
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "restyle too big: %d elements to restyle of %d, %d mutations, %d subtrees marked whole, %d shadow roots\n", fmt.value(work), fmt.value(m.doc.nodes.count), fmt.value(len(entries)), fmt.value(rows.count), fmt.value(len(m.doc.shadow_roots))))
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "restyle too big: %d elements to restyle of %d, %d mutations, %d subtrees marked whole, %d shadow roots\n", fmt.value(work), fmt.value(m.doc.nodes.count), fmt.value(len(entries)), fmt.value(rows.count), fmt.value(len(m.doc.shadow_roots))))
 	tally := collections.map_alloc_make(context.temp_allocator, string, int, 16)
 	for en in entries {
 		n := dom.get(m.doc, en.node)
 		_mk_0 := (fmt.printf_alloc(context.temp_allocator, "%d of <%s> %s", fmt.value(int(en.kind)), fmt.value(n != nil ? n.name : "(gone)"), fmt.value(en.name))); _ = collections.map_alloc_set(&tally, _mk_0, collections.map_alloc_get_or_zero(&tally, _mk_0) + (1))
 	}
-	for _me0 in trace_roots.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "    root subtree marked by restyle_dom.odin:%s x %d\n", fmt.value(k), fmt.value(v))) }
+	for _me0 in trace_roots.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "    root subtree marked by restyle_dom.odin:%s x %d\n", fmt.value(k), fmt.value(v))) }
 	collections.map_alloc_clear(&trace_roots)
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "    mutations: %s\n", fmt.value(tally.count > 12 ? "(many kinds)" : "")))
-	for _me1 in tally.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "      %d x %s\n", fmt.value(v), fmt.value(k))) }
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "    mutations: %s\n", fmt.value(tally.count > 12 ? "(many kinds)" : "")))
+	for _me1 in tally.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "      %d x %s\n", fmt.value(v), fmt.value(k))) }
 	for r, i in collections.array_alloc_slice(&rows) {
 		if i >= 6 { break }
 		n := dom.get(m.doc, r.h)
 		cls, _ := dom.get_attribute(m.doc, r.h, "class")
 		id, _ := dom.get_attribute(m.doc, r.h, "id")
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "    %d elements under <%s id=%q class=%q>\n", fmt.value(r.size), fmt.value(n.name), fmt.value(id), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(cls[:min(len(cls), 60)]))))))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "    %d elements under <%s id=%q class=%q>\n", fmt.value(r.size), fmt.value(n.name), fmt.value(id), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(cls[:min(len(cls), 60)]))))))
 	}
 }
 // The elements of the inserted subtrees of `entries` that are in the document are more than `limit`. Each is marked

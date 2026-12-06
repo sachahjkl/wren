@@ -3,7 +3,7 @@
 # A test simulates a failure, it does not wait for it (docs/testing.md, Waits): a fake at a seam, the loop's virtual clock, a condition, a gate of the test server.
 src/base/process_times_test.odin 1  # the system's count of a process's threads goes down some time after a thread ended: nothing signals it
 src/browser/platform_windows_test.odin 1  # poll of a flag set by the thread under test, bounded by one slot: what is checked is that thread's real wait
-src/e2e/e2e.odin 4  # stop_test: the thread of a test that failed waits to be ended by the runner; rest_until_frames and wait_at_rest turn the loop with nothing asking (rest_turns): wait_at_rest ends when the timers due within 500 ms have run with no frame, rest_until_frames on a count of frames
+src/e2e/e2e.odin 3  # rest_until_frames and wait_at_rest turn the loop with nothing asking (rest_turns): wait_at_rest ends when the timers due within 500 ms have run with no frame, rest_until_frames on a count of frames
 src/e2e/process.odin 1  # wait_for: what another process does to the disk or the registry, looked at until it holds: nothing can run its loop
 src/host/dialog_test.odin 1  # poll of the state the dialog's own thread sets, bounded: what is checked is that thread's real answer
 src/host/loop_test.odin 1  # a hammer of posts from many threads: each post signals the semaphore, the timeout only bounds a lost one

@@ -89,7 +89,7 @@ begin :: proc(t: ^testing.T, level: Level = Level.Pages, loc := #caller_location
 
 // With `defer`, after `begin`.
 end :: proc() {
-	if _, trace := os.lookup_env(context.temp_allocator, "WREN_E2E_TRACE"); trace { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "web %9.1f ms  %s\n", fmt.value(time.duration_milliseconds(os.tick_since(began))), fmt.value(began_name))) }
+	if _, trace := os.lookup_env(context.temp_allocator, "WREN_E2E_TRACE"); trace { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "web %9.1f ms  %s\n", fmt.value(time.duration_milliseconds(os.tick_since(began))), fmt.value(began_name))) }
 	drain()
 	embed.world_clear_settings(&world)
 	current = nil
@@ -303,5 +303,5 @@ zz_the_process_ends_with_nothing_left :: proc(t: ^testing.T) {
 	world_level = .None
 	testing.expect_value(t, testenv.mem_check("the web tests"), 0)
 	all := testhost.totals
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\n%d sections\n%d passed, %d failure(s), %d skipped\n", fmt.value(all.sections), fmt.value(all.passes), fmt.value(all.failures), fmt.value(all.skips)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "\n%d sections\n%d passed, %d failure(s), %d skipped\n", fmt.value(all.sections), fmt.value(all.passes), fmt.value(all.failures), fmt.value(all.skips)))
 }

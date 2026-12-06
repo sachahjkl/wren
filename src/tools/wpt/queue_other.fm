@@ -1,7 +1,58 @@
 #+build !windows
 #module wpt
 
+#import "base:target"
+#import "std:memory"
 #import "std:os"
+#import "std:strings"
+#import "std:sys/linux"
 
 // (os.pipe opens both ends close-on-exec: a child gets only what it is given)
 keep_from_children :: proc(f: ^os.File) {}
+
+child_process_start :: proc(cmd: []string, stdin, stdout, stderr: ^os.File) -> (os.Process, os.Error) {
+	if len(cmd) == 0 do return {}, .Invalid_Command
+	#if target.OS == .Linux {
+		a := context.temp_allocator
+		cstr :: proc(al: Allocator, s: string) -> [^]u8 {
+			b := memory.allocator_make_slice(al, u8, len(s) + 1)
+			if len(s) > 0 do copy(b[:len(s)], transmute([]u8)s)
+			b[len(s)] = 0
+			return raw_data(b)
+		}
+		exe := cmd[0]
+		if strings.index_byte(exe, '/') < 0 {
+			path_env := os.get_env(a, "PATH")
+			for dir in strings.split_alloc(a, path_env, ":") {
+				if len(dir) == 0 do continue
+				cand := (strings.join(a, []string{dir, exe}, "/") or_else "")
+				if os.path_exists(cand) { exe = cand; break }
+			}
+		}
+		argv := memory.allocator_make_slice(a, [^]u8, len(cmd) + 1)
+		for arg, i in cmd do argv[i] = cstr(a, arg)
+		argv[len(cmd)] = nil
+		env_src, _ := os.environ_list(a)
+		envp := memory.allocator_make_slice(a, [^]u8, len(env_src) + 1)
+		for ev, i in env_src do envp[i] = cstr(a, ev)
+		envp[len(env_src)] = nil
+		exe_c := cstr(a, exe)
+		pid := linux.process_fork()
+		if pid < 0 do return {}, .IO_Error
+		if pid == 0 {
+			if stdin != nil { _, _ = linux.dup2(i32(os.fd(stdin)), 0) }
+			if stdout != nil { _, _ = linux.dup2(i32(os.fd(stdout)), 1) }
+			if stderr != nil { _, _ = linux.dup2(i32(os.fd(stderr)), 2) }
+			_ = linux.process_execute(exe_c, raw_data(argv), raw_data(envp))
+			linux.process_exit(127)
+		}
+		return os.Process{pid = i32(pid), handle = rawptr(uintptr(pid)), running = true}, .None
+	} else {
+		return {}, .Unsupported
+	}
+}
+
+child_process_close :: proc(p: ^os.Process) {
+	p.handle = nil
+	p.running = false
+}

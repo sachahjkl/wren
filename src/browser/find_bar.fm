@@ -240,7 +240,7 @@ find_paint_item :: proc(fs: ^Find_State, l: ^Layout, dc: ^draw.Context, it: ^lay
 	// reached once with the bar closed (find.page nil: an access violation on the 3D transforms demo, 22/10, cause
 	// not found); the painter's state said otherwise: said once in the log, the highlight is skipped
 	if !fs.open || fs.page == nil {
-		if !fs.said_closed { fs.said_closed = true; log.error(fmt.printf_alloc(context.allocator, "find: matches painted with the find bar closed (open %v, page %p)", fmt.value(fs.open), fmt.value(fs.page))) }
+		if !fs.said_closed { fs.said_closed = true; log.error(fmt.printf_alloc(context.temp_allocator, "find: matches painted with the find bar closed (open %v, page %p)", fmt.value(fs.open), fmt.value(fs.page))) }
 		return
 	}
 	d := fs.page.doc

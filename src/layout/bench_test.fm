@@ -54,7 +54,7 @@ bench_passes :: proc(t: ^testing.T) {
 		return Input{doc = doc, styled = st, settings = set, text = api, viewport = vp, scale = 1.5, band_h = 256}
 	}
 	report :: proc(what: string, l: ^Layout, t0: time.Tick) {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-22s %v total %6.2f ms  [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]  laid %d rebuilt %d ahead %d/%d spliced %v %s\n", fmt.value(what), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(l.last_pass)), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(l.stats[0]), fmt.value(l.stats[1]), fmt.value(l.stats[2]), fmt.value(l.stats[3]), fmt.value(l.stats[4]), fmt.value(l.inc.last_laid), fmt.value(l.inc.last_rebuilt), fmt.value(l.pre_counts[1]), fmt.value(l.pre_counts[0]), fmt.value(l.inc.last_spliced), fmt.value(l.inc.fallback)))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%-22s %v total %6.2f ms  [tree %.2f layout %.2f finish %.2f display %.2f bands %.2f]  laid %d rebuilt %d ahead %d/%d spliced %v %s\n", fmt.value(what), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(l.last_pass)), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(l.stats[0]), fmt.value(l.stats[1]), fmt.value(l.stats[2]), fmt.value(l.stats[3]), fmt.value(l.stats[4]), fmt.value(l.inc.last_laid), fmt.value(l.inc.last_rebuilt), fmt.value(l.pre_counts[1]), fmt.value(l.pre_counts[0]), fmt.value(l.inc.last_spliced), fmt.value(l.inc.fallback)))
 	}
 	for round in 0 ..< 3 {
 		l.valid = false
@@ -62,7 +62,7 @@ bench_passes :: proc(t: ^testing.T) {
 		run(&l, input(doc, st, &set, api, vp))
 		report(fmt.printf_alloc(context.temp_allocator, "full %d", fmt.value(round)), &l, t0)
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d boxes, %d items\n", fmt.value(l.boxes.count), fmt.value(l.items.count)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%d boxes, %d items\n", fmt.value(l.boxes.count), fmt.value(l.items.count)))
 	for k in 0 ..< 6 {
 		vp.x = 1500 - f32(k + 1) * 37
 		t0 := os.tick_now()
@@ -99,7 +99,7 @@ bench_passes :: proc(t: ^testing.T) {
 		style.styled_destroy(old)
 		t3 := os.tick_now()
 		run(&l, input(doc, st, &set, api, vp))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  restyle %.2f ms, journal diff %.2f ms\n", fmt.value(time.duration_milliseconds(os.tick_diff(t0, t1))), fmt.value(time.duration_milliseconds(os.tick_diff(t1, t2)))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "  restyle %.2f ms, journal diff %.2f ms\n", fmt.value(time.duration_milliseconds(os.tick_diff(t0, t1))), fmt.value(time.duration_milliseconds(os.tick_diff(t1, t2)))))
 		if k == 0 {
 			// the same comparison shared by 7 threads, as the page does it
 			pool := host.thread_pool_make(7)
@@ -108,7 +108,7 @@ bench_passes :: proc(t: ^testing.T) {
 			for _ in 0 ..< 3 {
 				t4 := os.tick_now()
 				style.journal_diff(st, again, pool)
-				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  journal diff on 8 threads %.2f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t4)))))
+				_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "  journal diff on 8 threads %.2f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t4)))))
 				collections.array_alloc_clear(&again.journal.entries)
 			}
 			style.styled_destroy(again)
@@ -125,8 +125,8 @@ bench_passes :: proc(t: ^testing.T) {
 	style.journal_diff(old, st)
 	style.styled_destroy(old)
 	run(&l, input(doc, st, &set, api, vp))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "verification: %d failures %s\n", fmt.value(l.inc.verify_failures), fmt.value(l.inc.verify_report)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "verification: %d failures %s\n", fmt.value(l.inc.verify_failures), fmt.value(l.inc.verify_report)))
 	testing.expect(t, l.inc.verify_failures == 0)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "size_of(Box) = %d, Inline_Item = %d, Frag = %d, Display_Item = %d\n", fmt.value(size_of(Box)), fmt.value(size_of(Inline_Item)), fmt.value(size_of(Frag)), fmt.value(size_of(Display_Item))))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "size_of(Box) = %d, Inline_Item = %d, Frag = %d, Display_Item = %d\n", fmt.value(size_of(Box)), fmt.value(size_of(Inline_Item)), fmt.value(size_of(Frag)), fmt.value(size_of(Display_Item))))
 	memory.allocator_free_all(context.temp_allocator)
 }

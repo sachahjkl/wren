@@ -533,7 +533,7 @@ prepare :: proc(c: ^Client, h: base.Handle, d: Request_Desc) -> (job: ^Job, key:
 	if !ok || !(u.scheme == "http" || u.scheme == "https") { return nil, "", ERROR_BAD_URL }
 	// (the built-in stack checks the addresses it resolves; WinHTTP resolves on its own: only a name of this machine goes to it)
 	if c.settings.loopback_only && c.settings.backend == .Winhttp && !host_is_this_machine(u.host) && !host_never_resolves(u.host) {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wren net: %s is not this machine: refused (network.loopback_only: what is tested stays on loopback)\n", fmt.value(u.host)))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wren net: %s is not this machine: refused (network.loopback_only: what is tested stays on loopback)\n", fmt.value(u.host)))
 		return nil, "", ERROR_NOT_LOOPBACK
 	}
 

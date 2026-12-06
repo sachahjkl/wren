@@ -75,7 +75,7 @@ disk_start :: proc(d: ^Disk_Cache, dir: string) -> bool {
 	d.stop = false
 	d.writer = host.thread_start(disk_writer_main, d, priority = .Below_Normal, name = "wren-wasm-cache")
 	if d.writer == nil {
-		if d.warn != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s disabled: cannot start writer thread\n", fmt.value(d.warn))) }
+		if d.warn != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s disabled: cannot start writer thread\n", fmt.value(d.warn))) }
 		memory.allocator_free_string(context.allocator, d.dir)
 		d.dir = ""
 		return false
@@ -93,7 +93,7 @@ disk_key_load :: proc(d: ^Disk_Cache, path: string) -> bool {
 	}
 	// none, or unreadable (another user, another machine, damaged): a new key, so every old entry stops matching
 	fail :: proc(d: ^Disk_Cache, path, why: string, err: os.Error = nil) -> bool {
-		if d.warn != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s disabled: %s %s (%v)\n", fmt.value(d.warn), fmt.value(why), fmt.value(path), fmt.value(int(err)))) }
+		if d.warn != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s disabled: %s %s (%v)\n", fmt.value(d.warn), fmt.value(why), fmt.value(path), fmt.value(int(err)))) }
 		return false
 	}
 	if !random_fill(d.key[:]) { return fail(d, path, "no random key for") }

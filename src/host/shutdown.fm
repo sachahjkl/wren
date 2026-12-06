@@ -216,7 +216,7 @@ shutdown_watchdog :: proc(_: rawptr) {
 			last := fmt.printf_alloc(context.temp_allocator, "shutdown: still in step %q after %d ms: ending the process (the profile was saved before the teardown)", fmt.value(step), fmt.value(sd.force_ms))
 			shutdown_line(last, .Error)
 			// (on standard error at once too: the logger may write later, on another thread, and the process ends now)
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(last)))
+			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(last)))
 			if shutdown_on_force != nil { shutdown_on_force() }
 			shutdown_force_exit()
 		}
@@ -234,6 +234,6 @@ phase :: proc(name: string) {
 	}
 	if !sd.phases_on { return }
 	now := os.tick_now()
-	if sd.phase_name != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "phase %8.1f ms  %-34s (at %.1f ms)\n", fmt.value(time.duration_milliseconds(os.tick_diff(sd.phase_at, now))), fmt.value(sd.phase_name), fmt.value(time.duration_milliseconds(os.tick_diff(sd.phases_since, now))))) }
+	if sd.phase_name != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "phase %8.1f ms  %-34s (at %.1f ms)\n", fmt.value(time.duration_milliseconds(os.tick_diff(sd.phase_at, now))), fmt.value(sd.phase_name), fmt.value(time.duration_milliseconds(os.tick_diff(sd.phases_since, now))))) }
 	sd.phase_name, sd.phase_at = name, now
 }

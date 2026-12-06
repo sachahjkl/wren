@@ -1493,7 +1493,7 @@ trace_state_root :: proc(doc: ^dom.Document, target: base.Handle, c: ^css.Comple
 		}
 	}
 	n := dom.get(doc, target)
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "state restyle: whole subtree of <%s> by %s (state compound %d)\n", fmt.value(n != nil ? n.name : "?"), fmt.value(strings.allocator_builder_to_string(&sb)), fmt.value(k)))
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "state restyle: whole subtree of <%s> by %s (state compound %d)\n", fmt.value(n != nil ? n.name : "?"), fmt.value(strings.allocator_builder_to_string(&sb)), fmt.value(k)))
 }
 
 // Restyles only what a change from `s.state` to `new_state` can affect. Returns ok = false when the change cannot be

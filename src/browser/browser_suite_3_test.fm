@@ -345,7 +345,7 @@ tree_large_model_is_cheap :: proc(t: ^testing.T) {
 	start = os.tick_now()
 	for _ in 0 ..< 100 { tree_cull(collections.array_alloc_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out) }
 	cull_ms := time.duration_milliseconds(os.tick_since(start)) / 100
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "history tree, 5000 entries: model %.3f ms, cull %.4f ms (%d in view)\n", fmt.value(build_ms), fmt.value(cull_ms), fmt.value(out.count)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "history tree, 5000 entries: model %.3f ms, cull %.4f ms (%d in view)\n", fmt.value(build_ms), fmt.value(cull_ms), fmt.value(out.count)))
 	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower)
 	#if false {
 	} else {

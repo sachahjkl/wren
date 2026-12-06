@@ -152,7 +152,7 @@ cx_same :: proc(t: ^testing.T, f: ^Cx, what: string, scroll: f32 = 0, tol: int =
 	stats := composite_stats
 	b := cx_paint(f, false, scroll)
 	worst, count := cx_diff(a, b)
-	log.info(fmt.printf_alloc(context.allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Composite_Stats>")))
+	log.info(fmt.printf_alloc(context.temp_allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Composite_Stats>")))
 	// Under Vulkan (lavapipe on Linux), a replayed scroll matrix can shift a single conic-gradient or rounded-edge
 	// pixel by 1 ULP; keep exact `worst <= tol` on Direct3D 12 and allow at most a couple of seam pixels on Vulkan.
 	ok := worst <= tol
@@ -920,7 +920,7 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 	the_app.plane_settings.detach = false   // (the test's App)
 	again := cx_paint(&f, false)
 	worst, count := cx_diff(img, again)
-	log.info(fmt.printf_alloc(context.allocator, "detached vs merged: %d bytes differ, worst %d", fmt.value(count), fmt.value(worst)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "detached vs merged: %d bytes differ, worst %d", fmt.value(count), fmt.value(worst)))
 	inside := 0
 	for y in 120 ..< 180 { for x in 110 ..< 150 {
 		a, b := cx_px(img, x, y), cx_px(again, x, y)

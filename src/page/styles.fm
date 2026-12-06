@@ -504,7 +504,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 			if e.settings.inc_verify {
 				if diff := style.verify_styles(e, p.doc, p.styled, context.temp_allocator); diff != "" {
 					log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "style.incremental.verify: partial restyle differs from a full one: %s", fmt.value(diff)))
-					if style.trace_restyle() { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "style.incremental.verify: %s\n", fmt.value(diff))) }
+					if style.trace_restyle() { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "style.incremental.verify: %s\n", fmt.value(diff))) }
 
 				}
 			}
@@ -513,7 +513,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 	style.timeline_tick(p.anim.timeline, p.doc, p.styled, now)
 	animations_after_tick(p)
 	styles_note(full, dom_partial || sheet_partial, partial, cq_partial, mq_partial, os.tick_since(t0), why)
-	if style.trace_restyle() && (full || dom_partial || sheet_partial) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "style pass: %s %.1f ms, %d restyled, %d changed: %s\n", fmt.value(full ? "full" : "partial"), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(e.last_restyle.marked), fmt.value(e.last_restyle.changed), fmt.value(full ? why : ""))) }
+	if style.trace_restyle() && (full || dom_partial || sheet_partial) { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "style pass: %s %.1f ms, %d restyled, %d changed: %s\n", fmt.value(full ? "full" : "partial"), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(e.last_restyle.marked), fmt.value(e.last_restyle.changed), fmt.value(full ? why : ""))) }
 
 	if full { the_pages.styles_stats.full_bytes += i64(style.styled_bytes(p.styled)) }
 	return p.styled

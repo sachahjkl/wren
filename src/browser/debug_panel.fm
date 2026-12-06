@@ -107,7 +107,7 @@ debug_panel :: proc(app: ^App) {
 	if debug.act("Reload all tabs") {
 		for t in tabs_all(app) { if t.kind == .Web { reload(app, t) } }
 	}
-	if debug.act("Print") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(debug.odin_text(((proc(_v: Debug_State) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_State); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_State)} })(st)))))) }
+	if debug.act("Print") { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(debug.odin_text(((proc(_v: Debug_State) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_State); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_State)} })(st)))))) }
 }
 
 debug_state :: proc(app: ^App) -> (st: Debug_State) {

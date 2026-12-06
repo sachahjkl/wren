@@ -250,7 +250,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 				_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "build/demos_%s_%d.html", fmt.value(fi.name), fmt.value(iter)), transmute([]byte)strings.allocator_builder_to_string(&sb))
 			}
 			diff := demo_frame(d, dir)
-			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %v %v %v %v\n", fmt.value("step"), fmt.value(iter), fmt.value(what), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(d.vp[0]), fmt.value(d.vp[1]))), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))) }
+			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v %v\n", fmt.value("step"), fmt.value(iter), fmt.value(what), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(d.vp[0]), fmt.value(d.vp[1]))), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))) }
 			testing.expectf(t, diff == "", "%s step %d (%s): styles: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(diff))
 			lok := d.l.inc.verify_failures == 0
 			testing.expectf(t, lok, "%s step %d (%s): layout: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(d.l.inc.verify_report))

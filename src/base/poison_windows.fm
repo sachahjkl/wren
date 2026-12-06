@@ -130,11 +130,12 @@ poison_install :: proc "contextless" () {
 	imports := ([^]Import_Descriptor)(image + uintptr(nt.OptionalHeader.ImportTable.VirtualAddress))
 	pages := guard_begin()
 	for d := 0; imports[d].dll != 0; d += 1 {
+		if imports[d].names == 0 { continue }
 		names := ([^]u64)(image + uintptr(imports[d].names))
 		slots := ([^]uintptr)(image + uintptr(imports[d].slots))
 		for i := 0; names[i] != 0; i += 1 {
 			if names[i] & IMPORT_BY_ORDINAL != 0 { continue }
-			switch cstring(rawptr(image + uintptr(names[i]) + IMPORT_HINT_BYTES)) {
+			switch string(cstring(rawptr(image + uintptr(names[i]) + IMPORT_HINT_BYTES))) {
 			case "HeapFree":
 				real_free = Heap_Free(rawptr(slots[i]))
 				import_write(&slots[i], uintptr(rawptr(hooked_free)))
@@ -197,7 +198,7 @@ guard_fault :: proc "system" (info: ^windows.EXCEPTION_POINTERS) -> windows.LONG
 		}
 		text := strings.allocator_builder_make(heap_alloc())
 		write_stack(&text, stack)
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "memory: fatal: an access to freed memory: %p at %p, base %p, thread %d\n%s\n", fmt.value(rawptr(rec.ExceptionInformation[1])), fmt.value(rec.ExceptionAddress), fmt.value(rawptr(windows.GetModuleHandleW(nil))), fmt.value(windows.GetCurrentThreadId()), fmt.value(strings.allocator_builder_to_string(&text))))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: fatal: an access to freed memory: %p at %p, base %p, thread %d\n%s\n", fmt.value(rawptr(rec.ExceptionInformation[1])), fmt.value(rec.ExceptionAddress), fmt.value(rawptr(windows.GetModuleHandleW(nil))), fmt.value(windows.GetCurrentThreadId()), fmt.value(strings.allocator_builder_to_string(&text))))
 	}
 	return GUARD_CONTINUE_SEARCH
 }

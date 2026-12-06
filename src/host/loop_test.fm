@@ -556,7 +556,7 @@ now_ns_costs_a_test_of_a_pointer :: proc(t: ^testing.T) {
 		for _ in 0 ..< NOW_BENCH_CALLS { sink += now_ns(&l) }
 		best_loop = min(best_loop, f64(time.duration_nanoseconds(os.tick_since(t1))) / NOW_BENCH_CALLS)
 	}
-	log.info(fmt.printf_alloc(context.allocator, "now_ns: %.2f ns per call, the system's clock alone %.2f ns (%d calls, best of %d; sum %d)", fmt.value(best_loop), fmt.value(best_direct), fmt.value(NOW_BENCH_CALLS), fmt.value(NOW_BENCH_ROUNDS), fmt.value(sink)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "now_ns: %.2f ns per call, the system's clock alone %.2f ns (%d calls, best of %d; sum %d)", fmt.value(best_loop), fmt.value(best_direct), fmt.value(NOW_BENCH_CALLS), fmt.value(NOW_BENCH_ROUNDS), fmt.value(sink)))
 }
 
 // Posts to the loop: how many a second from several threads at once, and how long one takes from post to run when the
@@ -620,5 +620,5 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 	thread.join(th)
 	thread.destroy(th)
 	slice.sort(ping.lat[:])
-	log.info(fmt.printf_alloc(context.allocator, "posts through the running loop: %.1f M/s from %d thread, %.1f M/s from %d at once; alone: one thread posts %.1f M/s, the loop takes and runs %.1f M/s; post to run on a waiting loop: median %.2f us, 99th %.2f us", fmt.value(few), fmt.value(POST_BENCH_FEW_THREADS), fmt.value(many), fmt.value(POST_BENCH_MANY_THREADS), fmt.value(POST_BENCH_POSTS / alone_post / 1e6), fmt.value(POST_BENCH_POSTS / alone_run / 1e6), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS / 2]) / 1e3), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS * 99 / 100]) / 1e3)))
+	log.info(fmt.printf_alloc(context.temp_allocator, "posts through the running loop: %.1f M/s from %d thread, %.1f M/s from %d at once; alone: one thread posts %.1f M/s, the loop takes and runs %.1f M/s; post to run on a waiting loop: median %.2f us, 99th %.2f us", fmt.value(few), fmt.value(POST_BENCH_FEW_THREADS), fmt.value(many), fmt.value(POST_BENCH_MANY_THREADS), fmt.value(POST_BENCH_POSTS / alone_post / 1e6), fmt.value(POST_BENCH_POSTS / alone_run / 1e6), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS / 2]) / 1e3), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS * 99 / 100]) / 1e3)))
 }
