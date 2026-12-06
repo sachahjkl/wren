@@ -273,7 +273,7 @@ ext_write_method :: proc(o: ^Out, it: ^Ext_Item, written_args: ^collections.Map(
 		wl(o, "\t{}(x)", it.host_name)
 		wl(o, "}}")
 		wl(o, "")
-		wl(o, "{} :: proc(args: json.Array) -> string {{ return args.count > 0 ? ext_signature_error({:q}) : \"\" }}", check, sig)
+		wl(o, "{} :: proc(args: json.Array) -> string {{ return args.items.count > 0 ? ext_signature_error({:q}) : \"\" }}", check, sig)
 		wl(o, "")
 		return
 	}

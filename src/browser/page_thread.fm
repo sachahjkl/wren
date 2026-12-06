@@ -152,7 +152,10 @@ page_thread_main :: proc(data: rawptr) {
 		page.bind(&p.job.app.pages)
 		layout_job_run(&p.job)
 		used := temp.total_allocated
-		grew := own && !base.arena_one_block(&temp)
+		grew := false
+		#if !base.POISON_MEMORY {
+			grew = own && !base.arena_one_block(&temp)
+		}
 		memory.free_all(context.temp_allocator)
 		shrink := p.shrink_temp.exchange(false, .Acq_Rel)
 		if (grew || shrink) && own {
