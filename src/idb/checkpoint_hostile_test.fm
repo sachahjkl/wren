@@ -62,7 +62,7 @@ a_hostile_checkpoint_is_refused_not_trusted :: proc(t: ^testing.T) {
 		{top, 0, 0, 0}, {0, top, 0, 0}, {top, top, 0, 0}, {max(u64), 1, 0, 0}, {1, max(u64), 0, 0}, {max(u64) / 2, max(u64) / 2 + 2, 0, 0},
 		{0, 0, 1, 0}, {0, 4, 5, 0}, {0, 0, 0, top}, {0, 0, 0, max(u64)}, {1 << 40, 0, 0, 0}, {0, 1 << 40, 0, 0},
 	}) {
-		testing.expectf(t, !reads_as(t, "section", hostile_checkpoint(8, c), 100), "section %v is refused", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+		testing.expectf(t, !reads_as(t, "section", hostile_checkpoint(8, c), 100), "section %v is refused", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
 	}
 }
 

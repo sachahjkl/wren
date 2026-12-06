@@ -138,11 +138,11 @@ clip_path_geometry :: proc(t: ^testing.T) {
 	s := clip_path_shape(&f.l, bi_of(f, "in"))
 	// border box 130 x 110 at y = 0; insets 10 / 26 / 5 / 0
 	testing.expectf(t, s.kind == .Rect && s.rect.min == b.abs + {0, 10} && s.rect.max == b.abs + {104, 105}, "inset rect %v", fmt.value("<Rect>"))
-	testing.expectf(t, s.radii == {8, 4, 4, 8}, "round 8px 4px: tl br = 8, tr bl = 4 (draw order tl bl tr br): %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(s.radii[0]), fmt.value(s.radii[1]), fmt.value(s.radii[2]), fmt.value(s.radii[3]))))
+	testing.expectf(t, s.radii == {8, 4, 4, 8}, "round 8px 4px: tl br = 8, tr bl = 4 (draw order tl bl tr br): %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(s.radii[0]), fmt.value(s.radii[1]), fmt.value(s.radii[2]), fmt.value(s.radii[3]))))
 
 	ci := clip_path_shape(&f.l, bi_of(f, "ci"))
 	cb := &f.l.boxes.data[bi_of(f, "ci")]
-	testing.expectf(t, ci.kind == .Ellipse && ci.center == cb.abs + {30, 30} && ci.radius == {30, 30}, "closest side at 30px: %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(ci.center[0]), fmt.value(ci.center[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(ci.radius[0]), fmt.value(ci.radius[1]))))
+	testing.expectf(t, ci.kind == .Ellipse && ci.center == cb.abs + {30, 30} && ci.radius == {30, 30}, "closest side at 30px: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ci.center[0]), fmt.value(ci.center[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ci.radius[0]), fmt.value(ci.radius[1]))))
 	cr := clip_path_shape(&f.l, bi_of(f, "cr"))
 	want := f32(50) * math.sqrt(f32(100 * 100 + 60 * 60)) / math.SQRT_TWO / 100
 	testing.expectf(t, near(cr.radius.x, want), "circle(50%%): of sqrt(w^2 + h^2) / sqrt 2: %v want %v", fmt.value(cr.radius.x), fmt.value(want))
@@ -150,7 +150,7 @@ clip_path_geometry :: proc(t: ^testing.T) {
 	eb := &f.l.boxes.data[bi_of(f, "el")]
 	e := clip_path_shape(&f.l, bi_of(f, "el"))
 	// content box 100 x 60 at (10, 10) of the border box
-	testing.expectf(t, e.center == eb.abs + {110, 10} && e.radius == {25, 24}, "ellipse in the content box: %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(e.center[0]), fmt.value(e.center[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(e.radius[0]), fmt.value(e.radius[1]))))
+	testing.expectf(t, e.center == eb.abs + {110, 10} && e.radius == {25, 24}, "ellipse in the content box: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(e.center[0]), fmt.value(e.center[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(e.radius[0]), fmt.value(e.radius[1]))))
 
 	p := clip_path_shape(&f.l, bi_of(f, "po"))
 	pb := &f.l.boxes.data[bi_of(f, "po")]
@@ -159,7 +159,7 @@ clip_path_geometry :: proc(t: ^testing.T) {
 
 	bo := clip_path_shape(&f.l, bi_of(f, "bo"))
 	bb := &f.l.boxes.data[bi_of(f, "bo")]
-	testing.expectf(t, bo.kind == .Rect && bo.rect.min == bb.abs + 10 && bo.radii == {10, 10, 10, 10}, "padding-box with inner radii: %v %v", fmt.value("<Rect>"), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(bo.radii[0]), fmt.value(bo.radii[1]), fmt.value(bo.radii[2]), fmt.value(bo.radii[3]))))
+	testing.expectf(t, bo.kind == .Rect && bo.rect.min == bb.abs + 10 && bo.radii == {10, 10, 10, 10}, "padding-box with inner radii: %v %v", fmt.value("<Rect>"), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(bo.radii[0]), fmt.value(bo.radii[1]), fmt.value(bo.radii[2]), fmt.value(bo.radii[3]))))
 	ma := clip_path_shape(&f.l, bi_of(f, "ma"))
 	mb := &f.l.boxes.data[bi_of(f, "ma")]
 	testing.expectf(t, ma.rect.min == mb.abs - {7, 5} && ma.rect.max == {800, mb.abs.y + mb.size.y + 5}, "margin-box (the used right margin fills the line): %v", fmt.value("<Rect>"))

@@ -132,7 +132,7 @@ check_unicode_scalars :: proc(r: ^Report) {
 			ores: [3]u32
 			on := ucd.full_case(&ores, c, ucd.Case_Conv(conv))
 			if int(cn) != on || !eq_prefix(ores[:], cres[:], on) {
-				note_fail(r, fmt.printf_alloc(context.temp_allocator, "case_conv(U+%04X, conv=%d): odin=%v(%d) c=%v(%d)", fmt.value(c), fmt.value(conv), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(ores[0]), fmt.value(ores[1]), fmt.value(ores[2]))), fmt.value(on), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(cres[0]), fmt.value(cres[1]), fmt.value(cres[2]))), fmt.value(cn)))
+				note_fail(r, fmt.printf_alloc(context.temp_allocator, "case_conv(U+%04X, conv=%d): odin=%v(%d) c=%v(%d)", fmt.value(c), fmt.value(conv), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(ores[0]), fmt.value(ores[1]), fmt.value(ores[2]))), fmt.value(on), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(cres[0]), fmt.value(cres[1]), fmt.value(cres[2]))), fmt.value(cn)))
 			}
 		}
 	}
@@ -252,7 +252,7 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 			cn := cshim_normalize(raw_data(src), i32(n), i32(fi), raw_data(cout), 64)
 			if cn < 0 { continue }
 			if len(og) != int(cn) || !slice_eq(og, cout[:int(cn)]) {
-				note_fail(r, fmt.printf_alloc(context.temp_allocator, "normalize(form=%d, %v): odin=%v c=%v", fmt.value(fi), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(src)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(og)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(cout[:int(cn)]))))))
+				note_fail(r, fmt.printf_alloc(context.temp_allocator, "normalize(form=%d, %v): odin=%v c=%v", fmt.value(fi), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(src)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(og)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(cout[:int(cn)]))))))
 			}
 		}
 		memory.allocator_free_all(context.temp_allocator)

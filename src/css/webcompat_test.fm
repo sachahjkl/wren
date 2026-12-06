@@ -93,7 +93,7 @@ colors_in_every_space :: proc(t: ^testing.T) {
 	for c in cases {
 		col, ok := color_of(c.src, a)
 		good := ok && math.absolute(col.r * 255 - c.r) < 2.5 && math.absolute(col.g * 255 - c.g) < 2.5 && math.absolute(col.b * 255 - c.b) < 2.5 && math.absolute(col.a - c.alpha) < 0.01
-		testing.expectf(t, good, "%s = %v, want %v %v %v / %v", fmt.value(c.src), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value((col * 255)[0]), fmt.value((col * 255)[1]), fmt.value((col * 255)[2]), fmt.value((col * 255)[3]))), fmt.value(c.r), fmt.value(c.g), fmt.value(c.b), fmt.value(c.alpha))
+		testing.expectf(t, good, "%s = %v, want %v %v %v / %v", fmt.value(c.src), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value((col * 255)[0]), fmt.value((col * 255)[1]), fmt.value((col * 255)[2]), fmt.value((col * 255)[3]))), fmt.value(c.r), fmt.value(c.g), fmt.value(c.b), fmt.value(c.alpha))
 	}
 	// currentcolor inside a function needs the element's color
 	_, ok1 := color_of("color-mix(in srgb, currentcolor, red)", a)
@@ -123,7 +123,7 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
 	kinds := collections.array_alloc_make(context.temp_allocator, Rule_Kind, 0)
 	for r in s.rules { collections.array_alloc_append(&kinds, r.kind) }
-	testing.expectf(t, len(s.rules) == 6, "rules kept: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&kinds))))))
+	testing.expectf(t, len(s.rules) == 6, "rules kept: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&kinds))))))
 	if len(s.rules) < 6 { return }
 	i1 := s.rules[0]
 	testing.expect(t, i1.kind == .Import && i1.layer == "base.reset" && len(i1.supports) > 0 && len(i1.media) == 1, "@import layer() supports() media")

@@ -45,7 +45,7 @@ rect :: proc(f: ^Fixture, id: string) -> Rect {
 is_ :: proc(t: ^testing.T, f: ^Fixture, id: string, x, y, w, h: f32, loc := #caller_location) {
 	r := rect(f, id)
 	got := [4]f32{r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y}
-	testing.expectf(t, got == [4]f32{x, y, w, h}, "#%s at %v, want %v", fmt.value(id), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(got[0]), fmt.value(got[1]), fmt.value(got[2]), fmt.value(got[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(([4]f32{x, y, w, h})[0]), fmt.value(([4]f32{x, y, w, h})[1]), fmt.value(([4]f32{x, y, w, h})[2]), fmt.value(([4]f32{x, y, w, h})[3]))), loc = loc)
+	testing.expectf(t, got == [4]f32{x, y, w, h}, "#%s at %v, want %v", fmt.value(id), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(got[0]), fmt.value(got[1]), fmt.value(got[2]), fmt.value(got[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(([4]f32{x, y, w, h})[0]), fmt.value(([4]f32{x, y, w, h})[1]), fmt.value(([4]f32{x, y, w, h})[2]), fmt.value(([4]f32{x, y, w, h})[3]))), loc = loc)
 }
 
 @(private = "file")

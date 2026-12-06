@@ -2,10 +2,19 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
+#import "std:log"
 #import "std:memory"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
+#import "wb:base"
+
+@(private = "file")
+e2e_stderr_logger :: proc(data: rawptr, level: log.Level, text: string, options: log.Options, location: Source_Place) {
+	_, _, _, _ = data, level, options, location
+	_ = os.write_standard_error(text)
+	_ = os.write_standard_error("\n")
+}
 
 E2e_Test :: struct {
 	name: string,
@@ -21,6 +30,7 @@ main :: proc() {
 	_ctx := context
 	_ctx.allocator = heap
 	_ctx.temp_allocator = os.growing_arena_allocator(&temp_arena)
+	_ctx.logger = Logger{procedure = transmute(rawptr)(e2e_stderr_logger), data = nil}
 	context = _ctx
 
 	all := collections.array_alloc_make(heap, E2e_Test, 700)
@@ -89,6 +99,7 @@ main :: proc() {
 			passed += 1
 		}
 		memory.allocator_free_all(context.temp_allocator)
+		memory.allocator_free_all(base.process_context().temp_allocator)
 	}
 
 	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "PASS %d FAIL %d TOTAL %d\n", fmt.value(passed), fmt.value(failed), fmt.value(passed + failed)))

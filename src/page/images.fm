@@ -368,6 +368,7 @@ Guest_Decode :: struct { job: images.Job_Id, promise: u64, owner: u32 }
 
 Page_Images :: struct {
 	ready:      bool,
+	followed:   bool,                   // images_sync or image_element was called (not just queue_element_event)
 	doc:        ^dom.Document,          // the tree the element handles belong to
 	elements:   collections.Map(base.Handle, ^Img_Element),
 	requests:   collections.Map(string, ^Img_Request),
@@ -801,6 +802,7 @@ is_image_element :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 @(private)
 image_element :: proc(p: ^Page, h: base.Handle) -> ^Img_Element {
 	images_init(p)
+	p.images.followed = true
 	images_adopt_document(p)
 	if !is_image_element(p.doc, h) { return nil }
 	el, ok := collections.map_alloc_get(&p.images.elements, h)
@@ -844,6 +846,7 @@ images_adopt_document :: proc(p: ^Page) {
 images_sync :: proc(p: ^Page) {
 	if p == nil || p.closed || p.worker != nil { return }
 	images_init(p)
+	p.images.followed = true
 	images_adopt_document(p)
 	if the_pages.image_cache.ready { the_pages.image_cache.settings, the_pages.image_cache.limit = p.settings.images, p.settings.images.cache_max_bytes }
 	pi := &p.images
@@ -1404,8 +1407,8 @@ css_images_sync :: proc(p: ^Page) {
 	records := pi.css_records
 	pi.css_records = s.image_records
 	// no style made since with images, none used before, no animated record: nothing to request, nothing to release
-	if len(s.overlaid) == 0 && s.image_records == 0 && pi.css_urls.count == 0 && pi.css_user_count == 0 { pi.css_pass = s.pass_id; return }
-	if s.pass_id == pi.css_pass && since != 0 && len(s.overlaid) == 0 && s.image_records == records && pi.css_user_count == 0 { return }
+	if s.overlaid.count == 0 && s.image_records == 0 && pi.css_urls.count == 0 && pi.css_user_count == 0 { pi.css_pass = s.pass_id; return }
+	if s.pass_id == pi.css_pass && since != 0 && s.overlaid.count == 0 && s.image_records == records && pi.css_user_count == 0 { return }
 	if changes, ok := style.journal_since(s, since); ok && since != 0 && s.pass_id == pi.css_pass {
 		users_before := pi.css_user_count
 		last_user := false

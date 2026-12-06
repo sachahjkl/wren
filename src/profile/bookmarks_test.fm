@@ -150,10 +150,10 @@ bookmarks_move_to_a_place :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, bookmark_move_to(&items, a, 0, 2))   // after b and f
 	o := order(collections.array_alloc_slice(&items), 0)
-	testing.expectf(t, len(o) == 3 && o[0] == b && o[1] == f && o[2] == a, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(o)))))
+	testing.expectf(t, len(o) == 3 && o[0] == b && o[1] == f && o[2] == a, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o)))))
 	testing.expect(t, bookmark_move_to(&items, b, f, 0))   // into f, first
 	o = order(collections.array_alloc_slice(&items), f)
-	testing.expectf(t, len(o) == 2 && o[0] == b && o[1] == c, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(o)))))
+	testing.expectf(t, len(o) == 2 && o[0] == b && o[1] == c, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o)))))
 	testing.expect(t, !bookmark_move_to(&items, f, f, 0), "not into itself")
 }
 

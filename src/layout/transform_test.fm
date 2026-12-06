@@ -69,10 +69,10 @@ transform_stacking_and_containing_block :: proc(t: ^testing.T) {
 	testing.expect(t, cold(f, "x").cb == ti && .Fixed not_in xb.flags, "... and its fixed ones, which no longer stick to the viewport")
 	testing.expect(t, .Fixed in yb.flags && cold(f, "y").cb == 0, "a fixed box outside stays fixed")
 	ra, _ := box_of(&f.l, el(f, "a"), f.vp, 0)
-	testing.expectf(t, close(ra.border.min, {5, 55}), "absolute box laid out in the transformed box: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(ra.border.min[0]), fmt.value(ra.border.min[1]))))
-	testing.expectf(t, ra.transformed && close(ra.bounds.min, {15, 55}), "and drawn with its transform: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(ra.bounds.min[0]), fmt.value(ra.bounds.min[1]))))
+	testing.expectf(t, close(ra.border.min, {5, 55}), "absolute box laid out in the transformed box: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ra.border.min[0]), fmt.value(ra.border.min[1]))))
+	testing.expectf(t, ra.transformed && close(ra.bounds.min, {15, 55}), "and drawn with its transform: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ra.bounds.min[0]), fmt.value(ra.bounds.min[1]))))
 	rx, _ := box_of(&f.l, el(f, "x"), f.vp, 0)
-	testing.expectf(t, close(rx.bounds.min, {10, 50}), "fixed box inside the transformed box: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(rx.bounds.min[0]), fmt.value(rx.bounds.min[1]))))
+	testing.expectf(t, close(rx.bounds.min, {10, 50}), "fixed box inside the transformed box: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(rx.bounds.min[0]), fmt.value(rx.bounds.min[1]))))
 	ry, _ := box_of(&f.l, el(f, "y"), f.vp, 300)
 	testing.expectf(t, ry.fixed && !ry.transformed, "fixed box outside: %v", fmt.value("<Box_Rects>"))
 	testing.expect(t, hit(f, 22, 62) == el(f, "a"), "hit through the translation")
@@ -91,8 +91,8 @@ transform_nested_matrices :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	r, ok := box_of(&f.l, el(f, "i"), f.vp, 0)
 	testing.expect(t, ok && r.transformed)
-	testing.expectf(t, close(r.quad[0], {100, 10}), "inner top-left: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(r.quad[0][0]), fmt.value(r.quad[0][1]))))
-	testing.expectf(t, close(r.quad[2], {80, 30}), "inner bottom-right: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(r.quad[2][0]), fmt.value(r.quad[2][1]))))
+	testing.expectf(t, close(r.quad[0], {100, 10}), "inner top-left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(r.quad[0][0]), fmt.value(r.quad[0][1]))))
+	testing.expectf(t, close(r.quad[2], {80, 30}), "inner bottom-right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(r.quad[2][0]), fmt.value(r.quad[2][1]))))
 	testing.expect(t, hit(f, 90, 20) == el(f, "i"), "the inner box where it shows")
 	testing.expect(t, hit(f, 5, 5) != el(f, "i") , "not where it is laid out")
 	// scrolled document: the matrices follow
@@ -117,7 +117,7 @@ transform_hit_rotated_45 :: proc(t: ^testing.T) {
 	testing.expectf(t, close(b.border.min, {100, 100}), "local rect stays the layout rect: %v", fmt.value("<Rect>"))
 	p := box_point_to_local(b, {150, 150 - d + 1})   // just below the top vertex
 	// the top vertex is the top-left corner turned 45 degrees clockwise
-	testing.expectf(t, close(p, {100.7, 100.7}, 0.2) && rect_contains(b.border, p), "point to local %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+	testing.expectf(t, close(p, {100.7, 100.7}, 0.2) && rect_contains(b.border, p), "point to local %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
 }
 
 @(test)
@@ -128,7 +128,7 @@ transform_overflow_and_rounded_clip :: proc(t: ^testing.T) {
 </body>`)
 	defer fixture_unload(f)
 	m, ok := scroll_max(&f.l, el(f, "sc"))
-	testing.expectf(t, ok && math.absolute(m.y - 150) < 0.5, "transformed overflow scrolls: %v %v", fmt.value(ok), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(m[0]), fmt.value(m[1]))))
+	testing.expectf(t, ok && math.absolute(m.y - 150) < 0.5, "transformed overflow scrolls: %v %v", fmt.value(ok), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(m[0]), fmt.value(m[1]))))
 	testing.expect(t, hit(f, 50, 150) == el(f, "fill"), "inside the rounded clip")
 	testing.expect(t, hit(f, 3, 103) != el(f, "fill"), "the corner is clipped away")
 	cb := bx(f, "rc")
@@ -143,7 +143,7 @@ transform_wheel_on_rotated_scroller :: proc(t: ^testing.T) {
 	// rotated around its center (250, 50): the box still covers 200..300 x 0..100
 	testing.expect(t, scroll_wheel(&f.l, {250, 50}, {0, 40}, f.vp, 0), "the wheel over the rotated scroller scrolls it")
 	off, _ := scroll_of(&f.l, el(f, "rs"))
-	testing.expectf(t, math.absolute(off.y - 40) < 0.01, "scrolled by 40: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(off[0]), fmt.value(off[1]))))
+	testing.expectf(t, math.absolute(off.y - 40) < 0.01, "scrolled by 40: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(off[0]), fmt.value(off[1]))))
 	testing.expect(t, !scroll_wheel(&f.l, {150, 50}, {0, 40}, f.vp, 0), "nothing scrollable elsewhere")
 }
 

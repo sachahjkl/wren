@@ -443,7 +443,7 @@ download_folder_default :: proc(app: ^App) {
 	app_invalidate(app, .Chrome)
 }
 
-dl_now_ms :: proc() -> i64 { return (time.now())._nsec / 1e6 }
+dl_now_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 
 @(private = "file")
 download_cfg :: proc(app: ^App) {

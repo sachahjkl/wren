@@ -26,6 +26,15 @@ fmt :: #import "std:format"
 #import "std:memory"
 #import "base:target"
 
+#if target.OS == .Windows {
+	@(private = "file")
+	kernel32_mem :: #foreign "system:Kernel32.lib"
+	@(private = "file", default_calling_convention = "system")
+	#foreign kernel32_mem {
+		RtlCaptureStackBackTrace :: proc(frames_to_skip, frames_to_capture: u32, backtrace: [^]rawptr, hash: ^u32) -> u16 ---
+	}
+}
+
 TRACK_MEMORY :: #config(WREN_TRACK_MEMORY, false)
 
 @(private) heap_alloc :: #force_inline proc "contextless" () -> Allocator { return os.heap_allocator() }
@@ -56,7 +65,7 @@ ensure_temp_allocator :: #force_inline proc() -> Context {
 // The context of code that has none of its own: the process heap, or the tracker of a check build, and the process's log.
 process_context :: #force_inline proc "contextless" () -> Context {
 	c := Context{allocator = os.heap_allocator(), temp_allocator = default_temp_allocator()}
-	#if POISON_MEMORY && target.OS == .Linux { c.allocator = poison_heap_allocator() }
+	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { c.allocator = poison_heap_allocator() }
 	#if TRACK_MEMORY { c.allocator = Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := tracker_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), &tracker} }
 	#if POISON_MEMORY { c.temp_allocator = poison_temp_allocator() }
 	if sync.atomic_load_explicit(&process_logger_on, .Acquire) { c.logger = process_logger_value }
@@ -89,13 +98,13 @@ process_logger :: proc "contextless" () -> (Logger, bool) {
 }
 
 process_allocator :: #force_inline proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := tracker_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), &tracker} } else #if POISON_MEMORY && target.OS == .Linux { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := tracker_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), &tracker} } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
 }
 
 // For data kept until the process ends on purpose (built once, never replaced): never reported as a leak. Frees are
 // allowed (a table rebuilt by a test), the block is then forgotten like any other.
 permanent_allocator :: proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := tracker_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), &permanent_marker} } else #if POISON_MEMORY && target.OS == .Linux { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := tracker_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), &permanent_marker} } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
 }
 
 Mem_Stats :: struct {
@@ -255,7 +264,12 @@ mem_forget_live :: proc() {
 
 @(private)
 tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
-	heap := os.heap_allocator()
+	meta_heap := os.heap_allocator()
+	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) {
+		heap := poison_heap_allocator()
+	} else {
+		heap := meta_heap
+	}
 	permanent := data == &permanent_marker
 	t := &tracker
 	#partial switch mode {
@@ -265,11 +279,17 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		return nil, .Mode_Not_Implemented
 	}
 	stack: Stack
-	_ = want_stacks()
+	if want_stacks() {
+		#if target.OS == .Windows {
+			raw_frames: [STACK_DEPTH]rawptr
+			n := int(RtlCaptureStackBackTrace(2, STACK_DEPTH, &raw_frames[0], nil))
+			for i in 0 ..< min(n, STACK_DEPTH) { stack[i] = uintptr(raw_frames[i]) }
+		}
+	}
 
 	sync.mutex_lock(&t.lock)
 	defer sync.mutex_unlock(&t.lock)
-	_ctx_0 := context; _ctx_0.allocator = heap; context = _ctx_0   // the tracker's own maps
+	_ctx_0 := context; _ctx_0.allocator = meta_heap; context = _ctx_0   // the tracker's own maps
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		r, err := (proc(_p: rawptr, _d: rawptr, _m: memory.Allocator_Mode, _sz: int, _al: int, _om: rawptr, _os: int) -> ([]u8, memory.Allocator_Error) { if _p == nil do return nil, .Invalid_Argument; _cb := transmute(memory.Allocator_Proc)_p; _res, _ok := _cb(_d, _m, _sz, _al, _om, _os); return _res, .None if _ok else .Out_Of_Memory })(heap.procedure, heap.data, mode, size, alignment, old_memory, old_size)
@@ -348,6 +368,8 @@ want_stacks :: proc "contextless" () -> bool {
 
 @(private)
 write_stack :: proc(b: ^strings.Allocator_Builder, stack: Stack) {
-	_ = b
-	_ = stack
+	for addr in stack {
+		if addr == 0 { break }
+		fmt.printf_builder(b, "    0x%x\n", fmt.value(u64(addr)))
+	}
 }

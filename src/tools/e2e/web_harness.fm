@@ -259,7 +259,7 @@ Wait_Note :: struct { pr: ^Probe, text: string }
 
 // Runs the loop until the page has said `wrenTest.note(text)`.
 wait_note :: proc(pr: ^Probe, text: string, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	ok := wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "%q from the page; its last lines: %v", fmt.value(text), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), Wait_Note{pr, text}, proc(w: Wait_Note) -> bool {
+	ok := wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "%q from the page; its last lines: %v", fmt.value(text), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), Wait_Note{pr, text}, proc(w: Wait_Note) -> bool {
 		testhost.flush(&w.pr.section, w.pr.t)
 		return testhost.noted(&w.pr.section, w.text)
 	}, seconds, loc)
@@ -268,7 +268,7 @@ wait_note :: proc(pr: ^Probe, text: string, seconds := DEFAULT_WAIT, loc := #cal
 
 // The page's script says it is over (`wrenTest.done()`), and the test waits for that.
 wait_done :: proc(pr: ^Probe, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	return wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "the end of %s; its last lines: %v", fmt.value(pr.section.name), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), pr, proc(pr: ^Probe) -> bool {
+	return wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "the end of %s; its last lines: %v", fmt.value(pr.section.name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), pr, proc(pr: ^Probe) -> bool {
 		testhost.flush(&pr.section, pr.t)
 		return pr.section.finished
 	}, seconds, loc)

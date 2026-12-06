@@ -63,7 +63,7 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 					if e2e.pixel(before, x, y) != e2e.pixel(shot, x, y) { same = false; break }
 				}
 			}
-			testing.expectf(t, same, "capture %d: nothing but the video changes: the region %v did", fmt.value(i), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
+			testing.expectf(t, same, "capture %d: nothing but the video changes: the region %v did", fmt.value(i), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
 		}
 		if at(before, VIDEO_A) != at(shot, VIDEO_A) || at(before, VIDEO_B) != at(shot, VIDEO_B) { moved += 1 }
 	}

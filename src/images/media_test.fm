@@ -56,7 +56,7 @@ corners :: proc(t: ^testing.T, name: string, img: ^Image, want: [4][4]u8, tol: i
 	at := [4][2]int{{2, 2}, {img.width - 3, 2}, {2, img.height - 3}, {img.width - 3, img.height - 3}}
 	for w, i in want {
 		got := px(img, 0, at[i][0], at[i][1])
-		testing.expectf(t, close(got, w, tol), "%s: corner %d is %v, want %v", fmt.value(name), fmt.value(i), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(got[0]), fmt.value(got[1]), fmt.value(got[2]), fmt.value(got[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(w[0]), fmt.value(w[1]), fmt.value(w[2]), fmt.value(w[3]))))
+		testing.expectf(t, close(got, w, tol), "%s: corner %d is %v, want %v", fmt.value(name), fmt.value(i), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(got[0]), fmt.value(got[1]), fmt.value(got[2]), fmt.value(got[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(w[0]), fmt.value(w[1]), fmt.value(w[2]), fmt.value(w[3]))))
 	}
 }
 
@@ -105,7 +105,7 @@ avif_animation_and_colour :: proc(t: ^testing.T) {
 	// Display P3 (nclx primaries 12): converted to sRGB; with colour management off, taken as sRGB
 	p3, _, perr := decode_media(t, "p3.avif")
 	defer image_destroy(p3)
-	testing.expect(t, perr == .None && close(px(p3, 0, 8, 8), {0, 163, 40, 255}, 3), fmt.printf_alloc(context.temp_allocator, "P3 converted: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[0]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[1]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[2]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[3])))))
+	testing.expect(t, perr == .None && close(px(p3, 0, 8, 8), {0, 163, 40, 255}, 3), fmt.printf_alloc(context.temp_allocator, "P3 converted: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[0]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[1]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[2]), fmt.value((p3 != nil ? px(p3, 0, 8, 8) : [4]u8{})[3])))))
 	off := LIMITS_DEFAULT
 	off.color_manage = false
 	raw, _, _ := decode_media(t, "p3.avif", Decode_Options{limits = off})
@@ -134,7 +134,7 @@ webp_files :: proc(t: ^testing.T) {
 	if err == .None {
 		testing.expect(t, info.animated && len(img.frames) == 3, "three frames")
 		testing.expect(t, img.frames[0].delay_ms == 100 && img.frames[1].delay_ms == 200 && img.frames[2].delay_ms == 300, "delays")
-		testing.expectf(t, close(px(img, 0, 5, 5), RED, 2) && close(px(img, 1, 5, 5), BLUE, 2) && close(px(img, 2, 5, 5), LIME, 2), "frames %v %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 0, 5, 5)[0]), fmt.value(px(img, 0, 5, 5)[1]), fmt.value(px(img, 0, 5, 5)[2]), fmt.value(px(img, 0, 5, 5)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 1, 5, 5)[0]), fmt.value(px(img, 1, 5, 5)[1]), fmt.value(px(img, 1, 5, 5)[2]), fmt.value(px(img, 1, 5, 5)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 2, 5, 5)[0]), fmt.value(px(img, 2, 5, 5)[1]), fmt.value(px(img, 2, 5, 5)[2]), fmt.value(px(img, 2, 5, 5)[3]))))
+		testing.expectf(t, close(px(img, 0, 5, 5), RED, 2) && close(px(img, 1, 5, 5), BLUE, 2) && close(px(img, 2, 5, 5), LIME, 2), "frames %v %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 0, 5, 5)[0]), fmt.value(px(img, 0, 5, 5)[1]), fmt.value(px(img, 0, 5, 5)[2]), fmt.value(px(img, 0, 5, 5)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 1, 5, 5)[0]), fmt.value(px(img, 1, 5, 5)[1]), fmt.value(px(img, 1, 5, 5)[2]), fmt.value(px(img, 1, 5, 5)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 2, 5, 5)[0]), fmt.value(px(img, 2, 5, 5)[1]), fmt.value(px(img, 2, 5, 5)[2]), fmt.value(px(img, 2, 5, 5)[3]))))
 		testing.expect_value(t, info.plays, 3)
 	}
 	// the old fixture: a 1 x 1 lossless file, decoded whatever Windows has installed
@@ -155,7 +155,7 @@ icc_profiles :: proc(t: ^testing.T) {
 		img, info, err := decode_media(t, name)
 		defer image_destroy(img)
 		testing.expectf(t, err == .None && info.color == .Icc, "%s: %v %v", fmt.value(name), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(err)), fmt.value((proc "contextless" (_v: Color_Tag) -> string { #partial switch _v { case .Untagged: return "Untagged"; case .Icc: return "Icc"; case .Cicp: return "Cicp"; case .Adobe_Rgb: return "Adobe_Rgb"; }; return "" })(info.color)))
-		if err == .None { testing.expectf(t, close(px(img, 0, 8, 8), {0, 161, 46, 255}, 4), "%s: Adobe RGB (40, 160, 60) in sRGB: %v", fmt.value(name), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 0, 8, 8)[0]), fmt.value(px(img, 0, 8, 8)[1]), fmt.value(px(img, 0, 8, 8)[2]), fmt.value(px(img, 0, 8, 8)[3])))) }
+		if err == .None { testing.expectf(t, close(px(img, 0, 8, 8), {0, 161, 46, 255}, 4), "%s: Adobe RGB (40, 160, 60) in sRGB: %v", fmt.value(name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(img, 0, 8, 8)[0]), fmt.value(px(img, 0, 8, 8)[1]), fmt.value(px(img, 0, 8, 8)[2]), fmt.value(px(img, 0, 8, 8)[3])))) }
 		off := LIMITS_DEFAULT
 		off.color_manage = false
 		raw, rinfo, _ := decode_media(t, name, Decode_Options{limits = off})
@@ -176,7 +176,7 @@ svg_fragment_target :: proc(t: ^testing.T) {
 		img, _, err := svg_decode(string(bytes))
 		defer image_destroy(img)
 		testing.expect_value(t, err, Error.None)
-		testing.expectf(t, img != nil && px(img, 0, 5, 5) == want, "#%s shows %v", fmt.value(frag), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
+		testing.expectf(t, img != nil && px(img, 0, 5, 5) == want, "#%s shows %v", fmt.value(frag), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
 	}
 	testing.expect(t, svg_with_target(transmute([]byte)sprite, "") == nil, "no fragment: nothing to do")
 	testing.expect(t, svg_with_target(transmute([]byte)sprite, `x"]{}`) == nil, "a fragment that would write into the style sheet is left out")

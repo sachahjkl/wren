@@ -1252,7 +1252,7 @@ trace_keys :: proc(set: collections.Map(string, bool)) -> string {
 	keys := collections.array_alloc_make(context.temp_allocator, string, set.count)
 	for _me0 in set.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&keys, k) }
 	slice.sort(collections.array_alloc_slice(&keys))
-	return keys.count > 6 ? fmt.printf_alloc(context.temp_allocator, "%v+%d", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&keys)[:6])))), fmt.value(keys.count - 6)) : fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&keys))))))
+	return keys.count > 6 ? fmt.printf_alloc(context.temp_allocator, "%v+%d", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&keys)[:6])))), fmt.value(keys.count - 6)) : fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&keys))))))
 }
 
 @(private = "file")
@@ -1272,7 +1272,7 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 		collections.array_alloc_append(&rows, Row{h, size})
 	}
 	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.size > b.size })
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "restyle too big: %d elements to restyle of %d, %d mutations, %d subtrees marked whole, %d shadow roots\n", fmt.value(work), fmt.value(m.doc.nodes.count), fmt.value(len(entries)), fmt.value(rows.count), fmt.value(len(m.doc.shadow_roots))))
+	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "restyle too big: %d elements to restyle of %d, %d mutations, %d subtrees marked whole, %d shadow roots\n", fmt.value(work), fmt.value(m.doc.nodes.count), fmt.value(len(entries)), fmt.value(rows.count), fmt.value(m.doc.shadow_roots.count)))
 	tally := collections.map_alloc_make(context.temp_allocator, string, int, 16)
 	for en in entries {
 		n := dom.get(m.doc, en.node)
@@ -1287,7 +1287,7 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 		n := dom.get(m.doc, r.h)
 		cls, _ := dom.get_attribute(m.doc, r.h, "class")
 		id, _ := dom.get_attribute(m.doc, r.h, "id")
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "    %d elements under <%s id=%q class=%q>\n", fmt.value(r.size), fmt.value(n.name), fmt.value(id), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(cls[:min(len(cls), 60)]))))))
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "    %d elements under <%s id=%q class=%q>\n", fmt.value(r.size), fmt.value(n.name), fmt.value(id), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(cls[:min(len(cls), 60)]))))))
 	}
 }
 // The elements of the inserted subtrees of `entries` that are in the document are more than `limit`. Each is marked

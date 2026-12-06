@@ -347,7 +347,7 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 	e2e.expect_eval(s, `chrome.runtime.sendMessage({type: "offscreen-bad-url"}).then((m) => String(m.includes("not a file of the extension")))`, "true", "an offscreen document is a file of the extension")
 	; {
 		context = s.ctx
-		testing.expect(t, len(s.app.ext.offscreen) == 0, "no offscreen tab is left")
+		testing.expect(t, s.app.ext.offscreen.count == 0, "no offscreen tab is left")
 	}
 
 	// tabs.create opens a tab that loads; its events reach the background; tabs.remove closes it

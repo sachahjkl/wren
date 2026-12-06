@@ -140,6 +140,6 @@ compositor_values_stand_at_the_offset_shown :: proc(t: ^testing.T) {
 	shown := []Shown_Offset{{base.NIL_HANDLE, {0, 400}}}
 	moving, any := timeline_compositor_values(f.tl, f.st, 0, shown, false, &vals)
 	testing.expect(t, any && !moving, "there is a value, and it does not move by itself")
-	testing.expectf(t, vals.count == 1 && close_to(f64(vals.data[0].cs.opacity), 0.5), "at the offset shown: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(vals.count))))
+	testing.expectf(t, vals.count == 1 && close_to(f64(vals.data[0].cs.opacity), 0.5), "at the offset shown: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(vals.count))))
 	testing.expect(t, close_to(opacity_of(f, "a"), 1), "what scripts read stays")
 }

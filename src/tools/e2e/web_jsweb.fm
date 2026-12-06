@@ -110,7 +110,7 @@ wait_script :: proc(pr: ^Probe, actions: collections.Map(string, Action) = nil, 
 		}
 		testhost.flush(&pr.section, pr.t, loc)
 		if time.duration_seconds(os.tick_since(start)) > seconds {
-			world_timeout(pr.t, fmt.printf_alloc(context.temp_allocator, "[%s] timeout: the script did not finish in %.0f s; its last lines: %v", fmt.value(pr.section.name), fmt.value(seconds), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), loc)
+			world_timeout(pr.t, fmt.printf_alloc(context.temp_allocator, "[%s] timeout: the script did not finish in %.0f s; its last lines: %v", fmt.value(pr.section.name), fmt.value(seconds), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), loc)
 		}
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
 	}
@@ -457,7 +457,7 @@ navigation_was_asked :: proc(wanted: string) -> bool {
 navigation_asked :: proc(pr: ^Probe, kind, path: string) -> string {
 	wanted := fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(kind), fmt.value(path == "" ? "" : fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(testenv.url(BASE)), fmt.value(path))))
 	wait_until(pr.t, "the embedder's navigation", wanted, navigation_was_asked)
-	check(pr, navigation_was_asked(wanted), fmt.printf_alloc(context.temp_allocator, "the embedder was asked to navigate: %s (got %v)", fmt.value(wanted), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(navigations.count)))))
+	check(pr, navigation_was_asked(wanted), fmt.printf_alloc(context.temp_allocator, "the embedder was asked to navigate: %s (got %v)", fmt.value(wanted), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(navigations.count)))))
 	return ""
 }
 

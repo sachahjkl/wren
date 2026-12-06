@@ -49,7 +49,7 @@ test_manifest_bitwarden_chrome :: proc(t: ^testing.T) {
 	p: Parsed
 	parse(&p, text)
 	defer parsed_destroy(&p)
-	testing.expectf(t, p.ok, "it must load: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(p.problems.count))))
+	testing.expectf(t, p.ok, "it must load: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(p.problems.count))))
 	m := &p.m
 	testing.expect_value(t, m.flavour, Flavour.Chrome)
 	testing.expect_value(t, m.background_worker, "background.js")
@@ -111,7 +111,7 @@ test_manifest_wrong_types :: proc(t: ^testing.T) {
 		p: Parsed
 		parse(&p, c.text)
 		testing.expectf(t, !p.ok, "%s must not load", fmt.value(c.text))
-		testing.expectf(t, has_problem(&p, true, c.part), "%s: expected an error with %q, got %v", fmt.value(c.text), fmt.value(c.part), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(p.problems.count))))
+		testing.expectf(t, has_problem(&p, true, c.part), "%s: expected an error with %q, got %v", fmt.value(c.text), fmt.value(c.part), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(p.problems.count))))
 		parsed_destroy(&p)
 	}
 }

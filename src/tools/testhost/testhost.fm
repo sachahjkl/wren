@@ -206,6 +206,6 @@ finish :: proc(s: ^Section, t: ^testing.T, tests := -1, min_checks: int = 0, ver
 	for p in collections.array_alloc_slice(&problems) { expect(s, t, false, p, loc) }
 	totals.sections += 1
 	totals.passes += s.checks
-	for m in collections.array_alloc_slice(&s.measures) { log.info(fmt.printf_alloc(context.allocator, "measure [%s] %s", fmt.value(s.name), fmt.value(m))) }
+	for m in collections.array_alloc_slice(&s.measures) { log.info(fmt.printf_alloc(context.temp_allocator, "measure [%s] %s", fmt.value(s.name), fmt.value(m))) }
 	forget(s)
 }

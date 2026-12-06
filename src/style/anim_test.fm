@@ -136,7 +136,7 @@ transforms_parse_and_matrix :: proc(t: ^testing.T) {
 	}
 	r := transform_matrix(node(f, "r"), 0, 0, 100, 100)
 	p := matrix_apply(r, 0, 0)
-	testing.expectf(t, math.absolute(p.x - 100) < 1e-3 && math.absolute(p.y) < 1e-3, "rotate(90deg) around the center: top-left goes to top-right, got %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+	testing.expectf(t, math.absolute(p.x - 100) < 1e-3 && math.absolute(p.y) < 1e-3, "rotate(90deg) around the center: top-left goes to top-right, got %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
 	testing.expect(t, near_m(transform_matrix(node(f, "t"), 0, 0, 100, 40), Matrix{1, 0, 0, 1, 10, 20}), "translate percentages refer to the box")
 	q := matrix_apply(transform_matrix(node(f, "s"), 0, 0, 100, 100), 0, 0)
 	testing.expect(t, math.absolute(q.x + 50) < 1e-3 && math.absolute(q.y + 50) < 1e-3, "scale(2) around the center")
@@ -333,13 +333,13 @@ compositor_values_at_a_later_instant :: proc(t: ^testing.T) {
 	moving, _ := timeline_compositor_values(f.tl, f.st, 500, nil, false, &vals)
 	testing.expect(t, moving, "the fade moves at every frame")
 	testing.expect_value(t, vals.count, 1)   // (#b animates a margin: the page's)
-	testing.expectf(t, vals.count == 1 && vals.data[0].node == dom.find_by_id(f.doc, "a") && close_to(f64(vals.data[0].cs.opacity), 0.5), "the fade halfway at 500 ms: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(vals.count))))
+	testing.expectf(t, vals.count == 1 && vals.data[0].node == dom.find_by_id(f.doc, "a") && close_to(f64(vals.data[0].cs.opacity), 0.5), "the fade halfway at 500 ms: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(vals.count))))
 	testing.expectf(t, close_to(f64(node(f, "a").opacity), 0.75) && f.tl.now == now && len(timeline_events(f.tl)) == 0, "the timeline as the page left it: opacity %v", fmt.value(node(f, "a").opacity))
 	tick(f, 500)
 	testing.expect(t, close_to(f64(node(f, "a").opacity), 0.5), "the page's tick at that instant gives the same value")
 	collections.array_alloc_clear(&vals)
 	timeline_compositor_values(f.tl, f.st, 1500, nil, false, &vals)
-	testing.expectf(t, vals.count == 1 && vals.data[0].cs.opacity == 1, "past its end (fill none): the cascaded value, %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(vals.count))))
+	testing.expectf(t, vals.count == 1 && vals.data[0].cs.opacity == 1, "past its end (fill none): the cascaded value, %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(vals.count))))
 }
 
 @(test)
@@ -747,7 +747,7 @@ transforms3d_parse_and_matrix :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	// rotateY(90deg) takes +x to -z
 	p := m4_apply(ops_matrix4(node(f, "a").transform, 0, 0), 10, 0, 0)
-	testing.expectf(t, near3x4(p, {0, 0, -10, 1}), "rotateY(90deg) of (10,0,0): %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+	testing.expectf(t, near3x4(p, {0, 0, -10, 1}), "rotateY(90deg) of (10,0,0): %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
 	testing.expect(t, ops_are_3d(node(f, "a").transform) && !ops_are_3d(node(f, "d").transform))
 	testing.expect(t, near3(ops_matrix4(node(f, "b").transform, 0, 0)[14], 50), "translateZ")
 	c := ops_matrix4(node(f, "c").transform, 0, 0)
@@ -760,24 +760,24 @@ transforms3d_parse_and_matrix :: proc(t: ^testing.T) {
 	// rotateY(180deg) around the middle of a 100px box: x -> 100 - x, and the back faces the viewer
 	m := transform_matrix4(node(f, "h"), 0, 0, 100, 100)
 	q := m4_apply(m, 0, 0, 0)
-	testing.expectf(t, near3(q[0], 100) && near3(q[1], 0), "rotateY(180deg) around the middle: (0,0) -> (100,0), got %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
+	testing.expectf(t, near3(q[0], 100) && near3(q[1], 0), "rotateY(180deg) around the middle: (0,0) -> (100,0), got %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
 	testing.expect(t, m4_back_facing(m), "rotateY(180deg) shows its back")
 	testing.expect(t, !m4_back_facing(m4_scale(-1, 1, 1)), "a mirror does not")
 	// product order: scale3d after (outside) translate3d
 	mi := ops_matrix4(node(f, "i").transform, 0, 0)
 	r := m4_apply(mi, 1, 0, 0)
 	// rotate z 90deg: (1,0,0) -> (0,1,0); translate: (1,3,3); scale: (2,9,12)
-	testing.expectf(t, near3x4(r, {2, 9, 12, 1}), "function order, got %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
+	testing.expectf(t, near3x4(r, {2, 9, 12, 1}), "function order, got %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
 	testing.expect(t, near3(node(f, "j").transform_origin_z, 30), "transform-origin z")
 	mj := transform_matrix4(node(f, "j"), 0, 0, 100, 100)
 	// the origin (10px, 20px, 30px) stays put
 	pj := m4_apply(mj, 10, 20, 30)
-	testing.expectf(t, near3x4(pj, {10, 20, 30, 1}, 1e-2), "the origin is a fixed point, got %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(pj[0]), fmt.value(pj[1]), fmt.value(pj[2]), fmt.value(pj[3]))))
+	testing.expectf(t, near3x4(pj, {10, 20, 30, 1}, 1e-2), "the origin is a fixed point, got %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pj[0]), fmt.value(pj[1]), fmt.value(pj[2]), fmt.value(pj[3]))))
 	k := node(f, "k")
 	testing.expect(t, has_transform(k) && k.transform_style == .Preserve_3d && k.backface_visibility == .Hidden && k.perspective == 100)
 	pm := perspective_matrix(k, 0, 0, 200, 100)
 	pp := m4_apply(pm, 50, 0, 50)   // origin (50, 50): (0,-50,50) -> w = 0.5
-	testing.expectf(t, near3(pp[0] / pp[3], 50) && near3(pp[1] / pp[3], -50), "perspective-origin 25% 50%: got %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(pp[0]), fmt.value(pp[1]), fmt.value(pp[2]), fmt.value(pp[3]))))
+	testing.expectf(t, near3(pp[0] / pp[3], 50) && near3(pp[1] / pp[3], -50), "perspective-origin 25% 50%: got %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pp[0]), fmt.value(pp[1]), fmt.value(pp[2]), fmt.value(pp[3]))))
 	testing.expect(t, node(f, "l").transform[0].kind == .Matrix, "a rotation about no axis is the identity")
 }
 

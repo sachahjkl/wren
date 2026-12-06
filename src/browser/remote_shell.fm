@@ -182,7 +182,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 	if name == "" { name = remote.profile_name(app.profile_dir) }
 	r.cfg.name = ""
 	if err := remote.start(&app.loop, name, r.cfg.max_message, r.cfg.max_clients, remote_handle, remote_closed, nil); err != "" {
-		r.error = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, i18n.tr("Remote control: %[0]s (%[1]s)"), fmt.value(err), fmt.value(name)))
+		r.error = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, i18n.tr("Remote control: %s (%s)"), fmt.value(err), fmt.value(name)))
 		process.console_error((strings.concatenate(context.temp_allocator, []string{r.error, "\n"}) or_else ""))   // (a script that redirected stderr sees it)
 		return
 	}

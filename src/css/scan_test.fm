@@ -47,7 +47,7 @@ block_scans_match_their_scalar_references :: proc(t: ^testing.T) {
 					ref := newline_offsets_scalar(s, a)
 					same := len(got) == len(ref)
 					if same { for i in 0 ..< len(got) { if got[i] != ref[i] { same = false } } }
-					testing.expectf(t, same, "newline_offsets %v: %v %v", fmt.value(buf[:n]), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(ref)))))
+					testing.expectf(t, same, "newline_offsets %v: %v %v", fmt.value(buf[:n]), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(ref)))))
 					base.arena_free_all(&arena)
 				}
 			}

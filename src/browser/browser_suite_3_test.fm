@@ -183,7 +183,7 @@ tree_camera_math :: proc(t: ^testing.T) {
 	for z in ([]f32{0.1, 0.5, 2, 3.7}) {
 		c2 := cam_zoom_at(c, vc, em, p, z)
 		back := cam_to_screen(c2, vc, em, w)
-		testing.expect(t, abs(back.x - p.x) < 0.01 && abs(back.y - p.y) < 0.01, fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(z), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(back[0]), fmt.value(back[1])))))
+		testing.expect(t, abs(back.x - p.x) < 0.01 && abs(back.y - p.y) < 0.01, fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(z), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(back[0]), fmt.value(back[1])))))
 	}
 	// a pan moves the content with the pointer
 	c3 := cam_pan(c, em, {30, -12})
@@ -836,43 +836,43 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	})
 
 	// pixelated upscale: razor-sharp red/blue seam at x=19 vs x=20
-	testing.expectf(t, ir_near(ir_px(img, 19, 10), 255, 0, 0, 1), "pixelated logo left of seam: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 19, 10)[0]), fmt.value(ir_px(img, 19, 10)[1]), fmt.value(ir_px(img, 19, 10)[2]), fmt.value(ir_px(img, 19, 10)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 20, 10), 0, 0, 255, 1), "pixelated logo right of seam: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 20, 10)[0]), fmt.value(ir_px(img, 20, 10)[1]), fmt.value(ir_px(img, 20, 10)[2]), fmt.value(ir_px(img, 20, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 19, 10), 255, 0, 0, 1), "pixelated logo left of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 19, 10)[0]), fmt.value(ir_px(img, 19, 10)[1]), fmt.value(ir_px(img, 19, 10)[2]), fmt.value(ir_px(img, 19, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 20, 10), 0, 0, 255, 1), "pixelated logo right of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 20, 10)[0]), fmt.value(ir_px(img, 20, 10)[1]), fmt.value(ir_px(img, 20, 10)[2]), fmt.value(ir_px(img, 20, 10)[3]))))
 	// pixelated downscale: falls back to smooth mip blend
 	pd := ir_px(img, 0, 50)
-	testing.expectf(t, pd[0] >= 80 && pd[2] >= 80, "pixelated downscale blends smoothly: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(pd[0]), fmt.value(pd[1]), fmt.value(pd[2]), fmt.value(pd[3]))))
+	testing.expectf(t, pd[0] >= 80 && pd[2] >= 80, "pixelated downscale blends smoothly: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pd[0]), fmt.value(pd[1]), fmt.value(pd[2]), fmt.value(pd[3]))))
 
 	// 24x24 pixelated logo upscaled to 36x36 (1.5x) and 48x48 (2x): every pixel stays pure red or pure blue (no purple blur)
 	for x in 10 ..< 46 {
 		c := ir_px(img, x, 75)
 		pure := ir_near(c, 255, 0, 0, 1) || ir_near(c, 0, 0, 255, 1)
-		testing.expectf(t, pure, "24x24 logo at 1.5x DPI x=%d must be unblended: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+		testing.expectf(t, pure, "24x24 logo at 1.5x DPI x=%d must be unblended: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
 	}
 	for x in 60 ..< 108 {
 		c := ir_px(img, x, 75)
 		want_red := ((x - 60) / 2) & 1 == 0
 		if want_red {
-			testing.expectf(t, ir_near(c, 255, 0, 0, 1), "24x24 logo at 2x DPI x=%d want red: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+			testing.expectf(t, ir_near(c, 255, 0, 0, 1), "24x24 logo at 2x DPI x=%d want red: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
 		} else {
-			testing.expectf(t, ir_near(c, 0, 0, 255, 1), "24x24 logo at 2x DPI x=%d want blue: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+			testing.expectf(t, ir_near(c, 0, 0, 255, 1), "24x24 logo at 2x DPI x=%d want blue: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
 		}
 	}
 
 	// inherited pixelated tiled background: sharp across tile seam (x=69 blue -> x=70 red)
-	testing.expectf(t, ir_near(ir_px(img, 59, 5), 255, 0, 0, 1), "tiled pixelated tile 0 left: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 59, 5)[0]), fmt.value(ir_px(img, 59, 5)[1]), fmt.value(ir_px(img, 59, 5)[2]), fmt.value(ir_px(img, 59, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 60, 5), 0, 0, 255, 1), "tiled pixelated tile 0 right: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 60, 5)[0]), fmt.value(ir_px(img, 60, 5)[1]), fmt.value(ir_px(img, 60, 5)[2]), fmt.value(ir_px(img, 60, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 69, 5), 0, 0, 255, 1), "tiled pixelated seam left: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 69, 5)[0]), fmt.value(ir_px(img, 69, 5)[1]), fmt.value(ir_px(img, 69, 5)[2]), fmt.value(ir_px(img, 69, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 70, 5), 255, 0, 0, 1), "tiled pixelated seam right: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 70, 5)[0]), fmt.value(ir_px(img, 70, 5)[1]), fmt.value(ir_px(img, 70, 5)[2]), fmt.value(ir_px(img, 70, 5)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 59, 5), 255, 0, 0, 1), "tiled pixelated tile 0 left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 59, 5)[0]), fmt.value(ir_px(img, 59, 5)[1]), fmt.value(ir_px(img, 59, 5)[2]), fmt.value(ir_px(img, 59, 5)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 60, 5), 0, 0, 255, 1), "tiled pixelated tile 0 right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 60, 5)[0]), fmt.value(ir_px(img, 60, 5)[1]), fmt.value(ir_px(img, 60, 5)[2]), fmt.value(ir_px(img, 60, 5)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 69, 5), 0, 0, 255, 1), "tiled pixelated seam left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 69, 5)[0]), fmt.value(ir_px(img, 69, 5)[1]), fmt.value(ir_px(img, 69, 5)[2]), fmt.value(ir_px(img, 69, 5)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 70, 5), 255, 0, 0, 1), "tiled pixelated seam right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 70, 5)[0]), fmt.value(ir_px(img, 70, 5)[1]), fmt.value(ir_px(img, 70, 5)[2]), fmt.value(ir_px(img, 70, 5)[3]))))
 
 	// crisp-edges: sharp both upscaled and downscaled
-	testing.expectf(t, ir_near(ir_px(img, 119, 10), 255, 0, 0, 1), "crisp-edges left of seam: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 119, 10)[0]), fmt.value(ir_px(img, 119, 10)[1]), fmt.value(ir_px(img, 119, 10)[2]), fmt.value(ir_px(img, 119, 10)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 120, 10), 0, 0, 255, 1), "crisp-edges right of seam: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 120, 10)[0]), fmt.value(ir_px(img, 120, 10)[1]), fmt.value(ir_px(img, 120, 10)[2]), fmt.value(ir_px(img, 120, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 119, 10), 255, 0, 0, 1), "crisp-edges left of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 119, 10)[0]), fmt.value(ir_px(img, 119, 10)[1]), fmt.value(ir_px(img, 119, 10)[2]), fmt.value(ir_px(img, 119, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 120, 10), 0, 0, 255, 1), "crisp-edges right of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 120, 10)[0]), fmt.value(ir_px(img, 120, 10)[1]), fmt.value(ir_px(img, 120, 10)[2]), fmt.value(ir_px(img, 120, 10)[3]))))
 	cd := ir_px(img, 100, 50)
-	testing.expectf(t, (cd[0] >= 250 && cd[2] <= 5) || (cd[2] >= 250 && cd[0] <= 5), "crisp-edges downscale stays nearest: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cd[0]), fmt.value(cd[1]), fmt.value(cd[2]), fmt.value(cd[3]))))
+	testing.expectf(t, (cd[0] >= 250 && cd[2] <= 5) || (cd[2] >= 250 && cd[0] <= 5), "crisp-edges downscale stays nearest: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cd[0]), fmt.value(cd[1]), fmt.value(cd[2]), fmt.value(cd[3]))))
 
 	// auto (smooth): blends at seam (x=169, 170)
 	sm := ir_px(img, 169, 10)
-	testing.expectf(t, sm[0] > 30 && sm[2] > 30, "auto upscale blends at seam: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(sm[0]), fmt.value(sm[1]), fmt.value(sm[2]), fmt.value(sm[3]))))
+	testing.expectf(t, sm[0] > 30 && sm[2] > 30, "auto upscale blends at seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(sm[0]), fmt.value(sm[1]), fmt.value(sm[2]), fmt.value(sm[3]))))
 }
 
 // ======== images_shell_test.fm ========
@@ -1120,12 +1120,12 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 
 	img := draw_and_read(&app.r, &dc, &the_app.images_shell.api, tex)
 	for ox in ([2]int{0, 40}) {
-		testing.expectf(t, near_rgb(px_at(img, ox + 8, 8), eye_src, 1), "sRGB eye at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 8)[0]), fmt.value(px_at(img, ox + 8, 8)[1]), fmt.value(px_at(img, ox + 8, 8)[2]), fmt.value(px_at(img, ox + 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
-		testing.expectf(t, near_rgb(px_at(img, ox + 24, 8), body_src, 1), "sRGB body at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 8)[0]), fmt.value(px_at(img, ox + 24, 8)[1]), fmt.value(px_at(img, ox + 24, 8)[2]), fmt.value(px_at(img, ox + 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
-		testing.expectf(t, near_rgb(px_at(img, ox + 8, 24), water_src, 1), "sRGB water at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 24)[0]), fmt.value(px_at(img, ox + 8, 24)[1]), fmt.value(px_at(img, ox + 8, 24)[2]), fmt.value(px_at(img, ox + 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 8, 8), eye_src, 1), "sRGB eye at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 8)[0]), fmt.value(px_at(img, ox + 8, 8)[1]), fmt.value(px_at(img, ox + 8, 8)[2]), fmt.value(px_at(img, ox + 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 24, 8), body_src, 1), "sRGB body at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 8)[0]), fmt.value(px_at(img, ox + 24, 8)[1]), fmt.value(px_at(img, ox + 24, 8)[2]), fmt.value(px_at(img, ox + 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 8, 24), water_src, 1), "sRGB water at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 24)[0]), fmt.value(px_at(img, ox + 8, 24)[1]), fmt.value(px_at(img, ox + 8, 24)[2]), fmt.value(px_at(img, ox + 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
 		// Half-alpha body blue over white in sRGB space: round((c*128 + 255*127)/255) = (163, 185, 214)
 		want_half := [4]u8{163, 185, 214, 255}
-		testing.expectf(t, near_rgb(px_at(img, ox + 24, 24), want_half, 2), "sRGB translucent at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 24)[0]), fmt.value(px_at(img, ox + 24, 24)[1]), fmt.value(px_at(img, ox + 24, 24)[2]), fmt.value(px_at(img, ox + 24, 24)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(want_half[0]), fmt.value(want_half[1]), fmt.value(want_half[2]), fmt.value(want_half[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 24, 24), want_half, 2), "sRGB translucent at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 24)[0]), fmt.value(px_at(img, ox + 24, 24)[1]), fmt.value(px_at(img, ox + 24, 24)[2]), fmt.value(px_at(img, ox + 24, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(want_half[0]), fmt.value(want_half[1]), fmt.value(want_half[2]), fmt.value(want_half[3]))))
 	}
 
 	// 2) Linear blend space: recreating textures in linear space must still output exact opaque sRGB colors.
@@ -1134,9 +1134,9 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	tex_lin, tok_lin := canvas_texture_for(v, false)
 	testing.expect(t, tok_lin && tex_lin != 0, "canvas texture created in linear space")
 	img_lin := draw_and_read(&app.r, &dc, &the_app.images_shell.api, tex_lin)
-	testing.expectf(t, near_rgb(px_at(img_lin, 8, 8), eye_src, 2), "linear eye: got %v want %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 8)[0]), fmt.value(px_at(img_lin, 8, 8)[1]), fmt.value(px_at(img_lin, 8, 8)[2]), fmt.value(px_at(img_lin, 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
-	testing.expectf(t, near_rgb(px_at(img_lin, 24, 8), body_src, 2), "linear body: got %v want %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 24, 8)[0]), fmt.value(px_at(img_lin, 24, 8)[1]), fmt.value(px_at(img_lin, 24, 8)[2]), fmt.value(px_at(img_lin, 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
-	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got %v want %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 24)[0]), fmt.value(px_at(img_lin, 8, 24)[1]), fmt.value(px_at(img_lin, 8, 24)[2]), fmt.value(px_at(img_lin, 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
+	testing.expectf(t, near_rgb(px_at(img_lin, 8, 8), eye_src, 2), "linear eye: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 8)[0]), fmt.value(px_at(img_lin, 8, 8)[1]), fmt.value(px_at(img_lin, 8, 8)[2]), fmt.value(px_at(img_lin, 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
+	testing.expectf(t, near_rgb(px_at(img_lin, 24, 8), body_src, 2), "linear body: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 24, 8)[0]), fmt.value(px_at(img_lin, 24, 8)[1]), fmt.value(px_at(img_lin, 24, 8)[2]), fmt.value(px_at(img_lin, 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
+	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 24)[0]), fmt.value(px_at(img_lin, 8, 24)[1]), fmt.value(px_at(img_lin, 8, 24)[2]), fmt.value(px_at(img_lin, 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
 }
 
 @(private = "file") _odin2fm_lc_0_SZ := [2]int{128, 64}

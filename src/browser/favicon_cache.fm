@@ -471,7 +471,7 @@ icon_write_work :: proc(data: rawptr) {
 	n := 0
 	for e in entries {
 		if e.type == .Directory { continue }
-		files[n] = {name = e.fullpath, size = e.size, modified_ms = (e.modification_time)._nsec / 1e6}
+		files[n] = {name = e.fullpath, size = e.size, modified_ms = (e.modification_time)._nsec / 1_000_000}
 		n += 1
 	}
 	for name in favicon_disk_prune(files[:n], w.max_bytes, w.now_ms, w.days) { _ = host.file_drop(writer, name) }

@@ -32,7 +32,7 @@ sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 			if dom.get(doc, ch).kind != .Element { continue }
 			// (the index itself: sibling_info counts a small family directly whether or not it is indexed)
 			a, b := sibling_info(&direct, ch), collections.map_alloc_get_or_zero(&indexed.sibs, ch)
-			testing.expectf(t, a == b, "family of %d: %v, indexed %v", fmt.value(size), fmt.value(fmt.printf_alloc(context.allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(a.index), fmt.value(a.index_last), fmt.value(a.type_index), fmt.value(a.type_index_last))), fmt.value(fmt.printf_alloc(context.allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(b.index), fmt.value(b.index_last), fmt.value(b.type_index), fmt.value(b.type_index_last))))
+			testing.expectf(t, a == b, "family of %d: %v, indexed %v", fmt.value(size), fmt.value(fmt.printf_alloc(context.temp_allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(a.index), fmt.value(a.index_last), fmt.value(a.type_index), fmt.value(a.type_index_last))), fmt.value(fmt.printf_alloc(context.temp_allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(b.index), fmt.value(b.index_last), fmt.value(b.type_index), fmt.value(b.type_index_last))))
 		}
 	}
 }

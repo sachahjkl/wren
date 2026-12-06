@@ -154,8 +154,8 @@ ext_page_html :: proc(app: ^App) -> string {
 		fmt.printf_builder(&sb, "<p class=\"meta\">%s%s</p>", fmt.value(state), fmt.value(bg_text))
 		if e.error != "" { fmt.printf_builder(&sb, "<p class=\"err\">%s</p>", fmt.value(escape_html(e.error))) }
 		if im != nil { for pr in collections.array_alloc_slice(&im.problems) { fmt.printf_builder(&sb, "<p class=\"%s\">%s</p>", fmt.value(pr.error ? "err" : "warn"), fmt.value(escape_html(pr.text))) } }
-		if len(e.unknown_calls) > 0 {
-			names := collections.array_alloc_make(context.temp_allocator, string, len(e.unknown_calls))
+		if e.unknown_calls.count > 0 {
+			names := collections.array_alloc_make(context.temp_allocator, string, e.unknown_calls.count)
 			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; collections.array_alloc_append(&names, _me.key) }
 			fmt.printf_builder(&sb, "<p class=\"warn\">It called methods Wren does not have yet: %s</p>", fmt.value(escape_html((strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ", ") or_else ""))))
 		}

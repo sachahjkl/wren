@@ -461,7 +461,7 @@ tailwind_v4_patterns :: proc(t: ^testing.T) {
 	testing.expect(t, a.max_width.kind == .Px && a.max_width.v == 640, "@media nested in a rule, range syntax with rem")
 	testing.expect(t, a.radius[.Top_Left].h.v > 1e6, "rounded-full")
 	testing.expect(t, a.background_color.a > 0.49 && a.background_color.a < 0.51, "color-mix with a var() color")
-	testing.expectf(t, a.border_width[.Top] == 2 && a.border_width[.Bottom] == 2 && a.border_width[.Left] == 3 && a.border_width[.Right] == 4, "border-block / border-inline-width: %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(a.border_width)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(a.border_style)))))
+	testing.expectf(t, a.border_width[.Top] == 2 && a.border_width[.Bottom] == 2 && a.border_width[.Left] == 3 && a.border_width[.Right] == 4, "border-block / border-inline-width: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(a.border_width)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(a.border_style)))))
 	testing.expect(t, el(d, "i").height.kind == .Px && el(d, "i").height.v == 100, "unlayered beats layered")
 	testing.expect(t, el(d, "h").display == .None, "!important in an early layer beats later layers")
 }

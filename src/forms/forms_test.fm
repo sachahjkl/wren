@@ -776,7 +776,7 @@ tab_order_through_slots :: proc(t: ^testing.T) {
 	order := tab_order(x.f)
 	ids := collections.array_alloc_make(context.temp_allocator, string, 0)
 	for h in order { id, _ := dom.get_attribute(x.doc, h, "id"); collections.array_alloc_append(&ids, id) }
-	testing.expectf(t, ids.count == 4 && ids.data[0] == "first" && ids.data[1] == "inner" && ids.data[2] == "slotted" && ids.data[3] == "last", "order %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&ids))))))
+	testing.expectf(t, ids.count == 4 && ids.data[0] == "first" && ids.data[1] == "inner" && ids.data[2] == "slotted" && ids.data[3] == "last", "order %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&ids))))))
 }
 // Hostile values at the edges of the value types and of multipart bodies.
 @(test)

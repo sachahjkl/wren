@@ -19,7 +19,7 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 	st := styled
 	for _ in 0 ..< e.settings.cq_max_rounds {
 		containers := style.engine_containers(e, st)
-		if len(containers) == 0 && len(e.container_sizes) == 0 { break }
+		if len(containers) == 0 && e.container_sizes.count == 0 { break }
 		sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, len(containers))
 		for h in containers {
 			csz, ok := lay.content_size(&t.layout, h)

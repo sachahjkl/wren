@@ -89,11 +89,11 @@ debug_panel :: proc(app: ^App) {
 		return
 	}
 	st := debug_state(app)
-	debug.value("pages", ((proc(_v: Debug_Pages) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_Pages); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_Pages)} })(st.pages)))
-	debug.value("tab", ((proc(_v: Debug_Tab) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_Tab); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_Tab)} })(st.tab)))
-	debug.value("images", ((proc(_v: Debug_Images) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_Images); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_Images)} })(st.images)))
-	debug.value("frames", ((proc(_v: Debug_Frames) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_Frames); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_Frames)} })(st.frames)))
-	debug.value("memory", ((proc(_v: Debug_Memory) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_Memory); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_Memory)} })(st.memory)))
+	debug.value("pages", reflect.Any{data = &st.pages, id = typeid_of(Debug_Pages)})
+	debug.value("tab", reflect.Any{data = &st.tab, id = typeid_of(Debug_Tab)})
+	debug.value("images", reflect.Any{data = &st.images, id = typeid_of(Debug_Images)})
+	debug.value("frames", reflect.Any{data = &st.frames, id = typeid_of(Debug_Frames)})
+	debug.value("memory", reflect.Any{data = &st.memory, id = typeid_of(Debug_Memory)})
 	if debug.section("Preferences") {
 		for name in DEBUG_SWITCHES {
 			on := config.bool_of(&app.prefs, name)
@@ -107,7 +107,7 @@ debug_panel :: proc(app: ^App) {
 	if debug.act("Reload all tabs") {
 		for t in tabs_all(app) { if t.kind == .Web { reload(app, t) } }
 	}
-	if debug.act("Print") { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(debug.odin_text(((proc(_v: Debug_State) -> reflect.Any { _p := memory.allocator_new(context.allocator, Debug_State); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(Debug_State)} })(st)))))) }
+	if debug.act("Print") { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(debug.odin_text(reflect.Any{data = &st, id = typeid_of(Debug_State)})))) }
 }
 
 debug_state :: proc(app: ^App) -> (st: Debug_State) {
@@ -121,7 +121,7 @@ debug_state :: proc(app: ^App) -> (st: Debug_State) {
 	}
 	ic := &app.pages.image_cache
 	ds := images.decoder_stats()   // (a copy under the decoder's mutex, which its threads hold only to move a job)
-	st.images = {entries = len(ic.by_id), bytes = ic.bytes, limit = ic.limit, decoded = ds.decoded, failed = ds.failed, decode_ms = ds.busy_ms, longest_ms = ds.longest_ms}
+	st.images = {entries = ic.by_id.count, bytes = ic.bytes, limit = ic.limit, decoded = ds.decoded, failed = ds.failed, decode_ms = ds.busy_ms, longest_ms = ds.longest_ms}
 	n := &app.hud.nums
 	st.frames = {
 		measured = app.phase_clock.on, fps = n.fps, cpu_ms = n.cpu_mean, cpu_p95_ms = n.cpu_p95, gpu_ms = n.gpu_mean,

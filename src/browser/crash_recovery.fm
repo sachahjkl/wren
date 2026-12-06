@@ -211,7 +211,7 @@ read_bounded :: proc(path: string, max_bytes: int) -> (text: string, ok: bool) {
 // A local-time stamp for a backup's name, "2026-10-28 14-30-07". local_time (history_ui.odin) is neutral (the system's
 // time zone, from Win32 or the C library through js.timezone_offset).
 local_stamp :: proc() -> string {
-	lt := local_time((time.now())._nsec / 1e6)
+	lt := local_time((time.now())._nsec / 1_000_000)
 	return fmt.printf_alloc(context.temp_allocator, "%04d-%02d-%02d %02d-%02d-%02d", fmt.value(lt.year), fmt.value(lt.month), fmt.value(lt.day), fmt.value(lt.hour), fmt.value(lt.minute), fmt.value(lt.second))
 }
 

@@ -56,7 +56,7 @@ doc_x_range_rtl :: proc(t: ^testing.T) {
 	}) {
 		f := hx_load(src)
 		defer fixture_unload(f)
-		testing.expectf(t, hx_range(f) == [2]f32{VP_W - WIDE, 0}, "%s: %v", fmt.value(src), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(hx_range(f)[0]), fmt.value(hx_range(f)[1]))))
+		testing.expectf(t, hx_range(f) == [2]f32{VP_W - WIDE, 0}, "%s: %v", fmt.value(src), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(hx_range(f)[0]), fmt.value(hx_range(f)[1]))))
 		// at the origin the bar's thumb is at the far end, as the document's end is what shows
 		track, thumb, ok := doc_scrollbar_x(&f.l, f.vp)
 		testing.expect(t, ok)
@@ -79,7 +79,7 @@ doc_x_range_forbidden :: proc(t: ^testing.T) {
 	}) {
 		f := hx_load(src)
 		defer fixture_unload(f)
-		testing.expectf(t, hx_range(f) == [2]f32{0, 0}, "%s: %v", fmt.value(src), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(hx_range(f)[0]), fmt.value(hx_range(f)[1]))))
+		testing.expectf(t, hx_range(f) == [2]f32{0, 0}, "%s: %v", fmt.value(src), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(hx_range(f)[0]), fmt.value(hx_range(f)[1]))))
 		_, _, ok := doc_scrollbar_x(&f.l, f.vp)
 		testing.expectf(t, !ok, "%s: no bar", fmt.value(src))
 	}

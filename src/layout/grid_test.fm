@@ -408,7 +408,7 @@ grid_hostile :: proc(t: ^testing.T) {
 		// 10000 rows of 2px; the last item ends the last row (of a page less its classic scroll bar)
 		w := FIXTURE_VP_W - f.l.doc_bars.x
 		expect_box(t, f, "last", w * 9 / 10, 19998, w, 20000)
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "grid: 100000 items laid out in %.1f ms (parse and style included), layout %v\n", fmt.value(ms), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(f.l.stats))))))
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "grid: 100000 items laid out in %.1f ms (parse and style included), layout %v\n", fmt.value(ms), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(f.l.stats))))))
 	}
 	; {
 		set := settings_default()

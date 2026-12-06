@@ -150,7 +150,7 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int =
 		}
 		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_diff.png", fmt.value(dir), fmt.value(name)), df, w, h)
 	}
-	testing.expectf(t, pass, "%s: %.2f%% of the pixels differ by more than %d (allowed %.2f%%), mean %.2f (allowed %.2f), worst %d at %v", fmt.value(name), fmt.value(frac * 100), fmt.value(tol), fmt.value(bad_frac * 100), fmt.value(d.mean), fmt.value(mean), fmt.value(d.max_diff), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(d.worst[0]), fmt.value(d.worst[1]))))
+	testing.expectf(t, pass, "%s: %.2f%% of the pixels differ by more than %d (allowed %.2f%%), mean %.2f (allowed %.2f), worst %d at %v", fmt.value(name), fmt.value(frac * 100), fmt.value(tol), fmt.value(bad_frac * 100), fmt.value(d.mean), fmt.value(mean), fmt.value(d.max_diff), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(d.worst[0]), fmt.value(d.worst[1]))))
 }
 
 ////////////////////////////////

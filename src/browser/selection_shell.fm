@@ -175,7 +175,7 @@ start_gesture :: proc(app: ^App, t: ^Tab, ev: platform.Event) {
 	pos, ok := position_of(app, t, ev.pos)
 	#if DEBUG_INPUT {
 		n := dom.get(p.doc, pos.node)
-		debug_log(fmt.printf_alloc(context.temp_allocator, "press %v page_rect %v scroll %v -> %v %q", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(ev.pos[0]), fmt.value(ev.pos[1]))), fmt.value("<Rect>"), fmt.value(t.scroll), fmt.value(pos), fmt.value(n != nil ? n.text : "")))
+		debug_log(fmt.printf_alloc(context.temp_allocator, "press %v page_rect %v scroll %v -> %v %q", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ev.pos[0]), fmt.value(ev.pos[1]))), fmt.value("<Rect>"), fmt.value(t.scroll), fmt.value(pos), fmt.value(n != nil ? n.text : "")))
 	}
 	if !ok { page.selection_clear(p); return }
 	g.owner = .Selecting

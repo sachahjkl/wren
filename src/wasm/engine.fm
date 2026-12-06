@@ -86,7 +86,9 @@ Wt_Global :: struct {
 	polled_engine: wt_engine,          // the same without epoch checks, for images with polls (poll.odin): their code is compiled for it
 	polled_linker: wt_linker,
 	polled_fingerprint: Digest,
-	running:      sync.Futex,          // outermost calls in progress, all stores
+	running:      i32,                 // outermost calls in progress, all stores
+	ticker_mu:    sync.Mutex,
+	ticker_cond:  sync.Cond,
 	polls:        ^Instance,           // those with a word (poll.odin)
 	polls_lock:   sync.Mutex,
 	ticker:       ^host.Thread,
@@ -237,9 +239,11 @@ wt_stop :: proc() {
 	if wt.engine == nil { wt.start_failed = false; return }
 	host_profile_write()   // (WREN_HOST_PROFILE: host_profile.odin)
 	if wt.ticker != nil {
+		sync.mutex_lock(&wt.ticker_mu)
 		sync.atomic_store(&wt.ticker_stop, true)
 		sync.atomic_add(&wt.running, 1)   // wakes it
-		sync.futex_broadcast(&wt.running)
+		sync.cond_broadcast(&wt.ticker_cond)
+		sync.mutex_unlock(&wt.ticker_mu)
 		host.shutdown_step("wasm.runtime_destroy: epoch ticker thread")
 		host.thread_join(wt.ticker)
 		wt.ticker = nil
@@ -266,9 +270,13 @@ wt_stop :: proc() {
 @(private)
 wt_ticker_main :: proc(_: rawptr) {
 	for !sync.atomic_load(&wt.ticker_stop) {
-		n := u32(sync.atomic_load(&wt.running))
-		if n == 0 {
-			sync.futex_wait(&wt.running, 0)
+		if sync.atomic_load(&wt.running) == 0 {
+			// Cond var sleeps in the kernel on Windows (SleepConditionVariableSRW); sync.futex_wait busy-spins there.
+			sync.mutex_lock(&wt.ticker_mu)
+			for !sync.atomic_load(&wt.ticker_stop) && sync.atomic_load(&wt.running) == 0 {
+				sync.cond_wait(&wt.ticker_cond, &wt.ticker_mu)
+			}
+			sync.mutex_unlock(&wt.ticker_mu)
 			continue
 		}
 		ticker_sleep(ticker_period_ms())   // preempt.odin
@@ -569,7 +577,11 @@ wt_enter :: proc(inst: ^Instance) -> bool {
 		}
 		if !s.polled { wasmtime_context_set_epoch_deadline(s.ctx, 1) }
 		if inst.poll_word != nil { polls_join(inst) }
-		if sync.atomic_add(&wt.running, 1) == 0 { sync.futex_signal(&wt.running) }
+		if sync.atomic_add(&wt.running, 1) == 0 {
+			sync.mutex_lock(&wt.ticker_mu)
+			sync.cond_signal(&wt.ticker_cond)
+			sync.mutex_unlock(&wt.ticker_mu)
+		}
 	}
 	inst.depth += 1
 	guest_clock_enter()

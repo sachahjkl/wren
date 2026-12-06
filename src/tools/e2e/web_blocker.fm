@@ -26,7 +26,13 @@ config :: #import "trame:config"
 #import "std:memory"
 #import "base:target"
 #import "base:intrinsics"
-#import "std:sys/linux"
+win :: #import "std:sys/windows"
+
+@(private = "file") kernel32_blocker :: #foreign "system:Kernel32.lib"
+@(private = "file", default_calling_convention = "system")
+#foreign kernel32_blocker {
+	SetFileTime :: proc(file: win.HANDLE, creation, access, write: ^win.FILETIME) -> win.BOOL ---
+}
 
 @(private = "file") PROFILE :: "build/blockertest_profile"
 @(private = "file") TAB :: 1
@@ -522,7 +528,19 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 		stop_browser(&first)
 	}
 	copied := time.time_from_unix_nanoseconds(i64(LIST_TIME_OF_A_COPY) * 1_000_000_000 + i64(0))
-	testing.expect(t, (proc(_p: string, _a: time.Time, _m: time.Time) -> os.Error { #if target.OS == .Linux { _cp := strings.clone_to_cstring(context.allocator, _p); defer memory.allocator_free_ptr(context.allocator, (^u8)(rawptr(_cp))); _ts := [2]linux.Time_Specification{{seconds = _a._nsec / 1_000_000_000, nanoseconds = _a._nsec % 1_000_000_000}, {seconds = _m._nsec / 1_000_000_000, nanoseconds = _m._nsec % 1_000_000_000}}; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(FAKE_LIST_PATH, copied, copied) == .None, "the list's file takes the time of a copy")
+	testing.expect(t, (proc(_p: string, _a: time.Time, _m: time.Time) -> os.Error {
+		w := win.utf8_to_wstring(_p, context.temp_allocator)
+		h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+		if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
+		defer win.CloseHandle(h)
+		to_ft :: proc(ns: i64) -> win.FILETIME {
+			ticks := u64(ns / 100) + 116444736000000000
+			return win.FILETIME{dwLowDateTime = u32(ticks), dwHighDateTime = u32(ticks >> 32)}
+		}
+		aft := to_ft(_a._nsec)
+		mft := to_ft(_m._nsec)
+		return .None if SetFileTime(h, nil, &aft, &mft) else .IO_Error
+	})(FAKE_LIST_PATH, copied, copied) == .None, "the list's file takes the time of a copy")
 
 	gate: Engine_Gate
 	w: Setup

@@ -98,7 +98,7 @@ bidi_mixed_line :: proc(t: ^testing.T) {
 	v := visual(f, ls[0])
 	texts := collections.array_alloc_make(context.temp_allocator, string, 0)
 	for fr in v { collections.array_alloc_append(&texts, fr.text) }
-	testing.expectf(t, len(v) == 3, "fragments: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&texts))))))
+	testing.expectf(t, len(v) == 3, "fragments: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&texts))))))
 	if len(v) == 3 {
 		testing.expect_value(t, v[0].text, "abc ")
 		testing.expect_value(t, v[1].level, 1)

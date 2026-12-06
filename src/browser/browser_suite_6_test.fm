@@ -1148,7 +1148,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 					top_bar := find_box(wnd.ui, integrated_side ? "tabstrip" : "toolbar")
 					if !testing.expectf(t, top_bar != nil, "%s/%s/sys=%s/bm=%s: top bar built", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on)) { continue }
 					testing.expectf(t, .Draw_Side_Bottom in top_bar.flags, "%s/%s/sys=%s/bm=%s: top bar draws bottom hairline", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on))
-					testing.expectf(t, top_bar.border == want, "%s/%s/sys=%s/bm=%s: top bar border %v matches chrome_hairline_color %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(top_bar.border[0]), fmt.value(top_bar.border[1]), fmt.value(top_bar.border[2]), fmt.value(top_bar.border[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
+					testing.expectf(t, top_bar.border == want, "%s/%s/sys=%s/bm=%s: top bar border %v matches chrome_hairline_color %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(top_bar.border[0]), fmt.value(top_bar.border[1]), fmt.value(top_bar.border[2]), fmt.value(top_bar.border[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
 					testing.expectf(t, top_bar.rect.min.x == 0 && top_bar.rect.max.x == f32(_odin2fm_lc_1_WIN.x), "%s/%s/sys=%s: top bar spans window width, got %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value("<Rect>"))
 					if pos != "top" {
 						side := find_box(wnd.ui, "sidebar")
@@ -1277,11 +1277,11 @@ tree_adopt_places_children_after_the_subtree :: proc(t: ^testing.T) {
 	testing.expect_value(t, at, 2)
 	got := tab_tree_test__ids_of(tabs)
 	want := []u64{1, 5, 3, 4, 2}
-	for id, i in want { testing.expectf(t, got[i] == id, "order %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(want))))) }
+	for id, i in want { testing.expectf(t, got[i] == id, "order %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(want))))) }
 	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
 	tree_depths(tabs, depths)
 	want_depths := []int{0, 1, 2, 1, 0}
-	for d, i in want_depths { testing.expectf(t, depths[i] == d, "depths %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(depths)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(want_depths))))) }
+	for d, i in want_depths { testing.expectf(t, depths[i] == d, "depths %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(depths)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(want_depths))))) }
 	testing.expect_value(t, subtree_end(tabs, 0), 4)
 	testing.expect(t, tree_has_children(tabs, 0) && tree_has_children(tabs, 1) && !tree_has_children(tabs, 2))
 }
@@ -1957,7 +1957,7 @@ urlbar_narrowing_is_exact :: proc(t: ^testing.T) {
 		fresh := urls_of(&b, url_index_query(&b, q, 10))
 		b.prev_valid = false
 		typed := urls_of(&a, url_index_query(&a, q, 10))
-		testing.expectf(t, len(fresh) == len(typed), "%q: %v vs %v", fmt.value(q), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(typed)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(fresh)))))
+		testing.expectf(t, len(fresh) == len(typed), "%q: %v vs %v", fmt.value(q), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(typed)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(fresh)))))
 		for i in 0 ..< min(len(fresh), len(typed)) { testing.expect_value(t, typed[i], fresh[i]) }
 	}
 }
@@ -2073,7 +2073,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_urlbar_test"}) or_else "")
 	_ = os.make_directory_all_err(dir)
 	path := (strings.concatenate(context.temp_allocator, []string{dir, "/history.txt"}) or_else "")
-	now := (time.now())._nsec / 1e6
+	now := (time.now())._nsec / 1_000_000
 	app.ghist = {path = strings.clone_or_empty(context.allocator, path)}
 	add :: proc(app: ^App, url, title: string, at: i64) {
 		app.ghist.next_id += 1
@@ -2101,7 +2101,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	testing.expect(t, active_window(app).address.mark == 3 && active_window(app).address.cursor == len("github.com/"), "the completed part is selected")
 	kinds := collections.array_alloc_make(context.temp_allocator, Urlbar_Row_Kind, 0)
 	for r in collections.array_alloc_slice(&uv.rows) { collections.array_alloc_append(&kinds, r.kind) }
-	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(kinds.count))))
+	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(kinds.count))))
 	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(app.ub.idx.entries.data[r.entry].url, "data:"), "no data:") } }
 
 	// words: the typed row first ("Search")
@@ -2170,7 +2170,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	app.ub.cfg = {enabled = true, history = true, max_rows = 8, min_chars = 1}
 	uv := urlbar_view(app)
 	app.ghist = {}
-	now := (time.now())._nsec / 1e6
+	now := (time.now())._nsec / 1_000_000
 	for i in 0 ..< URLBAR_THREAD_VISITS + 100 {
 		app.ghist.next_id += 1
 		collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.printf_alloc(context.allocator, "https://site%d.example/", fmt.value(i % 1000)), title = fmt.printf_alloc(context.allocator, "Site %d", fmt.value(i % 1000))})
@@ -2197,7 +2197,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	urlbar_refresh(app, .None)
 	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
 	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { collections.array_alloc_append(&urls, app.ub.idx.entries.data[r.entry].url) } }
-	testing.expectf(t, urls.count >= 2, "history rows: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(urls.count))))
+	testing.expectf(t, urls.count >= 2, "history rows: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(urls.count))))
 	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1)   // appended during the build: there
 	testing.expect_value(t, app.ub.idx.vis.count, len(app.ghist.visits))
 

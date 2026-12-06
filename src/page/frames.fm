@@ -383,7 +383,7 @@ frames_children :: proc(p: ^Page) -> []^Navigable {
 // window.length; a frame in a shadow tree still has its document and talks with postMessage).
 frames_document_tree_children :: proc(p: ^Page) -> []^Navigable {
 	kids := frames_children(p)
-	if len(p.doc.shadow_roots) == 0 { return kids }
+	if p.doc.shadow_roots.count == 0 { return kids }
 	out := collections.array_alloc_make(context.temp_allocator, ^Navigable, len(kids))
 	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { collections.array_alloc_append(&out, k) } }
 	return collections.array_alloc_slice(&out)

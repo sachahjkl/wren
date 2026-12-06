@@ -93,7 +93,7 @@ still_formats :: proc(t: ^testing.T) {
 		for y in 0 ..< c.h {
 			for x in 0 ..< c.w {
 				if !near(pixel(img, 0, x, y), c.color, c.tol) {
-					testing.expectf(t, false, "%s: pixel %d,%d is %v, want %v", fmt.value(c.name), fmt.value(x), fmt.value(y), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(pixel(img, 0, x, y)[0]), fmt.value(pixel(img, 0, x, y)[1]), fmt.value(pixel(img, 0, x, y)[2]), fmt.value(pixel(img, 0, x, y)[3]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(c.color[0]), fmt.value(c.color[1]), fmt.value(c.color[2]), fmt.value(c.color[3]))))
+					testing.expectf(t, false, "%s: pixel %d,%d is %v, want %v", fmt.value(c.name), fmt.value(x), fmt.value(y), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pixel(img, 0, x, y)[0]), fmt.value(pixel(img, 0, x, y)[1]), fmt.value(pixel(img, 0, x, y)[2]), fmt.value(pixel(img, 0, x, y)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c.color[0]), fmt.value(c.color[1]), fmt.value(c.color[2]), fmt.value(c.color[3]))))
 					break
 				}
 			}
@@ -269,7 +269,7 @@ decoding_threads :: proc(t: ^testing.T) {
 	for st.done.count < 6 { host.loop_wait(&loop) }   // each finished job posts to the loop: the wait always ends
 	testing.expect_value(t, st.done.count, 6)
 	for j in collections.array_alloc_slice(&st.done) { testing.expect(t, j.err == .None && j.image != nil && len(j.image.frames) == 3, "decoded on a thread") }
-	testing.expect(t, slice.equal(collections.array_alloc_slice(&st.order), []u64{5, 4, 3, 2, 1, 0}), fmt.printf_alloc(context.temp_allocator, "highest priority first, the cancelled job never (%v)", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(st.order.count)))))
+	testing.expect(t, slice.equal(collections.array_alloc_slice(&st.order), []u64{5, 4, 3, 2, 1, 0}), fmt.printf_alloc(context.temp_allocator, "highest priority first, the cancelled job never (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(st.order.count)))))
 	// a closed port gets nothing more, and its pending jobs are freed
 	decoder_hold(true)
 	for i in 0 ..< 4 { submit(port, job_make(.Probe, blob, opts(), tag = u64(10 + i))) }

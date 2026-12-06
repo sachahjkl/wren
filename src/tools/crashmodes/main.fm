@@ -79,6 +79,7 @@ die :: proc(mode: string) {
 }
 
 main :: proc() {
+	context = base.process_context()
 	if len(os.args) < 3 { os.exit_process(2) }
 	crash.install({program = "crashmodes", version = "1.0", report_dir = os.args[2], minidump = true})
 	crash.begin_session()

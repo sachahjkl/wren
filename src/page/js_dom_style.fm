@@ -554,7 +554,8 @@ css_align :: proc(a: style.Content_Align) -> string {
 	case .Space_Around: return "space-around"
 	case .Space_Evenly: return "space-evenly"
 	}
-	return kw(((proc(_v: style.Content_Align) -> reflect.Any { _p := memory.allocator_new(context.allocator, style.Content_Align); _p^ = _v; return reflect.Any{data = _p, id = typeid_of(style.Content_Align)} })(a)))
+	v := a
+	return kw(reflect.Any{data = &v, id = typeid_of(style.Content_Align)})
 }
 
 @(private)

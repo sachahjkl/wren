@@ -208,7 +208,7 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	// getClientRects: one rectangle per fragment
 	list := collections.array_alloc_make(context.temp_allocator, Rect, 4)
 	flow_rects(&f.l, box_index(&f.l, dom.find_by_id(f.doc, "m")), border_rect(&f.l.boxes.data[bi]), &list)
-	testing.expectf(t, list.count == 2 && list.data[1] == Rect{{120, 0}, {220, 100}}, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(list.count))))
+	testing.expectf(t, list.count == 2 && list.data[1] == Rect{{120, 0}, {220, 100}}, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(list.count))))
 }
 
 @(test)
@@ -224,7 +224,7 @@ multicol_inline_content :: proc(t: ^testing.T) {
 			collections.array_alloc_append(&xs, rect_shift(it.rect, sp.kind == .Column ? sp.data.column.shift : {}))
 		}
 	}
-	testing.expectf(t, xs.count == 4 && xs.data[2].min.x == 100 && xs.data[2].min.y == 0 && xs.data[3].min.y == 20, "%v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(xs.count))))
+	testing.expectf(t, xs.count == 4 && xs.data[2].min.x == 100 && xs.data[2].min.y == 0 && xs.data[3].min.y == 20, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(xs.count))))
 }
 
 @(test)

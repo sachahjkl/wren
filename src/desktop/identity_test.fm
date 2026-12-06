@@ -107,7 +107,7 @@ nixos_libraries_follow_the_flake :: proc(t: ^testing.T) {
 	ours := NIXOS_LIBRARIES[2:]   // (glibc and libgcc_s: the package has them from stdenv)
 	testing.expect_value(t, NIXOS_LIBRARIES[0], "glibc")
 	testing.expect_value(t, NIXOS_LIBRARIES[1], "stdenv.cc.cc")
-	testing.expectf(t, flake.count == len(ours), "flake.nix runtimeLibs %v, NIXOS_LIBRARIES %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&flake))))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(ours)))))
+	testing.expectf(t, flake.count == len(ours), "flake.nix runtimeLibs %v, NIXOS_LIBRARIES %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&flake))))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(ours)))))
 	for name in collections.array_alloc_slice(&flake) {
 		found := false
 		for o in ours { if o == name { found = true } }

@@ -174,11 +174,13 @@ child_close_feed :: proc(c: ^Child) {
 
 // The tests a child has reported since the last look: whole records only.
 child_read :: proc(q: ^Run_Queue, c: ^Child) {
-	fi, serr := os.stat(c.out, context.temp_allocator)
-	if serr != .None || fi.size <= c.read_to { return }
 	f, oerr := os.open(c.out, {.Read})
 	if oerr != .None { return }
 	defer os.close(f)
+	// fstat queries GetFileSizeEx on Windows (always current while the child holds the handle open),
+	// whereas stat queries GetFileAttributesExW which caches stale directory metadata size 0.
+	fi, serr := os.fstat(f, context.temp_allocator)
+	if serr != .None || fi.size <= c.read_to { return }
 	buf := memory.allocator_make_slice(context.temp_allocator, u8, int(fi.size - c.read_to))
 	n, _ := os.read_at(f, buf, c.read_to)
 	text := string(buf[:max(n, 0)])

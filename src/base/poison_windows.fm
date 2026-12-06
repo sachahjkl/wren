@@ -29,8 +29,11 @@
 kernel32 :: #foreign "system:Kernel32.lib"
 @(private, default_calling_convention = "system")
 #foreign kernel32 {
+	GetProcessHeap :: proc() -> rawptr ---
 	HeapSize :: proc(heap: rawptr, flags: u32, p: rawptr) -> uint ---
 	HeapAlloc :: proc(heap: rawptr, flags: u32, size: uint) -> rawptr ---
+	HeapFree :: proc(heap: rawptr, flags: u32, p: rawptr) -> b32 ---
+	HeapReAlloc :: proc(heap: rawptr, flags: u32, p: rawptr, size: uint) -> rawptr ---
 	GetCurrentThreadStackLimits :: proc(low, high: ^uint) ---
 	RtlLookupFunctionEntry :: proc(pc: u64, image: ^u64, history: rawptr) -> rawptr ---
 	RtlVirtualUnwind :: proc(kind: u32, image, pc: u64, fn: rawptr, c: ^windows.CONTEXT, handler: ^rawptr, establisher: ^u64, pointers: rawptr) -> rawptr ---
@@ -210,5 +213,43 @@ import_write :: proc "contextless" (slot: ^uintptr, value: uintptr) {
 	slot^ = value
 	windows.VirtualProtect(slot, size_of(uintptr), old, &old)
 }
+
+// Formula's default os.heap_allocator on Windows calls VirtualAlloc/VirtualFree directly, bypassing our
+// IAT hooks on HeapAlloc/HeapFree/HeapReAlloc. Routing poisoned allocations through GetProcessHeap + Heap*
+// exercises both quarantine poisoning and WREN_POISON_PAGES guard pages.
+@(private)
+poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, bool) {
+	heap := GetProcessHeap()
+	switch mode {
+	case .Allocate, .Allocate_Non_Zeroed:
+		n := size > 0 ? uint(size) : 1
+		p := HeapAlloc(heap, 0, n)
+		if p == nil { return nil, false }
+		b := ([^]u8)(p)[:size]
+		if mode == .Allocate && size > 0 { memory.zero_slice(b) }
+		return b, true
+	case .Free:
+		if old_memory != nil { _ = HeapFree(heap, 0, old_memory) }
+		return nil, true
+	case .Resize, .Resize_Non_Zeroed:
+		n := size > 0 ? uint(size) : 1
+		p: rawptr
+		if old_memory == nil {
+			p = HeapAlloc(heap, 0, n)
+		} else {
+			p = HeapReAlloc(heap, 0, old_memory, n)
+		}
+		if p == nil { return nil, false }
+		b := ([^]u8)(p)[:size]
+		if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
+		return b, true
+	case .Free_All, .Query_Features, .Query_Info:
+		return nil, false
+	}
+	return nil, false
+}
+
+@(private)
+poison_heap_allocator :: proc "contextless" () -> Allocator { return Allocator{transmute(rawptr)(poison_heap_proc), nil} }
 
 } // when POISON_MEMORY

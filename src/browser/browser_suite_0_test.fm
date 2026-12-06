@@ -707,14 +707,14 @@ tab_shape_geometry :: proc(t: ^testing.T) {
 	top: f32 = 1e9
 	for p in line {
 		top = min(top, p.y)
-		testing.expectf(t, p.x >= -1e-4 && p.x <= d.box_w + 1e-4 && p.y >= -1e-4 && p.y <= m.h + 1e-4, "inside the box: %v (box_w=%v, h=%v)", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value(d.box_w), fmt.value(m.h))
+		testing.expectf(t, p.x >= -1e-4 && p.x <= d.box_w + 1e-4 && p.y >= -1e-4 && p.y <= m.h + 1e-4, "inside the box: %v (box_w=%v, h=%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value(d.box_w), fmt.value(m.h))
 	}
 	near(t, top, 0, 0.01, "the shoulders' flat top is the box's top")
 	// symmetric about the middle
 	for p in line {
 		found := false
 		for q in line { if abs(q.x - (d.box_w - p.x)) < 0.01 && abs(q.y - p.y) < 0.01 { found = true; break } }
-		testing.expectf(t, found, "no mirror of %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+		testing.expectf(t, found, "no mirror of %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
 	}
 	// halfway up the side the outline has leaned half way (the curves have ended before: their radius is small)
 	for i in 1 ..< len(line) {
@@ -910,12 +910,12 @@ side_tab_lies_across_its_row :: proc(t: ^testing.T) {
 		near(t, line[len(line) - 1].y, row.max.y + d.tangent, 0.01, "the lower foot's flare")
 		reach := pos == .Left ? f32(1e9) : -1e9
 		for p in line {
-			testing.expectf(t, p.x >= row.min.x - 0.01 && p.x <= row.max.x + 0.01, "%v: %v inside the row's width", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
-			testing.expectf(t, p.y >= row.min.y - d.tangent - 0.01 && p.y <= row.max.y + d.tangent + 0.01, "%v: %v within the flare", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+			testing.expectf(t, p.x >= row.min.x - 0.01 && p.x <= row.max.x + 0.01, "%v: %v inside the row's width", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+			testing.expectf(t, p.y >= row.min.y - d.tangent - 0.01 && p.y <= row.max.y + d.tangent + 0.01, "%v: %v within the flare", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
 			reach = pos == .Left ? min(reach, p.x) : max(reach, p.x)
 			// the shoulders are rounded: on the outer side only between the corners' arcs
 			if abs(p.x - outer) < 0.01 {
-				testing.expectf(t, p.y >= row.min.y + m.r_top - 0.01 && p.y <= row.max.y - m.r_top + 0.01, "%v: %v is a rounded corner", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+				testing.expectf(t, p.y >= row.min.y + m.r_top - 0.01 && p.y <= row.max.y - m.r_top + 0.01, "%v: %v is a rounded corner", fmt.value((proc "contextless" (_v: Tabs_Position) -> string { #partial switch _v { case .Top: return "Top"; case .Left: return "Left"; case .Right: return "Right"; }; return "" })(pos)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
 			}
 		}
 		near(t, reach, outer, 0.01, "reaches the outer side")

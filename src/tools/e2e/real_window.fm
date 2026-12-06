@@ -86,7 +86,7 @@ real_window_changes_monitor :: proc(t: ^testing.T) {
 	b := e2e.window_bounds(s)
 	testing.expectf(t, math.absolute(b.dpi_scale / base - OTHER_MONITOR) < SCALE_WITHIN && math.absolute(b.ui_scale - b.dpi_scale) < SCALE_WITHIN && math.absolute(b.page_scale - b.dpi_scale) < SCALE_WITHIN, "the new scale, its chrome and its page: dpi %v, ui %v, page %v", fmt.value(b.dpi_scale), fmt.value(b.ui_scale), fmt.value(b.page_scale))
 	size1 := client_size(h)
-	testing.expectf(t, math.absolute(f64(size1.x) / f64(size0.x) - OTHER_MONITOR) < SIZE_WITHIN && math.absolute(f64(size1.y) / f64(size0.y) - OTHER_MONITOR) < SIZE_WITHIN, "the window has the rectangle the system suggests: %v -> %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(size0[0]), fmt.value(size0[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(size1[0]), fmt.value(size1[1]))))
+	testing.expectf(t, math.absolute(f64(size1.x) / f64(size0.x) - OTHER_MONITOR) < SIZE_WITHIN && math.absolute(f64(size1.y) / f64(size0.y) - OTHER_MONITOR) < SIZE_WITHIN, "the window has the rectangle the system suggests: %v -> %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size0[0]), fmt.value(size0[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size1[0]), fmt.value(size1[1]))))
 	testing.expect_value(t, [2]int{b.width, b.height}, size1)   // the browser took the size the system gave
 	testing.expect_value(t, e2e.eval_f64(s, "Math.round(scrollY)"), f64(SCROLLED_TOP))   // no jump
 	width1 := e2e.eval_f64(s, "innerWidth")
@@ -241,7 +241,7 @@ real_window_gives_the_system_its_cursor :: proc(t: ^testing.T) {
 	px := int(math.round(IMAGE_CSS_PX * scale))
 	image, hot := bitmap_size(shown(s, h, "png"))
 	testing.expect_value(t, image, [2]int{px, px})
-	testing.expectf(t, math.absolute(f64(hot.x) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN && math.absolute(f64(hot.y) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN, "the image's hotspot at its center: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(hot[0]), fmt.value(hot[1]))))
+	testing.expectf(t, math.absolute(f64(hot.x) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN && math.absolute(f64(hot.y) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN, "the image's hotspot at its center: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(hot[0]), fmt.value(hot[1]))))
 }
 @(private = "file") IMAGE_CSS_PX :: 32
 @(private = "file") IMAGE_HOTSPOT :: 16

@@ -134,7 +134,7 @@ two_apps_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 		own := fmt.printf_alloc(context.temp_allocator, "App %s", fmt.value(letter))
 		testing.expectf(t, r.met, "App %s: the other App was there at each meeting", fmt.value(letter))
 		testing.expectf(t, r.users == APPS, "App %s: %d Apps use what the process shares while both run, not %d", fmt.value(letter), fmt.value(r.users), fmt.value(APPS))
-		testing.expectf(t, r.tabs.count == 2 && r.tabs.data[0] == own && r.tabs.data[1] == own, "App %s: its own two tabs only: %v", fmt.value(letter), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(r.tabs.count))))
+		testing.expectf(t, r.tabs.count == 2 && r.tabs.data[0] == own && r.tabs.data[1] == own, "App %s: its own two tabs only: %v", fmt.value(letter), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(r.tabs.count))))
 		testing.expect_value(t, r.value, fmt.printf_alloc(context.temp_allocator, "%s 42 %s", fmt.value(own), fmt.value(letter)))
 		testing.expectf(t, r.stored == letter, "App %s: its profile's localStorage holds %q, not the other's (%q)", fmt.value(letter), fmt.value(letter), fmt.value(r.stored))
 		testing.expectf(t, r.got == letter, "App %s: its channel received its own message only: %q", fmt.value(letter), fmt.value(r.got))

@@ -172,7 +172,7 @@ check_release :: proc(root, version: string, repo := REPO_URL) -> bool {
 // ---------------------------------------------------------------------------------------------------------------- small helpers
 
 die :: proc(t: ^Tool, format: string, args: ..fmt.Value) -> int {
-	fmt.printf_builder(t.out, "error: %s\n", fmt.value(fmt.printf_alloc(context.allocator, format, ..args)))
+	fmt.printf_builder(t.out, "error: %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, format, ..args)))
 	return 1
 }
 

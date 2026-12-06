@@ -235,7 +235,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 				tooling.append_text(log, fmt.printf_alloc(context.temp_allocator, "%s %s %s\n", fmt.value(ENGINE_NAMES[e]), fmt.value(b.name), fmt.value(flat(out))))
 				if has { collections.array_alloc_append(&scores[e][i], score) }
 			}
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-6s %-14s %v\n", fmt.value(ENGINE_NAMES[e]), fmt.value(b.name), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&scores[e][i])))))))
+			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-6s %-14s %v\n", fmt.value(ENGINE_NAMES[e]), fmt.value(b.name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&scores[e][i])))))))
 		}
 	}
 
@@ -259,7 +259,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	for e in Engine { total[e] = geomean(medians[e]) }
 	octane_row(&r, "score (geometric mean)", engines, total)
 	report_end(&r, o)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Octane %s, median of %d runs (a fresh realm or process each); Edge %s headless. A benchmark that fails shows n/a.\n", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(tooling.OCTANE_COMMIT[:OCTANE_COMMIT_SHOWN])))), fmt.value(o.runs), fmt.value(edge_version())))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Octane %s, median of %d runs (a fresh realm or process each); Edge %s headless. A benchmark that fails shows n/a.\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(tooling.OCTANE_COMMIT[:OCTANE_COMMIT_SHOWN])))), fmt.value(o.runs), fmt.value(edge_version())))
 	return 0
 }
 

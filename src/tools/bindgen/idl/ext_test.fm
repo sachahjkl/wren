@@ -72,7 +72,7 @@ ext_item :: proc(api: ^Api, ns, name: string) -> ^Ext_Item {
 ext_accepts_and_resolves_a_namespace :: proc(t: ^testing.T) {
 	api := ext_load(EXT_SAMPLE)
 	defer destroy(api)
-	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(api.diags.count))))
+	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(api.diags.count))))
 	if api.diags.count > 0 { return }
 	testing.expect_value(t, api.namespaces.count, 3)
 	testing.expect_value(t, api.modules.count, 0)

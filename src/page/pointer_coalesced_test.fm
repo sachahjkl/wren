@@ -94,7 +94,7 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 		});
 		document.body.dataset.ctor = fails.length === 0 ? "ok" : fails.join("; ");
 	})();`), "pointer_ctor.js")
-	testing.expectf(t, st == .Ok, "st=%d logs=%s", fmt.value(int(st)), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
+	testing.expectf(t, st == .Ok, "st=%d logs=%s", fmt.value(int(st)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
 	ctor_res, _ := dom.get_attribute(p.doc, p.body, "data-ctor")
 	testing.expect_value(t, ctor_res, "ok")
 
@@ -153,7 +153,7 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 
 		document.body.dataset.dispatch = fails.length === 0 ? "ok" : fails.join("; ");
 	})();`), "pointer_dispatch.js")
-	testing.expectf(t, st2 == .Ok, "st2=%d logs=%s", fmt.value(int(st2)), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
+	testing.expectf(t, st2 == .Ok, "st2=%d logs=%s", fmt.value(int(st2)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
 	disp_res, _ := dom.get_attribute(p.doc, p.body, "data-dispatch")
 	testing.expect_value(t, disp_res, "ok")
 }

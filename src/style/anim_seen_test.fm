@@ -175,5 +175,5 @@ display_none_ends_an_animation_and_showing_starts_it_again :: proc(t: ^testing.T
 	timeline_clear_events(f.tl)
 	state_at(f, State{}, 900)
 	runs := timeline_css_animations(f.tl, s)
-	testing.expectf(t, len(runs) == 1 && runs[0].current == 0, "shown again, it starts over: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(runs)))))
+	testing.expectf(t, len(runs) == 1 && runs[0].current == 0, "shown again, it starts over: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(runs)))))
 }

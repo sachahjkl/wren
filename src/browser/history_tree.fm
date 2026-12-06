@@ -580,7 +580,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 }
 
 @(private = "file")
-now_unix_ms_tree :: proc() -> i64 { return (time.now())._nsec / 1e6 }
+now_unix_ms_tree :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 
 @(private = "file")
 Minimap_Draw :: struct {

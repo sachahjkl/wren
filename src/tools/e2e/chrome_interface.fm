@@ -183,9 +183,9 @@ chrome_themes_paint_from_their_palettes :: proc(t: ^testing.T) {
 		c := session.pixel(img, img.width / 2, img.height - STATUS_BAR_INSIDE)
 		colour := [3]u8{c[0], c[1], c[2]}
 		other, twice := collections.map_alloc_get(&seen, colour)
-		testing.expectf(t, !twice, "%s draws as %s does: %v", fmt.value(name), fmt.value(other), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
+		testing.expectf(t, !twice, "%s draws as %s does: %v", fmt.value(name), fmt.value(other), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
 		collections.map_alloc_set(&seen, colour, name)
-		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "%s, its window's colour: %v", fmt.value(name), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
+		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "%s, its window's colour: %v", fmt.value(name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
 	}
 }
 @(private = "file") THEME_SETTLES :: 30      // frames: a palette's colours cross-fade

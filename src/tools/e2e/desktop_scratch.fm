@@ -34,9 +34,10 @@ Desktop_Scratch :: struct {
 desktop_scratch :: proc(t: ^testing.T, folder: string) -> Desktop_Scratch {
 	d: Desktop_Scratch
 	d.root = fmt.printf_alloc(context.temp_allocator, `%s\%s`, fmt.value(REGISTRY_PARENT), fmt.value(e2e.unique()))
-	d.menu = fmt.printf_alloc(context.temp_allocator, "%s/StartMenu", fmt.value(folder))
-	d.desktop = fmt.printf_alloc(context.temp_allocator, "%s/Desktop", fmt.value(folder))
-	d.install = fmt.printf_alloc(context.temp_allocator, "%s/Programs/Wren Dev", fmt.value(folder))
+	win_folder, _ := strings.replace_all(context.temp_allocator, folder, "/", `\`)
+	d.menu = fmt.printf_alloc(context.temp_allocator, `%s\StartMenu`, fmt.value(win_folder))
+	d.desktop = fmt.printf_alloc(context.temp_allocator, `%s\Desktop`, fmt.value(win_folder))
+	d.install = fmt.printf_alloc(context.temp_allocator, `%s\Programs\Wren Dev`, fmt.value(win_folder))
 	_ = os.make_directory_all_err(d.menu)
 	_ = os.make_directory_all_err(d.desktop)
 	env := memory.allocator_make_slice(context.temp_allocator, string, 5)

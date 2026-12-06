@@ -84,7 +84,7 @@ page_bar_follows_the_content :: proc(t: ^testing.T) {
 		dom.set_attribute(f.doc, grow, "style", step.style)
 		restyle(f)
 		fixture_run(f)
-		testing.expectf(t, (f.l.doc_bars.x > 0) == step.bar, "%s: bars %v", fmt.value(step.style), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(f.l.doc_bars[0]), fmt.value(f.l.doc_bars[1]))))
+		testing.expectf(t, (f.l.doc_bars.x > 0) == step.bar, "%s: bars %v", fmt.value(step.style), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(f.l.doc_bars[0]), fmt.value(f.l.doc_bars[1]))))
 		testing.expect_value(t, rects(f, "w").border.max.x, SB_W - f.l.doc_bars.x)
 		testing.expect_value(t, f.l.inc.verify_failures, 0)
 	}

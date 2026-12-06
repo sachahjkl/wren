@@ -29,6 +29,6 @@ abs_static_position_aligned_in_flex_and_grid :: proc(t: ^testing.T) {
 	for c in ([]Want{{"a", 0, 10}, {"b", 92, 36 + 20}, {"c", 92, 72 + 20}, {"d", 184, 108}, {"e", 0, 144 + 2}, {"g", 184, 180 + 10}, {"p", 10, 216 + 4}}) {
 		r, ok := box_of(&f.l, dom.find_by_id(f.doc, c.id), f.vp, 0)
 		got := r.border
-		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.min.y - c.y) < 0.02, "%s: at %v, want %v %v", fmt.value(c.id), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(got.min[0]), fmt.value(got.min[1]))), fmt.value(c.x), fmt.value(c.y))
+		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.min.y - c.y) < 0.02, "%s: at %v, want %v %v", fmt.value(c.id), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(got.min[0]), fmt.value(got.min[1]))), fmt.value(c.x), fmt.value(c.y))
 	}
 }

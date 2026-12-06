@@ -148,7 +148,7 @@ install_uninstall_standalone :: proc(t: ^testing.T) {
 	// check read once was that moment, not a defect.
 	for f in e2e.files_with_prefix(scratch.install, "") {
 		name := f[max(strings.last_index_byte(f, '/'), strings.last_index_byte(f, '\\')) + 1:]
-		testing.expectf(t, name == "wren.exe" || name == "wren_install.txt" || strings.has_suffix(name, ".old") || strings.has_suffix(name, ".dll"), "only the running copy and what it holds stay, the rest is gone: %s", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(name)))))
+		testing.expectf(t, name == "wren.exe" || name == "wren_install.txt" || strings.has_suffix(name, ".old") || strings.has_suffix(name, ".dll"), "only the running copy and what it holds stay, the rest is gone: %s", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(name)))))
 	}
 	testing.expect_value(t, e2e.quit(p), 0)
 	e2e.wait_gone(t, scratch.install)

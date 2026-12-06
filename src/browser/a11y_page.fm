@@ -323,7 +323,7 @@ page_a11y_stats :: proc(wnd: ^Browser_Window) -> (s: Page_A11y_Stats) {
 	s.frames = pa.frames.count
 	s.verify_diff = pa.verify_diff
 	if pa.top != nil {
-		s.nodes = len(pa.top.live.recs)
+		s.nodes = pa.top.live.recs.count
 		s.written = pa.top.live.written
 		s.fallback = pa.top.live.fallback
 	}

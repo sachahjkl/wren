@@ -103,7 +103,7 @@ file_write_report :: proc(w: ^File_Writer, h: ^Write_Health, path: string, ok: b
 	}
 	h.failures += 1
 	// (base.file_write_atomic says only that it failed: the system's reason is not kept)
-	log.warning(fmt.printf_alloc(context.allocator, "profile: cannot write %s (%d failed writes in a row)", fmt.value(path), fmt.value(h.failures)))
+	log.warning(fmt.printf_alloc(context.temp_allocator, "profile: cannot write %s (%d failed writes in a row)", fmt.value(path), fmt.value(h.failures)))
 	if tell && !h.warned && w != nil && w.ready && w.tell != nil {
 		h.warned = w.tell(w.tell_user, filepath.base_name(path))
 	}

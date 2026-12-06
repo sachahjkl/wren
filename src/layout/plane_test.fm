@@ -78,7 +78,7 @@ plane_projection_and_hit_test :: proc(t: ^testing.T) {
 	testing.expectf(t, hr < hl - 20, "the edge turned away is shorter (%.1f vs %.1f)", fmt.value(hr), fmt.value(hl))
 	// by hand: rotateY(45deg) of (100, 0) about the middle: z = -70.7, w = 1 + 70.7 / 400
 	w := 1 + 100 * math.sin(f32(3.14159265358979323846 / 4)) / 400
-	testing.expectf(t, pnear(tr.x, 100 + 100 * math.cos(f32(3.14159265358979323846 / 4)) / w) && pnear(tr.y, 100 - 100 / w), "top right corner (%v)", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(tr[0]), fmt.value(tr[1]))))
+	testing.expectf(t, pnear(tr.x, 100 + 100 * math.cos(f32(3.14159265358979323846 / 4)) / w) && pnear(tr.y, 100 - 100 / w), "top right corner (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(tr[0]), fmt.value(tr[1]))))
 	// hit testing: inside the projection hits the card, the corner of the untransformed rect outside it does not
 	testing.expect(t, phit(f, 100, 100) == dom.find_by_id(f.doc, "card"), "the middle hits the card")
 	testing.expect(t, phit(f, 40, 100) == dom.find_by_id(f.doc, "card"))
@@ -188,7 +188,7 @@ hit_inside_a_box_with_a_tilted_card :: proc(t: ^testing.T) {
 				if !inside { if bad == 0 { first = {x, y} }; bad += 1 }
 			}
 		}
-		testing.expectf(t, bad == 0, "%s: %d points of the box hit something outside it (first at %v)", fmt.value(tilt), fmt.value(bad), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(first[0]), fmt.value(first[1]))))
+		testing.expectf(t, bad == 0, "%s: %d points of the box hit something outside it (first at %v)", fmt.value(tilt), fmt.value(bad), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(first[0]), fmt.value(first[1]))))
 	}
 }
 

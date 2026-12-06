@@ -1,5 +1,6 @@
 #module base
 
+#import "base:target"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "std:os"
@@ -16,8 +17,17 @@ AWAIT_LOOK :: time.Millisecond
 // core:sync unused.)
 @(private = "file")
 await_give_way :: proc() {
-	pause: sync.Futex
-	_ = sync.futex_wait_with_timeout(&pause, 0, AWAIT_LOOK)
+	#if target.OS == .Windows {
+		// Formula's Windows futex_wait_with_timeout busy-spins; cond_wait_with_timeout sleeps in SleepConditionVariableSRW.
+		mu: sync.Mutex
+		cv: sync.Cond
+		sync.mutex_lock(&mu)
+		_ = sync.cond_wait_with_timeout(&cv, &mu, AWAIT_LOOK)
+		sync.mutex_unlock(&mu)
+	} else {
+		pause: sync.Futex
+		_ = sync.futex_wait_with_timeout(&pause, 0, AWAIT_LOOK)
+	}
 }
 
 // Test programs. Waits until `ready` says that the state another thread is reaching is there: a barrier on that state, where

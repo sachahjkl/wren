@@ -82,6 +82,7 @@ Result :: struct {
 // With testing.cleanup: what the test got from its requests goes at its end.
 @(private = "file")
 result_destroy :: proc(user: rawptr) {
+	_ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx
 	r := (^Result)(user)
 	memory.allocator_free_string(context.allocator, r.headers); memory.allocator_free_string(context.allocator, r.remote); collections.array_alloc_destroy(&r.body)
 }
@@ -154,7 +155,7 @@ net_http_1_1 :: proc(t: ^testing.T) {
 	serve(t)
 	r := get(t, &world.client, at("http", HTTP, "/"))
 	testing.expect(t, !r.failed && r.status == 200 && strings.contains(text_of(r), "hello"), "GET /: 200 and the page")
-	testing.expectf(t, r.protocol == HTTP_1 && strings.has_prefix(r.headers, "HTTP/1.1 200"), "the head starts with the status line, HTTP/1.1 (%q)", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(r.headers[:min(len(r.headers), 20)])))))
+	testing.expectf(t, r.protocol == HTTP_1 && strings.has_prefix(r.headers, "HTTP/1.1 200"), "the head starts with the status line, HTTP/1.1 (%q)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(r.headers[:min(len(r.headers), 20)])))))
 	testing.expectf(t, r.remote == fmt.printf_alloc(context.temp_allocator, "127.0.0.1:%d", fmt.value(testenv.port(HTTP))), "the remote address (%s)", fmt.value(r.remote))
 	testing.expectf(t, r.timing.response >= 0 && r.timing.done >= r.timing.response, "timing: response %.1f, done %.1f ms", fmt.value(r.timing.response), fmt.value(r.timing.done))
 	r2 := get(t, &world.client, at("http", HTTP, "/"))

@@ -265,23 +265,23 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 	// fade: opaque red on the left, white on the right
 	fr := rect(f, "fade")
 	l, r := px(img, fr.min.x + 2, fr.min.y + 20), px(img, fr.max.x - 1, fr.min.y + 20)
-	testing.expectf(t, l[0] > 200 && l[1] < 70, "masked start %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]))))
-	testing.expectf(t, r[0] > 240 && r[1] > 240 && r[2] > 240, "masked end %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]))))
+	testing.expectf(t, l[0] > 200 && l[1] < 70, "masked start %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]))))
+	testing.expectf(t, r[0] > 240 && r[1] > 240 && r[2] > 240, "masked end %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]))))
 	// a 30 px disc in the middle of the green box: green at its center, white in the corners
 	dr := rect(f, "dot")
 	cpx := px(img, (dr.min.x + dr.max.x) * 0.5, (dr.min.y + dr.max.y) * 0.5)
 	corner := px(img, dr.min.x + 3, dr.min.y + 3)
-	testing.expectf(t, cpx[1] > 100 && cpx[0] < 80, "disc center %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(cpx[0]), fmt.value(cpx[1]), fmt.value(cpx[2]))))
-	testing.expectf(t, corner == {255, 255, 255}, "outside the disc %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(corner[0]), fmt.value(corner[1]), fmt.value(corner[2]))))
+	testing.expectf(t, cpx[1] > 100 && cpx[0] < 80, "disc center %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(cpx[0]), fmt.value(cpx[1]), fmt.value(cpx[2]))))
+	testing.expectf(t, corner == {255, 255, 255}, "outside the disc %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(corner[0]), fmt.value(corner[1]), fmt.value(corner[2]))))
 	// luminance: the top shows, the bottom does not
 	lr := rect(f, "lum")
 	top, bottom := px(img, lr.min.x + 30, lr.min.y + 2), px(img, lr.min.x + 30, lr.max.y - 2)
-	testing.expectf(t, top[1] < 120 && bottom[0] > 235 && bottom[1] > 235, "luminance mask top %v bottom %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(top[0]), fmt.value(top[1]), fmt.value(top[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(bottom[0]), fmt.value(bottom[1]), fmt.value(bottom[2]))))
+	testing.expectf(t, top[1] < 120 && bottom[0] > 235 && bottom[1] > 235, "luminance mask top %v bottom %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(top[0]), fmt.value(top[1]), fmt.value(top[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(bottom[0]), fmt.value(bottom[1]), fmt.value(bottom[2]))))
 	// exclude: the top half minus its left half, plus the bottom-left quarter
 	xr := rect(f, "xor")
 	tl, tr := px(img, xr.min.x + 10, xr.min.y + 10), px(img, xr.max.x - 10, xr.min.y + 10)
 	bl, br := px(img, xr.min.x + 10, xr.max.y - 10), px(img, xr.max.x - 10, xr.max.y - 10)
-	testing.expectf(t, tl == {255, 255, 255} && tr != {255, 255, 255} && bl != {255, 255, 255} && br == {255, 255, 255}, "exclude: %v %v %v %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(tl[0]), fmt.value(tl[1]), fmt.value(tl[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(tr[0]), fmt.value(tr[1]), fmt.value(tr[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(bl[0]), fmt.value(bl[1]), fmt.value(bl[2]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(br[0]), fmt.value(br[1]), fmt.value(br[2]))))
+	testing.expectf(t, tl == {255, 255, 255} && tr != {255, 255, 255} && bl != {255, 255, 255} && br == {255, 255, 255}, "exclude: %v %v %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(tl[0]), fmt.value(tl[1]), fmt.value(tl[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(tr[0]), fmt.value(tr[1]), fmt.value(tr[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(bl[0]), fmt.value(bl[1]), fmt.value(bl[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(br[0]), fmt.value(br[1]), fmt.value(br[2]))))
 	// clip text: the gradient through the glyphs, the box itself white, no gray of the text color
 	cr := rect(f, "ct")
 	colored, gray := 0, 0
@@ -299,10 +299,10 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 	mid := (lg.min.y + lg.max.y) * 0.5
 	testing.expectf(t, lg.min.y < fs.min.y + 2 && lg.min.x > fs.min.x + 20, "the legend is on the top border ((%.1f,%.1f) in (%.1f,%.1f))", fmt.value(lg.min.x), fmt.value(lg.min.y), fmt.value(fs.min.x), fmt.value(fs.min.y))
 	border := px(img, fs.min.x + 6, mid)
-	testing.expectf(t, border[2] > 150 && border[0] < 90, "top border at the legend's middle %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(border[0]), fmt.value(border[1]), fmt.value(border[2]))))
-	testing.expectf(t, px(img, lg.min.x + 1, mid) == {255, 255, 255}, "the border stops at the legend's border box %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(px(img, lg.min.x + 1, mid)[0]), fmt.value(px(img, lg.min.x + 1, mid)[1]), fmt.value(px(img, lg.min.x + 1, mid)[2]))))
+	testing.expectf(t, border[2] > 150 && border[0] < 90, "top border at the legend's middle %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(border[0]), fmt.value(border[1]), fmt.value(border[2]))))
+	testing.expectf(t, px(img, lg.min.x + 1, mid) == {255, 255, 255}, "the border stops at the legend's border box %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(px(img, lg.min.x + 1, mid)[0]), fmt.value(px(img, lg.min.x + 1, mid)[1]), fmt.value(px(img, lg.min.x + 1, mid)[2]))))
 	above := px(img, fs.min.x + 6, fs.min.y + 1)
-	testing.expectf(t, above == {255, 255, 255}, "above the moved border: nothing %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v]", fmt.value(above[0]), fmt.value(above[1]), fmt.value(above[2]))))
+	testing.expectf(t, above == {255, 255, 255}, "above the moved border: nothing %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(above[0]), fmt.value(above[1]), fmt.value(above[2]))))
 	// a border through the legend's middle at a fractional y (a 20 px legend on a 3 px border: 8.5 px down): the pixel
 	// row the border only partly covers is not drawn behind the legend either (its text is white: all white)
 	fs2, lg2 := rect(f, "fs2"), rect(f, "lg2")
@@ -489,8 +489,8 @@ planes_paint_members_of_a_3d_context :: proc(t: ^testing.T) {
 	defer cx_close(&f)
 	for composited in ([]bool{true, false}) {
 		img := cx_paint(&f, composited)
-		testing.expectf(t, cx_px(img, 100, 90) == {255, 0, 0, 255}, "composited %v: the member plane shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 100, 90)[0]), fmt.value(cx_px(img, 100, 90)[1]), fmt.value(cx_px(img, 100, 90)[2]), fmt.value(cx_px(img, 100, 90)[3]))))
-		testing.expectf(t, cx_px(img, 220, 50) == {0, 0, 255, 255}, "composited %v: the second member (outside its root's own box) shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 220, 50)[0]), fmt.value(cx_px(img, 220, 50)[1]), fmt.value(cx_px(img, 220, 50)[2]), fmt.value(cx_px(img, 220, 50)[3]))))
+		testing.expectf(t, cx_px(img, 100, 90) == {255, 0, 0, 255}, "composited %v: the member plane shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 100, 90)[0]), fmt.value(cx_px(img, 100, 90)[1]), fmt.value(cx_px(img, 100, 90)[2]), fmt.value(cx_px(img, 100, 90)[3]))))
+		testing.expectf(t, cx_px(img, 220, 50) == {0, 0, 255, 255}, "composited %v: the second member (outside its root's own box) shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 220, 50)[0]), fmt.value(cx_px(img, 220, 50)[1]), fmt.value(cx_px(img, 220, 50)[2]), fmt.value(cx_px(img, 220, 50)[3]))))
 	}
 }
 // Planes: a plane whose content did not change is kept: tilting it again records nothing and draws nothing again, and the
@@ -565,7 +565,7 @@ planes_backfaces_and_depth_order :: proc(t: ^testing.T) {
 		img := cx_paint(&f, composited)
 		// the card is turned over: its green back shows, its red front does not
 		p := cx_px(img, 80, 80)
-		testing.expectf(t, p[1] > 150 && p[0] < 40, "composited %v: the back shows where the front faces away: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+		testing.expectf(t, p[1] > 150 && p[0] < 40, "composited %v: the back shows where the front faces away: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
 		// the lifted layer is above the base at its own projected middle
 		v := lay.view_make(&f.l, {f32(COMP_SIZE.x), f32(COMP_SIZE.y)}, 0, cull = false)
 		var_lift: lay.Box
@@ -573,7 +573,7 @@ planes_backfaces_and_depth_order :: proc(t: ^testing.T) {
 		mid, ok := lay.plane_project(&f.l, &v, var_lift.space, {var_lift.abs.x + 30, var_lift.abs.y + 30})
 		testing.expect(t, ok)
 		q := cx_px(img, int(mid.x), int(mid.y))
-		testing.expectf(t, q[2] > 200 && q[0] < 60, "composited %v: the lifted layer is over its base at (%.1f,%.1f): %v", fmt.value(composited), fmt.value(mid.x), fmt.value(mid.y), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
+		testing.expectf(t, q[2] > 200 && q[0] < 60, "composited %v: the lifted layer is over its base at (%.1f,%.1f): %v", fmt.value(composited), fmt.value(mid.x), fmt.value(mid.y), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
 	}
 }
 
@@ -631,8 +631,8 @@ planes_cutting_through_each_other_are_split :: proc(t: ^testing.T) {
 	defer cx_close(&f)
 	for composited in ([]bool{true, false}) {
 		img := cx_paint(&f, composited)
-		testing.expectf(t, cx_px(img, 140, 120)[0] > 240 && cx_px(img, 140, 120)[2] < 20, "composited %v: left of the crossing is the first plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 140, 120)[0]), fmt.value(cx_px(img, 140, 120)[1]), fmt.value(cx_px(img, 140, 120)[2]), fmt.value(cx_px(img, 140, 120)[3]))))
-		testing.expectf(t, cx_px(img, 180, 120)[2] > 240 && cx_px(img, 180, 120)[0] < 20, "composited %v: right of the crossing is the second plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 180, 120)[0]), fmt.value(cx_px(img, 180, 120)[1]), fmt.value(cx_px(img, 180, 120)[2]), fmt.value(cx_px(img, 180, 120)[3]))))
+		testing.expectf(t, cx_px(img, 140, 120)[0] > 240 && cx_px(img, 140, 120)[2] < 20, "composited %v: left of the crossing is the first plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 140, 120)[0]), fmt.value(cx_px(img, 140, 120)[1]), fmt.value(cx_px(img, 140, 120)[2]), fmt.value(cx_px(img, 140, 120)[3]))))
+		testing.expectf(t, cx_px(img, 180, 120)[2] > 240 && cx_px(img, 180, 120)[0] < 20, "composited %v: right of the crossing is the second plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 180, 120)[0]), fmt.value(cx_px(img, 180, 120)[1]), fmt.value(cx_px(img, 180, 120)[2]), fmt.value(cx_px(img, 180, 120)[3]))))
 	}
 }
 
@@ -778,7 +778,7 @@ planes_tilted_by_the_pointer_build_no_mips :: proc(t: ^testing.T) {
 		return plane_needs_mips(m, poly, quantize_scale(density), TAPS)
 	}
 	for tilt in ([][2]f32{{0, 0}, {14, 18}, {-14, -18}, {14, -18}}) {
-		testing.expectf(t, !needs(card(tilt.x, tilt.y)), "tilted by %v degrees the card needs no mip levels", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(tilt[0]), fmt.value(tilt[1]))))
+		testing.expectf(t, !needs(card(tilt.x, tilt.y)), "tilted by %v degrees the card needs no mip levels", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(tilt[0]), fmt.value(tilt[1]))))
 	}
 	testing.expect(t, !needs(card(0, 80)), "turned 80 degrees the anisotropic taps take the slant")
 	testing.expect(t, needs(card(0, 88)), "nearly edge-on it needs them")
@@ -820,7 +820,7 @@ planes_are_rasterized_as_dense_as_they_show :: proc(t: ^testing.T) {
 	}
 	img := cx_paint(&f, true)
 	p := cx_px(img, 180, 150)
-	testing.expectf(t, p[0] > 20 && p[2] > 20 && p[1] < 12, "the visible part of the big plane is drawn: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+	testing.expectf(t, p[0] > 20 && p[2] > 20 && p[1] < 12, "the visible part of the big plane is drawn: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
 	best = 0
 	for _me1 in plane_mem.entries { if _me1.state != .Occupied do continue; v := _me1.value; best = max(best, v.scale) }
 	testing.expectf(t, best >= 0.9, "...at full density, not scaled down to fit (%.2f)", fmt.value(best))
@@ -909,9 +909,9 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 		stats := draw.layer_cache_stats(&f.dc)
 		testing.expectf(t, composite_stats.recorded == 0 && stats.misses == 0 && stats.hits >= 3, "%v degrees: nothing is drawn again, parent segments and child come from the cache (%v)", fmt.value(deg), fmt.value("<Layer_Cache_Stats>"))
 		// z-order: the child over the parent's content before it, the blue block (painted after) over the child
-		testing.expectf(t, cx_px(img, 60, 60)[0] > 240 && cx_px(img, 60, 60)[1] < 20, "%v degrees: the content before the child shows: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 60, 60)[0]), fmt.value(cx_px(img, 60, 60)[1]), fmt.value(cx_px(img, 60, 60)[2]), fmt.value(cx_px(img, 60, 60)[3]))))
+		testing.expectf(t, cx_px(img, 60, 60)[0] > 240 && cx_px(img, 60, 60)[1] < 20, "%v degrees: the content before the child shows: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 60, 60)[0]), fmt.value(cx_px(img, 60, 60)[1]), fmt.value(cx_px(img, 60, 60)[2]), fmt.value(cx_px(img, 60, 60)[3]))))
 		blue := cx_px(img, 205, 160)
-		testing.expectf(t, blue[2] > 240 && blue[0] < 20, "%v degrees: what the parent paints after the child is over it: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(blue[0]), fmt.value(blue[1]), fmt.value(blue[2]), fmt.value(blue[3]))))
+		testing.expectf(t, blue[2] > 240 && blue[0] < 20, "%v degrees: what the parent paints after the child is over it: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(blue[0]), fmt.value(blue[1]), fmt.value(blue[2]), fmt.value(blue[3]))))
 		_ = base_mat
 		for _ in 0 ..< 2 { cx_paint(&f, true) }
 	}

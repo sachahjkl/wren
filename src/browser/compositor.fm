@@ -618,7 +618,7 @@ check_paint_values :: proc(c: ^Comp, l: ^Layout) {
 		for &it, i in collections.array_alloc_slice(&l.items) { if it.cs != c.item_cs.data[i] { check(c, l, i, &cache, &chain) } }
 	}
 	// animation overlays are rewritten in place (same records): their items, when the timeline moved a recorded value
-	if st := (^style.Styled)(l.styled); st != nil && len(st.overlaid) > 0 && !style.ps_empty(style.ps_intersect(st.animated, raster_props())) {
+	if st := (^style.Styled)(l.styled); st != nil && st.overlaid.count > 0 && !style.ps_empty(style.ps_intersect(st.animated, raster_props())) {
 		if !c.node_items_ok { node_items_make(c, l) }
 		for _me in st.overlaid.entries { if _me.state != .Occupied do continue; h := _me.key
 			if r, ok := collections.map_alloc_get(&c.node_item_ranges, h); ok {

@@ -127,7 +127,7 @@ position_area_tracks :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		x, y := area_tracks(c.a, c.rtl, c.rtl)
-		testing.expectf(t, x == c.x && y == c.y, "%v rtl %v: x %v y %v", fmt.value(fmt.printf_alloc(context.allocator, "{a=%v, b=%v}", fmt.value(int(c.a.a)), fmt.value(int(c.a.b)))), fmt.value(c.rtl), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(x[0]), fmt.value(x[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(y[0]), fmt.value(y[1]))))
+		testing.expectf(t, x == c.x && y == c.y, "%v rtl %v: x %v y %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "{a=%v, b=%v}", fmt.value(int(c.a.a)), fmt.value(int(c.a.b)))), fmt.value(c.rtl), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(x[0]), fmt.value(x[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(y[0]), fmt.value(y[1]))))
 	}
 }
 

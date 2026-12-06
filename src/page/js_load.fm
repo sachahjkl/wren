@@ -977,8 +977,8 @@ the_end :: proc(p: ^Page) -> bool {
 	case .Content_Loaded:
 		if s.asap.count > 0 || s.in_order.count > 0 { return false }
 		// the parsed document's <img> elements start their requests at an image pass (images.odin): one now, so that they
-		// delay the load instead of coming after it (a page whose images nothing follows, ready false, has none to wait for)
-		if p.images.ready { images_sync(p) }
+		// delay the load instead of coming after it (a page whose images nothing follows, followed false, has none to wait for)
+		if p.images.followed { images_sync(p) }
 		if load_delayed(p) { return false }
 		fetch.speculation_end(p.speculation)   // (what no element took by now is not for this load)
 		s.timing.complete_ms = now_ms(p)
@@ -1335,7 +1335,7 @@ hook_inserted :: proc(user: rawptr, d: ^dom.Document, node: base.Handle) {
 	for cur := node; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, node) {
 		c := dom.get(d, cur)
 		if _, ok := is_frame_container(c); ok { collections.array_alloc_append(&found, cur); continue }
-		if is_script_element(c) && (len(d.shadow_roots) == 0 || dom.containing_shadow_root(d, cur) == own_tree) { collections.array_alloc_append(&found, cur) }
+		if is_script_element(c) && (d.shadow_roots.count == 0 || dom.containing_shadow_root(d, cur) == own_tree) { collections.array_alloc_append(&found, cur) }
 		if c != nil && c.kind == .Element && c.name == "link" && connected && !p.render.painted && s.write_depth == 0 {
 			// one a script inserts before the first paint does not block it (render_blocking.odin; document.write's markup goes through the parser: its links are the parser's)
 			collections.map_alloc_set(&s.inserted_links, cur, true)

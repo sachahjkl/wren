@@ -9,10 +9,10 @@ fmt :: #import "std:format"
 @(private = "file")
 expect_plan :: proc(t: ^testing.T, args: []string, mode: Mode, forwarded: []string) {
 	p := decide(args)
-	testing.expectf(t, p.mode == mode, "%v: mode %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(args)))), fmt.value((proc "contextless" (_v: Mode) -> string { #partial switch _v { case .Detach: return "Detach"; case .Wait: return "Wait"; }; return "" })(p.mode)), fmt.value((proc "contextless" (_v: Mode) -> string { #partial switch _v { case .Detach: return "Detach"; case .Wait: return "Wait"; }; return "" })(mode)))
-	testing.expectf(t, len(p.args) == len(forwarded), "%v: forwarded %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(args)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(p.args)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(forwarded)))))
+	testing.expectf(t, p.mode == mode, "%v: mode %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(args)))), fmt.value((proc "contextless" (_v: Mode) -> string { #partial switch _v { case .Detach: return "Detach"; case .Wait: return "Wait"; }; return "" })(p.mode)), fmt.value((proc "contextless" (_v: Mode) -> string { #partial switch _v { case .Detach: return "Detach"; case .Wait: return "Wait"; }; return "" })(mode)))
+	testing.expectf(t, len(p.args) == len(forwarded), "%v: forwarded %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(args)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(p.args)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(forwarded)))))
 	if len(p.args) == len(forwarded) {
-		for a, i in forwarded { testing.expectf(t, p.args[i] == a, "%v: forwarded %v, want %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(args)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(p.args)))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(forwarded))))) }
+		for a, i in forwarded { testing.expectf(t, p.args[i] == a, "%v: forwarded %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(args)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(p.args)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(forwarded))))) }
 	}
 }
 

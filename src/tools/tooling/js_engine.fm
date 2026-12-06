@@ -128,7 +128,7 @@ js_stamp :: proc(o: Js_Options) -> string {
 		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, f)
 		strings.allocator_builder_append_bytes(&all, data)
 	}
-	fmt.printf_builder(&all, "%v|%s|%v|%v", fmt.value(o.test262), fmt.value(o.odin_opt), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(o.odin_flags)))), fmt.value(o.names))
+	fmt.printf_builder(&all, "%v|%s|%v|%v", fmt.value(o.test262), fmt.value(o.odin_opt), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o.odin_flags)))), fmt.value(o.names))
 	return toolbox.sha256_hex(strings.allocator_builder_to_bytes(&all))
 }
 

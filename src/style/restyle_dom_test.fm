@@ -1351,7 +1351,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		; { xn := dom.get(f.doc, x); cl := ""; if xn != nil { cl, _ = attr(xn, "class") }; collections.array_alloc_append(&batch, fmt.printf_alloc(context.temp_allocator, "%s on <%s class=%q> %d", fmt.value(what), fmt.value(xn != nil ? xn.name : "?"), fmt.value(cl), fmt.value(u64(x)))) }
 		// sometimes several mutations before a restyle
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 { continue }
-		rx_step(t, f, fmt.printf_alloc(context.temp_allocator, "step %d (%v)", fmt.value(step), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&batch)))))))
+		rx_step(t, f, fmt.printf_alloc(context.temp_allocator, "step %d (%v)", fmt.value(step), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&batch)))))))
 		collections.array_alloc_clear(&batch)
 		if t.failed { return }
 	}

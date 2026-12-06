@@ -156,7 +156,7 @@ folder_listing :: proc(t: ^testing.T) {
 	names := memory.allocator_make_slice(context.temp_allocator, string, l.entries.count)
 	for e, i in collections.array_alloc_slice(&l.entries) { names[i] = e.name }
 	want := []string{"Sub dir", "a&b'c.txt", "a2.txt", "a10.txt", "b.txt", "big.bin", "x#y 1%.html"}
-	testing.expectf(t, slice_eq(names, want), "folders first, then names as Explorer sorts them: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(names)))))
+	testing.expectf(t, slice_eq(names, want), "folders first, then names as Explorer sorts them: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(names)))))
 
 	sort_listing(&l, .Size, true, true)
 	testing.expectf(t, l.entries.data[0].name == "Sub dir" && l.entries.data[1].name == "big.bin", "largest first, the folder still leads: %v %v", fmt.value(l.entries.data[0].name), fmt.value(l.entries.data[1].name))

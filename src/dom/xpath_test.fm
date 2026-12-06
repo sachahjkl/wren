@@ -79,7 +79,7 @@ xpath_paths_predicates_and_functions :: proc(t: ^testing.T) {
 		got, ok := nodes_of(x.d, c.expr)
 		same := ok && got.count == len(c.want)
 		for h, i in c.want { if same && got.data[i] != h { same = false } }
-		testing.expectf(t, same, "%s: %v (want %v)", fmt.value(c.expr), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(got.count))), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(c.want)))))
+		testing.expectf(t, same, "%s: %v (want %v)", fmt.value(c.expr), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(got.count))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(c.want)))))
 	}
 	for bad in ([6]string{"//", "//div[", "//div[@id='a'", "foo(", "//div[unknown()]", "'text"}) {
 		_, ok := xpath_select(x.d, base.NIL_HANDLE, bad)

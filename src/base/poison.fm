@@ -267,7 +267,7 @@ poison_arena_temp_ignore :: proc(t: Poison_Arena_Temp, loc := #caller_location) 
 
 @(private)
 poison_chunk_allocator :: proc "contextless" () -> Allocator {
-	#if target.OS == .Linux { return poison_heap_allocator() } else { return heap_alloc() }
+	#if target.OS == .Linux || target.OS == .Windows { return poison_heap_allocator() } else { return heap_alloc() }
 }
 
 @(private)

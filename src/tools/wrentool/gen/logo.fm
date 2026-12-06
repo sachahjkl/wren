@@ -105,7 +105,7 @@ run_logo :: proc(args: []string) -> int {
 	}
 	ico := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(out), fmt.value(variant.name == "dev" ? "wren_dev.ico" : "wren.ico"))
 	if !os.write_entire_file(ico, paint.ico_encode(entries[:], context.temp_allocator)) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be written\n", fmt.value(ico))); return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s/<size>.png (%v), %s\n", fmt.value(icons), fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(LOGO_FILE_SIZES)))), fmt.value(ico)))
+	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s/<size>.png (%v), %s\n", fmt.value(icons), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(LOGO_FILE_SIZES)))), fmt.value(ico)))
 	return 0
 }
 

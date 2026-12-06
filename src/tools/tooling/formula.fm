@@ -81,6 +81,8 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 
 	link_flags := collections.array_alloc_make(allocator, string, 16)
 	if eff_target == "windows" {
+		// Emit both a PDB (for native C/Rust CodeView info) and the PE COFF symbol table (for Formula procs).
+		collections.array_alloc_append_slice(&link_flags, []string{"/DEBUG", "/DEBUG:SYMTAB"})
 		if o.stack_bytes > 0 {
 			collections.array_alloc_append(&link_flags, fmt.printf_alloc(allocator, "/STACK:%d", fmt.value(o.stack_bytes)))
 		}

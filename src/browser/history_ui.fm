@@ -278,7 +278,7 @@ day_heading :: proc(lt: Local_Time, today, yesterday: int, allocator: Allocator 
 // about:history
 
 @(private = "file")
-now_unix_ms :: proc() -> i64 { return (time.now())._nsec / 1e6 }
+now_unix_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 
 @(private = "file")
 history_model :: proc(app: ^App, query: string) {

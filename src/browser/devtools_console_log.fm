@@ -276,7 +276,7 @@ con_time_text :: proc(at_ms: i64) -> string {
 // The local time of day in ms (0 at local midnight). js.timezone_offset gives the user's zone (Win32 / the C library);
 // the time of day is then the local ms within the day.
 local_time_ms :: proc() -> i64 {
-	unix_ms := (time.now())._nsec / 1e6
+	unix_ms := (time.now())._nsec / 1_000_000
 	local_ms := unix_ms - i64(js.timezone_offset(f64(unix_ms))) * MS_PER_MINUTE
 	tod := local_ms % 86_400_000
 	if tod < 0 { tod += 86_400_000 }

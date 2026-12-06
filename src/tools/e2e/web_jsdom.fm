@@ -29,7 +29,7 @@ lay :: #import "wb:layout"
 @(private = "file") VIEW_W :: 800
 @(private = "file") VIEW_H :: 600
 @(private = "file") BAND_H :: 256
-@(private = "file") PAGE_LIMIT_MS :: int(DEFAULT_WAIT * 1000)   // the one limit of a wait: it only ends a page that fails
+@(private = "file") PAGE_LIMIT_MS :: 60_000   // the one limit of a wait: it only ends a page that fails (matches DEFAULT_WAIT)
 @(private = "file") BENCH_LIMIT_MS :: 600_000
 @(private = "file") TOUCH_POINTS :: 5
 @(private = "file") TOUCH_PAGE_POINTS :: 10

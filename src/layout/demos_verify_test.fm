@@ -250,7 +250,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 				_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "build/demos_%s_%d.html", fmt.value(fi.name), fmt.value(iter)), transmute([]byte)strings.allocator_builder_to_string(&sb))
 			}
 			diff := demo_frame(d, dir)
-			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v %v\n", fmt.value("step"), fmt.value(iter), fmt.value(what), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(d.vp[0]), fmt.value(d.vp[1]))), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))) }
+			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v %v\n", fmt.value("step"), fmt.value(iter), fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(d.vp[0]), fmt.value(d.vp[1]))), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))) }
 			testing.expectf(t, diff == "", "%s step %d (%s): styles: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(diff))
 			lok := d.l.inc.verify_failures == 0
 			testing.expectf(t, lok, "%s step %d (%s): layout: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(d.l.inc.verify_report))
@@ -584,11 +584,11 @@ inc_orthogonal_box_follows_the_viewport :: proc(t: ^testing.T) {
 			d.vp = vp
 			incremental := d.l.passes[.Incremental]   // (the scroll bars that follow may end the frame with a full pass)
 			demo_frame(d, "")
-			testing.expectf(t, d.l.inc.verify_failures == 0, "%v: %s", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(vp[0]), fmt.value(vp[1]))), fmt.value(d.l.inc.verify_report))
+			testing.expectf(t, d.l.inc.verify_failures == 0, "%v: %s", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(vp[0]), fmt.value(vp[1]))), fmt.value(d.l.inc.verify_report))
 			testing.expect(t, d.l.passes[.Incremental] > incremental, "an incremental pass was made")
 			sizes[i] = d.l.boxes.data[o].size
 		}
-		testing.expectf(t, sizes[0] != sizes[1], "the box follows the viewport: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(sizes[0][0]), fmt.value(sizes[0][1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(sizes[1][0]), fmt.value(sizes[1][1]))))))
+		testing.expectf(t, sizes[0] != sizes[1], "the box follows the viewport: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(sizes[0][0]), fmt.value(sizes[0][1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(sizes[1][0]), fmt.value(sizes[1][1]))))))
 	}
 }
 // The intrinsic size of an orthogonal box asked before its parent reached it: its padding counts in a first pass as in the

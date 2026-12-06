@@ -38,8 +38,10 @@ reasons :: proc(s: ^e2e.Session) -> string {
 }
 
 @(private = "file")
-draws_nothing :: proc(t: ^testing.T, url: string, prefs: []string = {STATUS_WINDOW_PREF}, loc := #caller_location) {
-	s := e2e.start(t, {url = url, prefs = prefs}, loc = loc)
+draws_nothing :: proc(t: ^testing.T, url: string, prefs: []string = nil, loc := #caller_location) {
+	eff_prefs := prefs
+	if eff_prefs == nil { eff_prefs = []string{STATUS_WINDOW_PREF} }
+	s := e2e.start(t, {url = url, prefs = eff_prefs}, loc = loc)
 	e2e.wait_idle(s)
 	e2e.wait_at_rest(s)
 	before := e2e.stats(s).loop

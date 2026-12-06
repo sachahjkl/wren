@@ -34,7 +34,7 @@ TRACY_PROGRAMS :: [3]string{"tracy-profiler.exe", "tracy-capture.exe", "tracy-cs
 build_tracy :: proc(o: Options) -> bool {
 	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(TRACY_OUT))
 	defines := TRACY_DEFINES
-	stamp := stamp_of(fmt.printf_alloc(context.temp_allocator, "tracy %s %v", fmt.value(TRACY_VERSION), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v, %v, %v]", fmt.value(defines[0]), fmt.value(defines[1]), fmt.value(defines[2]), fmt.value(defines[3])))), {TRACY_THIS})
+	stamp := stamp_of(fmt.printf_alloc(context.temp_allocator, "tracy %s %v", fmt.value(TRACY_VERSION), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(defines[0]), fmt.value(defines[1]), fmt.value(defines[2]), fmt.value(defines[3])))), {TRACY_THIS})
 	if !o.force && os.path_exists(TRACY_LIB) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "tracy %s up to date in %s\n", fmt.value(TRACY_VERSION), fmt.value(TRACY_OUT)))
 		return true

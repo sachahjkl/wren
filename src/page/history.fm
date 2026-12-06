@@ -87,7 +87,7 @@ session_destroy :: proc(sh: ^Session_History) {
 }
 
 @(private = "file")
-now_unix_ms :: proc() -> i64 { return (time.now())._nsec / 1e6 }
+now_unix_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 
 session_root :: proc(sh: ^Session_History) -> ^History_Entry {
 	if sh.root == nil {

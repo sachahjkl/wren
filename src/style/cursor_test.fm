@@ -82,7 +82,7 @@ cursor_values :: proc(t: ^testing.T) {
 	testing.expect(t, c.cursor == .Zoom_In && len(c.cursor_images) == 1, "image-set")
 	if len(c.cursor_images) == 1 {
 		img := c.cursor_images[0]
-		testing.expectf(t, len(img.srcs) == 3 && img.srcs[1].url == "d2.png" && img.srcs[1].density == 2 && img.srcs[2].density == 3, "candidates %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(img.srcs)))))
+		testing.expectf(t, len(img.srcs) == 3 && img.srcs[1].url == "d2.png" && img.srcs[1].density == 2 && img.srcs[2].density == 3, "candidates %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(img.srcs)))))
 		testing.expect(t, img.has_hotspot && img.hotspot == {8, 9}, "image-set's hotspot")
 		s1, _ := cursor_image_pick(img, 1)
 		s2, _ := cursor_image_pick(img, 1.75)
@@ -92,7 +92,7 @@ cursor_values :: proc(t: ^testing.T) {
 	dd := el(d, "d")
 	if testing.expect(t, len(dd.cursor_images) == 1, "image-set with a resolution in dpi") {
 		srcs := dd.cursor_images[0].srcs
-		testing.expectf(t, len(srcs) == 1 && srcs[0].url == "e.png" && srcs[0].density == 2, "192dpi = 2x, the unknown type left out (%v)", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(srcs)))))
+		testing.expectf(t, len(srcs) == 1 && srcs[0].url == "e.png" && srcs[0].density == 2, "192dpi = 2x, the unknown type left out (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(srcs)))))
 	}
 	for id in ([]string{"e", "f", "g", "h", "i", "m"}) {
 		x := el(d, id)

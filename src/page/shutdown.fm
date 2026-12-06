@@ -33,7 +33,7 @@ pages_shutdown :: proc() {
 // starts again on demand afterwards. First the media players that closed pages left: their threads end on their own
 // (src/md/infrastructure/media-player-lifetime.md), and what is counted after this must not see them.
 process_shutdown :: proc() {
-	if !media.players_settle(PLAYERS_SETTLE_BOUND) { log.warning(fmt.printf_alloc(context.allocator, "media: a player's thread did not end within %v (a decoder that does not return): the process ends without it", fmt.value(i64(PLAYERS_SETTLE_BOUND)))) }
+	if !media.players_settle(PLAYERS_SETTLE_BOUND) { log.warning(fmt.printf_alloc(context.temp_allocator, "media: a player's thread did not end within %v (a decoder that does not return): the process ends without it", fmt.value(i64(PLAYERS_SETTLE_BOUND)))) }
 	lay.shutdown_threads()
 	images.decoder_stop()
 	fonts_shutdown()

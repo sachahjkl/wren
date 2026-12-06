@@ -36,13 +36,13 @@ a_window_resized_keeps_its_surface :: proc(t: ^testing.T) {
 	steps := RESIZE_STEPS
 	for size in steps {
 		e2e.set_window(s, {size = size})
-		e2e.wait_until(s, size, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).surface.size == want }, fmt.printf_alloc(context.temp_allocator, "the window to take the size %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(size[0]), fmt.value(size[1])))))
+		e2e.wait_until(s, size, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).surface.size == want }, fmt.printf_alloc(context.temp_allocator, "the window to take the size %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size[0]), fmt.value(size[1])))))
 		now := e2e.stats(s).surface
 		expect_same_buffers(t, &now, s0.buffers, "the browser's window")
 		e2e.wait_chrome_still(s)
 		strip := e2e.capture(s, {target = .Rect, rect = HEADER_STRIP, has_settle = true})
 		differ, _, _ := e2e.diff_pictures(rest.rgba, strip.rgba, rest.width, rest.height, SAME_WITHIN)
-		testing.expectf(t, differ <= STRIP_DIFFERS_AT_MOST, "at %v, the top left of the window is drawn as at rest, 1:1: %d pixels differ", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(size[0]), fmt.value(size[1]))), fmt.value(differ))
+		testing.expectf(t, differ <= STRIP_DIFFERS_AT_MOST, "at %v, the top left of the window is drawn as at rest, 1:1: %d pixels differ", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size[0]), fmt.value(size[1]))), fmt.value(differ))
 	}
 }
 
@@ -60,7 +60,7 @@ the_panel_window_resized_keeps_its_surface :: proc(t: ^testing.T) {
 		r: win.RECT
 		win.GetClientRect(panel, &r)
 		client := [2]int{int(r.right - r.left), int(r.bottom - r.top)}
-		e2e.wait_until(s, client, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).panel_surface.size == want }, fmt.printf_alloc(context.temp_allocator, "the panel's surface to take the size %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(client[0]), fmt.value(client[1])))))
+		e2e.wait_until(s, client, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).panel_surface.size == want }, fmt.printf_alloc(context.temp_allocator, "the panel's surface to take the size %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(client[0]), fmt.value(client[1])))))
 		now := e2e.stats(s).panel_surface
 		expect_same_buffers(t, &now, s0.buffers, "the panel's window")
 	}

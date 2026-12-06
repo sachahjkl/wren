@@ -421,7 +421,7 @@ urlbar_top_sites :: proc(uv: ^Urlbar_View, n: int, shown: string) {
 }
 
 @(private = "file")
-unix_ms_now :: proc() -> i64 { return (time.now())._nsec / 1e6 }
+unix_ms_now :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 
 // What row `r` opens (temp).
 @(private = "file")

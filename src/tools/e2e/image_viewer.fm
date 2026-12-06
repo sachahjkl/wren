@@ -54,7 +54,7 @@ expect_size :: proc(t: ^testing.T, r: Rect, want: [2]f64, what: string, loc := #
 expect_anchored :: proc(t: ^testing.T, before, after: Rect, at: e2e.Point, what: string, loc := #caller_location) {
 	fb := [2]f64{(at.x - before.x) / before.w, (at.y - before.y) / before.h}
 	fa := [2]f64{(at.x - after.x) / after.w, (at.y - after.y) / after.h}
-	testing.expectf(t, math.absolute(fb.x - fa.x) * after.w <= WITHIN && math.absolute(fb.y - fa.y) * after.h <= WITHIN, "%s: the point under the pointer moved (%v -> %v)", fmt.value(what), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(fb[0]), fmt.value(fb[1]))), fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(fa[0]), fmt.value(fa[1]))), loc = loc)
+	testing.expectf(t, math.absolute(fb.x - fa.x) * after.w <= WITHIN && math.absolute(fb.y - fa.y) * after.h <= WITHIN, "%s: the point under the pointer moved (%v -> %v)", fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fb[0]), fmt.value(fb[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fa[0]), fmt.value(fa[1]))), loc = loc)
 }
 
 @(private = "file")
@@ -77,13 +77,13 @@ image_viewer :: proc(t: ^testing.T) {
 	view.y, _ = strconv.parse_f64(view_text[comma + 1:])
 	dpr := e2e.eval_f64(s, "devicePixelRatio")
 	fit := min(1, view.x / NATURAL.x, view.y / NATURAL.y)
-	testing.expectf(t, fit < 1, "the view (%v) is smaller than the image", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(view[0]), fmt.value(view[1]))))
+	testing.expectf(t, fit < 1, "the view (%v) is smaller than the image", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(view[0]), fmt.value(view[1]))))
 	mid := e2e.Point{view.x / 2, view.y / 2}
 
 	// fitted and centered; a click would zoom in
 	r0 := rect(s)
 	expect_size(t, r0, NATURAL * fit, "the first view fits")
-	testing.expectf(t, near(center(r0).x, mid.x) && near(center(r0).y, mid.y), "centered: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(center(r0)[0]), fmt.value(center(r0)[1]))))
+	testing.expectf(t, near(center(r0).x, mid.x) && near(center(r0).y, mid.y), "centered: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(center(r0)[0]), fmt.value(center(r0)[1]))))
 	e2e.hover(s, mid)
 	cursor_is(t, s, "zoom-in", "over a fitted image larger than the view")
 
@@ -162,5 +162,5 @@ image_viewer :: proc(t: ^testing.T) {
 	r7 := rect(s)
 	expect_size(t, r7, NATURAL * fit, "a double click resets")
 	testing.expectf(t, strings.contains(e2e.eval(s, "document.images[0].style.transform"), "rotate(0deg)"), "and the turn: %s", fmt.value(e2e.eval(s, "document.images[0].style.transform")))
-	testing.expectf(t, near(center(r7).x, mid.x) && near(center(r7).y, mid.y), "and the place: %v", fmt.value(fmt.printf_alloc(context.allocator, "[%v, %v]", fmt.value(center(r7)[0]), fmt.value(center(r7)[1]))))
+	testing.expectf(t, near(center(r7).x, mid.x) && near(center(r7).y, mid.y), "and the place: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(center(r7)[0]), fmt.value(center(r7)[1]))))
 }

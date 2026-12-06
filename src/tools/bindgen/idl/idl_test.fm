@@ -60,7 +60,7 @@ module things {
 }
 `)
 	defer destroy(api)
-	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(api.diags.count))))
+	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(api.diags.count))))
 	if api.diags.count > 0 { return }
 	testing.expect_value(t, api.functions.count, 6)
 	testing.expect_value(t, api.exports.count, 1)
@@ -168,5 +168,5 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	testing.expect(t, guest_name("fetch", "Fetch_map") == "Fetch_map", "a keyword keeps its prefix")
 	testing.expect(t, len(guest_name_clashes(api, cfg)) == 0, "no two names alike")
 	found := guest_name_clashes(clash, cfg)
-	testing.expectf(t, len(found) == 1 && strings.contains(found[0], "thing.count"), "a dropped prefix onto another function's name: %v", fmt.value(fmt.printf_alloc(context.allocator, "[len=%d]", fmt.value(len(found)))))
+	testing.expectf(t, len(found) == 1 && strings.contains(found[0], "thing.count"), "a dropped prefix onto another function's name: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(found)))))
 }
