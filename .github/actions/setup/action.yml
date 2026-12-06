@@ -55,6 +55,36 @@ runs:
   steps:
     - uses: ./ext/gui_toolkit/.github/actions/setup-formula
 
+    # Odin is kept for freestanding_wasm32 guests (native/js/odin and examples/* using sdk/odin).
+    - name: Cache Odin dev-2026-11a (wasm32 guests and JS engine)
+      id: cache-odin
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/odin
+        key: odin-windows-amd64-dev-2026-11a
+
+    - name: Install Odin dev-2026-11a (on cache miss)
+      if: steps.cache-odin.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        ODIN_TAG: dev-2026-11a
+        ODIN_SHA256: 259effedf2997293c8fa4a5e497496f8ebce9f826652d9dd353a9dd2113c31fd
+      run: |
+        $zip = Join-Path $env:RUNNER_TEMP "odin-$env:ODIN_TAG.zip"
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest "https://github.com/odin-lang/Odin/releases/download/$env:ODIN_TAG/odin-windows-amd64-$env:ODIN_TAG.zip" -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 10
+        $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+        if ($got -ne $env:ODIN_SHA256) { throw "Odin archive SHA-256 mismatch: $got" }
+        $dir = Join-Path $env:RUNNER_TEMP 'odin'
+        Expand-Archive $zip -DestinationPath $dir -Force
+
+    - name: Add Odin to PATH
+      shell: pwsh
+      run: |
+        $dist = Join-Path $env:RUNNER_TEMP 'odin\dist'
+        Add-Content $env:GITHUB_PATH $dist
+        & (Join-Path $dist 'odin.exe') version
+
     - name: Build wrentool and compute exact dependency stamps
       id: stamps
       shell: pwsh

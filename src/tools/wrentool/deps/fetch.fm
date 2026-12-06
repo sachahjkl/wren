@@ -60,14 +60,15 @@ fetch_d3d12 :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
 		_ = os.make_directory_all_err("ext/gui_toolkit/build")
 		log_path := o.log != "" ? full_path(o.log) : ""
+		trame_exe := full_path("ext/gui_toolkit/build/trame.exe")
 		if !tooling.formula_build_exe({
 			pkg         = "tools/trame",
-			out         = TOOLKIT_TRAME_EXE,
+			out         = trame_exe,
 			collections = toolbox.toolkit_collections("."),
 			dir         = "ext/gui_toolkit",
 			log         = log_path,
 		}) { return false }
-		return tooling.run({command = {TOOLKIT_TRAME_EXE, "fetch_d3d12"}, dir = "ext/gui_toolkit", log = log_path}) == 0
+		return tooling.run({command = {trame_exe, "fetch_d3d12"}, dir = "ext/gui_toolkit", log = log_path}) == 0
 	} else {
 		return fail(o, "Direct3D 12 is fetched on Windows")
 	}
@@ -77,14 +78,15 @@ fetch_d3d12 :: proc(o: Options) -> bool {
 fetch_emoji :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
 		dest := o.dest != "" ? o.dest : EMOJI_DEST
+		trame_exe := full_path(TOOLKIT_TRAME_EXE)
 		if !tooling.formula_build_exe({
 			pkg         = TOOLKIT_TRAME,
-			out         = TOOLKIT_TRAME_EXE,
+			out         = trame_exe,
 			collections = toolbox.toolkit_collections("ext/gui_toolkit"),
 			log         = o.log,
 		}) { return false }
 		cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append_slice(&cmd, []string{TOOLKIT_TRAME_EXE, "fetch_emoji", fmt.printf_alloc(context.temp_allocator, "-dest:%s", fmt.value(dest))})
+		collections.array_alloc_append_slice(&cmd, []string{trame_exe, "fetch_emoji", fmt.printf_alloc(context.temp_allocator, "-dest:%s", fmt.value(dest))})
 		if o.unicode { collections.array_alloc_append(&cmd, "-unicode") }
 		return tooling.run({command = collections.array_alloc_slice(&cmd), log = o.log}) == 0
 	} else {

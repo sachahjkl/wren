@@ -5,6 +5,7 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 win :: #import "std:sys/windows"
+toolbox :: #import "trame:toolbox"
 #import "wb:stacks"
 #import "wb:tools/tooling"
 
@@ -46,7 +47,15 @@ warn_programs_running :: proc() {
 // The emoji font and Unicode's emoji data (the toolkit's tests/colr skip without them), before the steps start. The toolkit's own tool, pinned by commit and SHA-256: once on a machine.
 fetch_emoji_when_missing :: proc() {
 	if os.path_exists("build/emoji/NotoColorEmoji-COLRv1.ttf") && os.path_exists("build/emoji/emoji-test.txt") && os.path_exists("build/emoji/emoji-data.txt") { return }
-	_ = tooling.run({command = {formula_program(), "run", "ext/gui_toolkit/tools/trame", "--collection", "trame=ext/gui_toolkit/src", "--collection", "vendor=ext/gui_toolkit/vendor", "--", "fetch_emoji", "-dest:build/emoji", "-unicode"}, log = fmt.printf_alloc(context.temp_allocator, "%s/fetch_emoji.log", fmt.value(LOG_DIR))})
+	log := fmt.printf_alloc(context.temp_allocator, "%s/fetch_emoji.log", fmt.value(LOG_DIR))
+	trame_exe := here("build/trame.exe")
+	if !tooling.formula_build_exe({
+		pkg         = "ext/gui_toolkit/tools/trame",
+		out         = trame_exe,
+		collections = toolbox.toolkit_collections("ext/gui_toolkit"),
+		log         = log,
+	}) { return }
+	_ = tooling.run({command = {trame_exe, "fetch_emoji", "-dest:build/emoji", "-unicode"}, log = log})
 }
 
 // The Direct3D 12 runtime (Agility SDK embedded in programs, WARP 1.0.22 and the debug layer beside test programs in build/),
@@ -54,7 +63,17 @@ fetch_emoji_when_missing :: proc() {
 fetch_d3d12_when_missing :: proc() {
 	if !os.path_exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") || !os.path_exists("ext/gui_toolkit/build/d3d10warp.dll") || !os.path_exists("ext/gui_toolkit/build/D3D12/d3d12SDKLayers.dll") {
 		_ = os.make_directory_all_err("ext/gui_toolkit/build")
-		_ = tooling.run({command = {formula_program(), "run", "tools/trame", "--collection", "trame=src", "--collection", "vendor=vendor", "--", "fetch_d3d12", "-debug"}, dir = "ext/gui_toolkit", log = fmt.printf_alloc(context.temp_allocator, "%s/fetch_d3d12.log", fmt.value(here(LOG_DIR)))})
+		log := fmt.printf_alloc(context.temp_allocator, "%s/fetch_d3d12.log", fmt.value(here(LOG_DIR)))
+		trame_exe := here("ext/gui_toolkit/build/trame.exe")
+		if tooling.formula_build_exe({
+			pkg         = "tools/trame",
+			out         = trame_exe,
+			collections = toolbox.toolkit_collections("."),
+			dir         = "ext/gui_toolkit",
+			log         = log,
+		}) {
+			_ = tooling.run({command = {trame_exe, "fetch_d3d12", "-debug"}, dir = "ext/gui_toolkit", log = log})
+		}
 	}
 	copy_d3d12_test_dlls("build")
 	if os.path_exists("build/d3d10warp.dll") {

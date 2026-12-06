@@ -88,8 +88,15 @@ task_runner :: proc(t: ^Task_Run) -> bool {
 	main_thread_wasm := name == "jsengine"
 	out := exe(fmt.printf_alloc(context.temp_allocator, "build/%s", fmt.value(program)))
 	flags := fmt.printf_alloc(context.temp_allocator, "%s %v %s", fmt.value(name), fmt.value(quick), fmt.value(main_thread_wasm ? "main-stack" : "own-stack"))
-	cmd := join({formula_program(), "build", fmt.printf_alloc(context.temp_allocator, "src/tools/%s", fmt.value(name))}, COMMON_COLLECTIONS, quick ? nil : []string{"--release"}, {"-o", out})
-	return tooling.build_if_stale(out, flags, cmd, t.log)
+	return tooling.formula_build_if_stale({
+		pkg         = fmt.printf_alloc(context.temp_allocator, "src/tools/%s", fmt.value(name)),
+		out         = out,
+		release     = !quick,
+		link_native = true,
+		link_lexbor = name == "wpt",
+		stack_bytes = main_thread_wasm ? tooling.JS_THREAD_STACK_BYTES : 0,
+		log         = t.log,
+	}, flags)
 }
 
 // No runtime.default_context / heap_allocator / default_allocator outside src/base/memory.fm.

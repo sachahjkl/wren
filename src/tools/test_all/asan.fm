@@ -71,30 +71,26 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	_ = os.make_directory_all_err(ASAN_DIR)
 	if content, rerr := read_file_bytes(context.temp_allocator, dll); rerr == .None { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/clang_rt.asan_dynamic-x86_64.dll", fmt.value(ASAN_DIR)), content) }
 	copy_d3d12_test_dlls(ASAN_DIR)
-	flags, flags_code := tooling.capture(join({formula_program(), "build", "src/browser"}, COMMON_COLLECTIONS, {"--define", "WREN_CHANNEL=dev", "-o", fmt.printf_alloc(context.temp_allocator, "%s/browser_flags.exe", fmt.value(ASAN_DIR))}), limit = ASAN_FLAGS_LIMIT)
-	_ = flags_code   // (it prints them and goes on to fail or not: what counts is what it printed)
-	libs := collections.array_alloc_make(context.allocator, string, 0)
-	paths := collections.array_alloc_make(context.allocator, string, 0)
+	plan := tooling.formula_build_plan({
+		pkg         = "src/browser",
+		out         = fmt.printf_alloc(context.temp_allocator, "%s/browser_flags.exe", fmt.value(ASAN_DIR)),
+		target      = "windows",
+		link_native = true,
+		link_lexbor = true,
+	}, context.temp_allocator)
+	libs := collections.array_alloc_make(context.allocator, string, len(plan.link_cmd))
 	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
-	rest := flags
-	for {
-		quote := strings.index_byte(rest, '"')
-		if quote < 0 { break }
-		end := strings.index_byte(rest[quote + 1:], '"')
-		if end < 0 { break }
-		value := rest[quote + 1:quote + 1 + end]
-		before := rest[:quote]
-		if strings.has_suffix(before, "/LIBPATH:") {
-			collections.array_alloc_append(&paths, fmt.printf_alloc(context.allocator, "/LIBPATH:%s", fmt.value(value)))
-		} else if (strings.has_suffix(value, ".lib") || strings.has_suffix(value, ".res")) && !strings.contains(value, "clang_rt") && !collections.map_alloc_has(&seen, value) {
-			collections.map_alloc_set(&seen, value, true)
-			collections.array_alloc_append(&libs, strings.clone_or_empty(context.allocator, dynamic_crt(value)))
+	for tok in plan.link_cmd {
+		if strings.has_suffix(tok, ".lib") && !strings.contains(tok, "clang_rt") {
+			lib := dynamic_crt(tok)
+			if !collections.map_alloc_has(&seen, lib) {
+				collections.map_alloc_set(&seen, lib, true)
+				collections.array_alloc_append(&libs, strings.clone_or_empty(context.allocator, lib))
+			}
 		}
-		rest = rest[quote + 1 + end + 1:]
 	}
-	if libs.count == 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "FAIL cannot read the browser's libraries: %s\n", fmt.value(flags))); a.failed = true; return a }
-	collections.array_alloc_append_slice(&libs, []string{"winmm.lib", "psapi.lib"})   // (what the browser's normal build does not use: layout's benchmarks, the driver's counters)
-	a.libs, a.libpaths = collections.array_alloc_slice(&libs), collections.array_alloc_slice(&paths)
+	if libs.count == 0 { tooling.say(log, "FAIL cannot read the browser's libraries from formula_build_plan\n"); a.failed = true; return a }
+	a.libs = collections.array_alloc_slice(&libs)
 	return a
 }
 
@@ -102,26 +98,27 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 @(private = "file")
 dynamic_crt :: proc(lib: string) -> string {
 	switch lib {
-	case "libcmt.lib":  return "msvcrt.lib"
-	case "libucrt.lib": return "ucrt.lib"
+	case "libcmt.lib":       return "msvcrt.lib"
+	case "libucrt.lib":      return "ucrt.lib"
+	case "libvcruntime.lib": return "vcruntime.lib"
 	}
 	return lib
 }
 
-// Compiles `path` with the instrumentation (formula build), links it with the dynamic runtimes: the executable, or "".
+// Compiles `path` with Formula (`--emit-obj --target windows`), links it with the dynamic ASan and C runtimes: the executable, or "".
 asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string, extra: []string, subsystem: string, tools: ^Asan_Tools) -> string {
 	objects := fmt.printf_alloc(context.temp_allocator, "%s/obj_%s", fmt.value(ASAN_DIR), fmt.value(name))
 	_ = os.remove_tree(objects)
 	_ = os.make_directory_all_err(objects)
 	program := fmt.printf_alloc(context.temp_allocator, "%s/%s.exe", fmt.value(ASAN_DIR), fmt.value(name))
 	test_flag := verb == "test" ? []string{"--test"} : nil
-	if run(join({formula_program(), "build", "--emit-obj", path}, COMMON_COLLECTIONS, test_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
+	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
 	entries, err := os.read_directory_entries_err(context.temp_allocator, objects)
 	if err != .None { return "" }
 	link := collections.array_alloc_make(context.temp_allocator, string, 0)
 	collections.array_alloc_append_slice(&link, []string{tools.link, "/nologo"})
 	for e in entries { if strings.has_suffix(e.name, ".obj") { collections.array_alloc_append(&link, e.fullpath) } }
-	collections.array_alloc_append_slice(&link, []string{fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(program)), "/DEBUG", "/ENTRY:wmainCRTStartup", fmt.printf_alloc(context.temp_allocator, "/SUBSYSTEM:%s", fmt.value(subsystem)), "/MACHINE:X64", "/INCREMENTAL:NO", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/DEFAULTLIB:msvcrt"})
+	collections.array_alloc_append_slice(&link, []string{fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(program)), "/DEBUG", fmt.printf_alloc(context.temp_allocator, "/SUBSYSTEM:%s", fmt.value(subsystem)), "/MACHINE:X64", "/INCREMENTAL:NO", "/FORCE:MULTIPLE", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/NODEFAULTLIB:libvcruntime", "/DEFAULTLIB:msvcrt"})
 	collections.array_alloc_append_slice(&link, tools.libpaths)
 	collections.array_alloc_append_slice(&link, []string{tools.runtime_lib, tools.thunk_lib})
 	collections.array_alloc_append_slice(&link, tools.libs)
@@ -151,8 +148,8 @@ task_asan_package :: proc(t: ^Task_Run) -> bool {
 		tooling.append_text(t.log, text[from:min(len(text), from + ASAN_REPORT_BYTES)])
 		return false
 	}
-	// (a package of one test says it in the singular: urlpattern)
-	return strings.contains(text, SUCCESS_MANY) || strings.contains(text, SUCCESS_ONE)
+	// (a package of one test says it in the singular: urlpattern; Formula's runner prints FAIL 0 / TOTAL n)
+	return strings.contains(text, SUCCESS_MANY) || strings.contains(text, SUCCESS_ONE) || (strings.contains(text, "FAIL 0") && strings.contains(text, "TOTAL "))
 }
 
 asan_steps :: proc(t: ^collections.Array(Step), cfg: ^Config) {

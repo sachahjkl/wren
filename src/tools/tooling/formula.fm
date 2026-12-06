@@ -74,8 +74,8 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 	}
 
 	libs := collections.array_alloc_make(allocator, string, 4)
-	if o.link_native { collections.array_alloc_append(&libs, NATIVE_LIBRARY) }
-	if o.link_lexbor { collections.array_alloc_append(&libs, LEXBOR_LIBRARY) }
+	if o.link_native { collections.array_alloc_append(&libs, eff_target == "windows" ? "build/native/wren_native.lib" : "build/native-linux/libwren_native.a") }
+	if o.link_lexbor { collections.array_alloc_append(&libs, eff_target == "windows" ? "build/lexbor/lexbor.lib" : "build/lexbor-linux/liblexbor.a") }
 	if o.link_tracy && eff_target == "windows" { collections.array_alloc_append(&libs, "build/tracy/tracy.lib") }
 	for lib in o.extra_libs { collections.array_alloc_append(&libs, lib) }
 
@@ -118,18 +118,23 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 	}, allocator)
 }
 
+@(private = "file")
+join_dir :: proc(dir, path: string, allocator: Allocator = context.temp_allocator) -> string {
+	if dir == "" || path == "" { return path }
+	if path[0] == '/' || path[0] == '\\' || (len(path) >= 2 && path[1] == ':') { return path }
+	return fmt.printf_alloc(allocator, "%s/%s", fmt.value(dir), fmt.value(path))
+}
+
 // Builds a Wren executable with Formula (`formula build --emit-obj` + `cc` / `lld-link`).
 formula_build_exe :: proc(o: Formula_Options) -> bool {
 	out_parent := filepath.parent(o.out)
 	if out_parent != "" && out_parent != "." {
-		dir_to_make := o.dir != "" ? fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.dir), fmt.value(out_parent)) : out_parent
-		_ = os.make_directory_all_err(dir_to_make)
+		_ = os.make_directory_all_err(join_dir(o.dir, out_parent))
 	}
 
 	plan := formula_build_plan(o, context.temp_allocator)
 	defer if plan.obj_path != "" {
-		obj := o.dir != "" ? fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.dir), fmt.value(plan.obj_path)) : plan.obj_path
-		_ = os.remove(obj)
+		_ = os.remove(join_dir(o.dir, plan.obj_path))
 	}
 	if run({command = plan.compile_cmd, dir = o.dir, log = o.log}) != 0 { return false }
 	if len(plan.link_cmd) > 0 {

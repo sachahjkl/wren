@@ -782,7 +782,11 @@ start_action :: proc(s: ^Scheduler, r: ^Step_Run) {
 		}
 		r.offset = tooling.file_size(r.log)
 		spawn_argv := slice.clone_or_nil(context.temp_allocator, argv)
-		if spawn_argv[0] == "formula" { spawn_argv[0] = formula_program() }
+		if spawn_argv[0] == "formula" {
+			spawn_argv[0] = formula_program()
+		} else if spawn_argv[0] == "odin" {
+			spawn_argv[0] = tooling.odin_program()
+		}
 		spawning := s.profile != nil ? profile_spawn(s.profile, r, spawn_argv, a) : tooling.Spawn{command = spawn_argv, env = a.env, dir = a.dir, log = r.log}
 		// Never the run's console, which all would queue for (tooling.Console_Use); a test program, the one with threads by the dozen, none at all.
 		spawning.console = a.tests_of != "" ? .None : .Own
@@ -814,7 +818,11 @@ task_thread :: proc(t: ^Task_Run) {
 // A command for a task, under the task's kill (tooling.task_kill). Its exit code.
 task_exec :: proc(t: ^Task_Run, command: []string, env: []string = nil, dir: string = "") -> int {
 	argv := slice.clone_or_nil(context.temp_allocator, command)
-	if argv[0] == "formula" { argv[0] = formula_program() }
+	if argv[0] == "formula" {
+		argv[0] = formula_program()
+	} else if argv[0] == "odin" {
+		argv[0] = tooling.odin_program()
+	}
 	return tooling.run({command = argv, env = env, dir = dir, log = t.log, console = .Own})
 }
 
